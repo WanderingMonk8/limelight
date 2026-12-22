@@ -82,6 +82,24 @@ export {
   type UndressStepResult,
 } from './wardrobe/WardrobeManager';
 export { ConfirmCastModal, type ConfirmCastModalCallbacks } from './ui/ConfirmCastModal';
+export {
+  PairedInteractionController,
+  solveTwoBoneIK,
+  computePostureAdaptation,
+  evaluateProximityMorph,
+  type ContactSocketName,
+  type PostureAdaptationResult,
+  type TwoBoneIKResult,
+} from './interaction/PairedInteractionController';
+export {
+  WaterStreakEmitter,
+  computeWetnessMaterialParams,
+  applyWetnessToActor,
+  createWaterSurfacePlane,
+  type LiquidType,
+  type WetnessParams,
+} from './effects/WaterAndWetnessSystem';
+export { IdleUnloadGuard } from './stage/IdleUnloadGuard';
 export { PlaybackWidget, type PlaybackWidgetCallbacks } from './ui/PlaybackWidget';
 export { LocalStorageAdapter } from './utils/storage';
 export * from './types';
