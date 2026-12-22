@@ -51,6 +51,12 @@ export function applyShadingStyle(root: THREE.Object3D, style: ShadingStyle): vo
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh || !mesh.material) return;
 
+    // Preserve native `@pixiv/three-vrm` MToon materials (outlines, rim light, anime ramp)
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    if (mats.some((m) => Boolean((m as { isMToonMaterial?: boolean })?.isMToonMaterial))) {
+      return;
+    }
+
     if (style === 'toon') {
       if (mesh.userData.__limelightShading === 'toon') return;
       if (!mesh.userData.__limelightOriginalMaterial) {

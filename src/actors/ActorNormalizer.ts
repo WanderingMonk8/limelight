@@ -1,3 +1,4 @@
+import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { disposeObject3D } from '../stage/dispose';
@@ -131,13 +132,16 @@ export function detectWardrobeSlot(meshName: string): WardrobeSlot | null {
 }
 
 /**
- * Loads a `.glb` URL or File and normalizes it into a unified `ActorRig`.
+ * Loads a `.glb`, `.gltf`, or `.vrm` URL or File and normalizes it into a unified `ActorRig`.
+ * Automatically activates `@pixiv/three-vrm` (`VRMLoaderPlugin`) for native MToon outlines,
+ * expressionManager lip-sync/moods, and VRoid hair/skirt spring-bone physics.
  */
 export async function loadAndNormalizeGLB(
   source: string | File | ArrayBuffer,
   options: NormalizeActorOptions,
 ): Promise<ActorRig> {
   const loader = new GLTFLoader();
+  loader.register((parser) => new VRMLoaderPlugin(parser));
   let gltf: GLTF;
 
   if (typeof source === 'string') {
@@ -147,7 +151,96 @@ export async function loadAndNormalizeGLB(
     gltf = await loader.parseAsync(buffer, '');
   }
 
+  const vrm = gltf.userData.vrm as VRM | undefined;
+  if (vrm) {
+    // Rotate VRM 0.x models to face +Z toward the Limelight camera
+    VRMUtils.rotateVRM0(vrm);
+    const rig = normalizeActorModel(vrm.scene, options);
+    attachVrmCapabilities(rig, vrm);
+    return rig;
+  }
+
   return normalizeActorModel(gltf.scene, options);
+}
+
+const CANONICAL_TO_VRM_BONE: Partial<Record<CanonicalBoneName, VRMHumanBoneName>> = {
+  Hips: 'hips',
+  Spine: 'spine',
+  Chest: 'chest',
+  Neck: 'neck',
+  Head: 'head',
+  Jaw: 'jaw',
+  LeftShoulder: 'leftShoulder',
+  LeftArm: 'leftUpperArm',
+  LeftForeArm: 'leftLowerArm',
+  LeftHand: 'leftHand',
+  RightShoulder: 'rightShoulder',
+  RightArm: 'rightUpperArm',
+  RightForeArm: 'rightLowerArm',
+  RightHand: 'rightHand',
+  LeftUpLeg: 'leftUpperLeg',
+  LeftLeg: 'leftLowerLeg',
+  LeftFoot: 'leftFoot',
+  LeftToeBase: 'leftToes',
+  RightUpLeg: 'rightUpperLeg',
+  RightLeg: 'rightLowerLeg',
+  RightFoot: 'rightFoot',
+  RightToeBase: 'rightToes',
+};
+
+const CANONICAL_TO_VRM_EXPRESSION: Record<string, string> = {
+  jawOpen: 'aa',
+  mouthStretchLeft: 'ih',
+  mouthPucker: 'ou',
+  mouthFunnel: 'oh',
+  eyeBlinkLeft: 'blinkLeft',
+  eyeBlinkRight: 'blinkRight',
+  mouthSmileLeft: 'happy',
+  mouthSmileRight: 'happy',
+  mouthFrownLeft: 'sad',
+  mouthFrownRight: 'sad',
+  browDownLeft: 'angry',
+  browDownRight: 'angry',
+  browInnerUp: 'surprised',
+};
+
+function attachVrmCapabilities(rig: ActorRig, vrm: VRM): void {
+  rig.isNativeVrm = true;
+
+  // Bind normalized humanoid bones directly from VRM metadata
+  if (vrm.humanoid) {
+    for (const [canonical, vrmName] of Object.entries(CANONICAL_TO_VRM_BONE) as Array<
+      [CanonicalBoneName, VRMHumanBoneName]
+    >) {
+      const node = vrm.humanoid.getNormalizedBoneNode(vrmName);
+      if (node && (node as THREE.Bone).isBone) {
+        rig.bones[canonical] = node as THREE.Bone;
+      } else if (node) {
+        rig.bones[canonical] = node as unknown as THREE.Bone;
+      }
+    }
+  }
+
+  // Prefer native VRM ExpressionManager for lip-sync & moods
+  if (vrm.expressionManager) {
+    const baseSetBlendshape = rig.setBlendshape;
+    rig.lipSyncMode = 'morph';
+    rig.setBlendshape = (name: string, weight: number) => {
+      const clamped = Math.max(0, Math.min(1, weight));
+      const vrmExpr = CANONICAL_TO_VRM_EXPRESSION[name] ?? name;
+      vrm.expressionManager?.setValue(vrmExpr, clamped);
+      baseSetBlendshape(name, clamped);
+    };
+    rig.setLipSync = (rms: number) => {
+      const clamped = Math.max(0, Math.min(1, rms));
+      vrm.expressionManager?.setValue('aa', clamped * 0.9);
+    };
+  }
+
+  // Spring-bone physics + VRM internal expression/humanoid sync
+  rig.update = (deltaSec: number) => {
+    vrm.update(deltaSec);
+  };
 }
 
 /**

@@ -70,6 +70,10 @@ export interface ActorRig {
   anatomicalMeshes: THREE.Object3D[];
   /** Available lip-sync strategy. */
   lipSyncMode: 'morph' | 'jaw' | 'none';
+  /** True when loaded via `@pixiv/three-vrm` (native MToon outlines & spring-bone physics). */
+  isNativeVrm?: boolean;
+  /** Optional per-frame runtime update (e.g., VRM spring bones & expressionManager). */
+  update?(deltaSec: number): void;
   /** Apply normalized RMS lip-sync amplitude in [0, 1]. */
   setLipSync(rms: number): void;
   /** Set a canonical blendshape weight in [0, 1]. */

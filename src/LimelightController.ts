@@ -476,7 +476,9 @@ export class LimelightController {
     }
     this.actors.set(actor.actorId, actor);
     this.stage.actorsRoot.add(actor.root);
-    applyShadingStyle(actor.root, this.settings.shadingStyle);
+    if (!actor.isNativeVrm) {
+      applyShadingStyle(actor.root, this.settings.shadingStyle);
+    }
     if (!this.activeActorId || actor.actorId === 'primary') {
       this.activeActorId = actor.actorId;
       this.poseController.bind(actor);
@@ -864,6 +866,7 @@ export class LimelightController {
       if (actor) {
         const isSpeaking = this.activeSpeakerId === actor.actorId;
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms);
+        actor.update?.(deltaSec);
       }
     }
 

@@ -53,7 +53,7 @@ Every model destined for Limelight must satisfy the following runtime contracts.
 - When targeting **VRoid Studio** anime/VTuber style:
   - Keep textures stylized/painted with clean flat colors and minimal baked dark shadows so the 3-band cel ramp handles shading crisply.
   - Export as `.vrm` (VRM 0.x or 1.0) with standard `J_Bip_*` bones and facial expression blendshapes enabled.
-  - Note: VRoid spring bones are preserved intact in `rig.secondaryBones` (native `@pixiv/three-vrm` physics & MToon outlines are optional future upgrades).
+  - **Native `@pixiv/three-vrm` Support:** `.vrm` files load automatically through `VRMLoaderPlugin`, preserving **native MToon cel-shading & outlines**, routing expressions/lip-sync through `vrm.expressionManager`, rotating VRM 0.x models cleanly to face `+Z`, and updating **VRoid hair/skirt spring-bone physics** live on every frame!
 
 ### 2.3 Two-Tier Mesh Architecture
 
