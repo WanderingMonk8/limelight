@@ -28,6 +28,7 @@ export {
   MICRO_EXPRESSION_RECIPES,
   evaluateMicroEnvelope,
 } from './animation/ExpressionMixer';
+export { ProceduralPoseController } from './animation/ProceduralPoseController';
 export { CutsceneRunner, type CutsceneRunnerCallbacks } from './director/CutsceneRunner';
 export {
   buildDirectorPrompt,

@@ -2,6 +2,7 @@ import limelightCss from './ui/styles.css?inline';
 import { loadAndNormalizeGLB } from './actors/ActorNormalizer';
 import { createPlaceholderActor } from './actors/ProceduralPlaceholderActor';
 import { ExpressionMixer } from './animation/ExpressionMixer';
+import { ProceduralPoseController } from './animation/ProceduralPoseController';
 import { CustomVoiceBridge } from './bridge/CustomVoiceBridge';
 import { EventBus } from './bridge/EventBus';
 import { StageStateStore, type StageStateSnapshot } from './continuity/StageStateStore';
@@ -130,6 +131,7 @@ export class LimelightController {
   readonly stateStore: StageStateStore;
   readonly locationRegistry: LocationRegistry;
   readonly expressionMixer: ExpressionMixer;
+  readonly poseController: ProceduralPoseController;
   readonly cutsceneRunner: CutsceneRunner;
   readonly pairedInteraction: PairedInteractionController;
   readonly idleGuard: IdleUnloadGuard;
@@ -177,6 +179,7 @@ export class LimelightController {
     this.stateStore = new StageStateStore(this.storage);
     this.locationRegistry = new LocationRegistry(options.chatId ?? 'default', this.storage);
     this.expressionMixer = new ExpressionMixer();
+    this.poseController = new ProceduralPoseController();
     this.pairedInteraction = new PairedInteractionController();
     // Default 10-minute idle VRAM guard; protects local LLM memory when stage is unused
     this.idleGuard = new IdleUnloadGuard(10 * 60 * 1000, () => {
@@ -452,6 +455,7 @@ export class LimelightController {
     this.stage.actorsRoot.add(actor.root);
     if (!this.activeActorId || actor.actorId === 'primary') {
       this.activeActorId = actor.actorId;
+      this.poseController.bind(actor);
     }
     this.stage.renderOnce();
     this.bus.emit('limelight:actor-loaded', {
@@ -832,14 +836,10 @@ export class LimelightController {
       this.expressionMixer.update(deltaSec, actor);
       this.pairedInteraction.update(deltaSec);
 
-      // Subtle procedural idle breathing & speaking head motion
-      if (actor?.bones.Chest) {
-        actor.bones.Chest.rotation.x = Math.sin(elapsedSec * 1.9) * 0.02;
-      }
-      if (actor?.bones.Head) {
-        const talkNod = this.activeSpeakerId === actor.actorId ? this.currentRms * 0.08 : 0;
-        actor.bones.Head.rotation.x = Math.sin(elapsedSec * 1.2) * 0.025 + talkNod;
-        actor.bones.Head.rotation.y = Math.sin(elapsedSec * 0.65) * 0.04;
+      // Natural relaxed stance, breathing, head idle, and RMS-reactive speaking gestures
+      if (actor) {
+        const isSpeaking = this.activeSpeakerId === actor.actorId;
+        this.poseController.update(elapsedSec, isSpeaking, this.currentRms);
       }
     }
 
