@@ -94,11 +94,12 @@
 - [ ] Wire separated **Head mesh** (ARKit 52) + **Body mesh** (anatomical sub-mesh occlusion) + `Head`-bone-parented **Hair** (`mat_hair`).
 - [ ] Implement 12–16 named body presets + individual fine-tune morph sliders and `heightMeters` scaling.
 
-### 3.2 Vision-to-VRM Assembler & Confirm Cast Modal
-- [ ] Update Auto-Cast scanner (vision LLM + text description, text-only fallback) to output an anime recipe: `palette` (`skinHex`, `blushHex`, `lipHex`, `irisPrimaryHex`, `irisHighlightHex`, `hairBaseHex`, `hairSheenHex`), `proportions` (`baseMesh`, `bodyPreset`, `bodyMorphs`, `heightMeters`), and `modularPicks` (`hair`, `eyeStyle`, `browStyle`, starter `wardrobe`).
-- [x] Support `actorId: "user"` defaulting to active Lumiverse `persona_avatar` + `persona_description` with automatic persona-switch swapping (wire live persona-switch listener).
-- [ ] Replace 2D photo face-projection with **2D Canvas Anime Texture Synthesis**: layer base skin + soft cheek blush + lip tint (`mat_skin`) and layered iris base + highlight + pupil tint (`mat_eyes`), cached as `512px–1024px` WebP `CanvasTexture`s keyed by `actorId`.
-- [x] Build **Confirm Cast** modal with interactive MToon 3D turntable preview, dressed ↔ underwear toggle, Quick Adjustments (body preset, height, palette swatches, hair swap), collapsed Fine-Tune Proportions accordion, and `Confirm & Save` / `Reset to Scan` / `Import Custom .vrm / .glb` actions.
+### 3.2 Multi-Character Vision-to-VRM Assembler, `ReferenceOverlay` & Confirm Cast Modal
+- [x] Update Auto-Cast scanner schema to output an anime recipe: `palette` (`skinHex`, `blushHex`, `lipHex`, `irisPrimaryHex`, `irisHighlightHex`, `hairBaseHex`, `hairSheenHex`), `proportions` (`baseMesh`, `bodyPreset`, `bodyMorphs`, `heightMeters`), and `modularPicks` (`hair`, `eyeStyle`, `browStyle`, starter `wardrobe`).
+- [x] Implement per-character **Reference Gallery** (`limelight_ref_{actorId}_{index}`) defaulting to primary avatar (`card_avatar` / `persona_avatar` for `actorId: "user"`) + accepting additional uploaded reference images per `actorId`, passed together into multi-image Auto-Cast scans.
+- [x] Implement **2D Canvas Anime Texture Synthesis**: layer base skin + soft cheek blush + lip tint (`mat_skin`) and layered iris base + highlight + pupil tint (`mat_eyes`), cached as `512px–1024px` WebP `CanvasTexture`s keyed by `actorId`.
+- [x] Build **Multi-Character Confirm Cast Modal** with Cast Switcher tabs, MToon 3D turntable preview, dressed ↔ underwear toggle, palette swatches, hair swap, reference gallery controls (`Add Reference`, `Remove`, `Re-scan with References`), collapsed Fine-Tune Proportions accordion, and `Confirm & Save` / `Reset to Scan` / `Import Custom .vrm / .glb`.
+- [x] Build in-app **`ReferenceOverlay`** over the turntable canvas (UI-only, excluded from snapshots): thumbnail switcher, **Lock / Unlock** click-through (`pointer-events: none`), opacity (`10%–100%`, default `40%`), drag/wheel-zoom/rotate/flip H/V/reset/show-hide, per-image transform memory, and objectURL revocation on close.
 
 ### 3.3 Modular `WardrobeManager` (MToon-Consistent) & v1.0 Animated Undressing
 - [ ] Implement slot-based mounting (`outerwear`, `top`, `bottom`, `full_body`, `underwear`, `legwear`, `shoes`) with `MToonMaterial` / toon-tuned materials, grayscale 2-channel tinting (`mat_primary`, `mat_accent`), and fabric finishes (`Cotton`, `Denim`, `Silk`, `Leather`, `Nylon`).

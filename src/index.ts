@@ -99,7 +99,19 @@ export {
   type GarmentConfig,
   type UndressStepResult,
 } from './wardrobe/WardrobeManager';
-export { ConfirmCastModal, type ConfirmCastModalCallbacks } from './ui/ConfirmCastModal';
+export {
+  ReferenceGallery,
+  createDefaultOverlayTransform,
+  type ReferenceImageEntry,
+  type ReferenceImageSource,
+  type OverlayTransformState,
+} from './quickcast/ReferenceGallery';
+export { ReferenceOverlay } from './ui/ReferenceOverlay';
+export {
+  ConfirmCastModal,
+  type ConfirmCastModalCallbacks,
+  type CastMemberOption,
+} from './ui/ConfirmCastModal';
 export {
   PairedInteractionController,
   solveTwoBoneIK,

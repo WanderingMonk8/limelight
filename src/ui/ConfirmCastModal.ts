@@ -1,24 +1,41 @@
 import { BODY_MORPH_KEYS, BODY_PRESETS, type BodyMorphKey } from '../actors/BodyMorphBaker';
 import type { AutoCastProfile, BaseMeshId, FaceMode } from '../quickcast/AutoCast';
+import type { ReferenceImageEntry } from '../quickcast/ReferenceGallery';
+
+export interface CastMemberOption {
+  actorId: string;
+  label: string;
+}
 
 export interface ConfirmCastModalCallbacks {
   onConfirm: (profile: AutoCastProfile) => void;
   onResetToScan: () => AutoCastProfile;
   onImportCustomGlb: () => void;
+  onSelectCastMember?: (actorId: string) => AutoCastProfile;
+  onGetReferences?: (actorId: string) => ReferenceImageEntry[];
+  onAddReference?: (actorId: string, file: File) => ReferenceImageEntry;
+  onRemoveReference?: (actorId: string, refId: string) => void;
+  onToggleOverlay?: (entry: ReferenceImageEntry | null, visible: boolean) => void;
+  onRescanWithReferences?: (actorId: string, refs: ReferenceImageEntry[]) => AutoCastProfile;
   onChange?: (profile: AutoCastProfile, dressed: boolean) => void;
   onClose?: () => void;
 }
 
 /**
- * Lightweight Post-Scan Confirm Cast modal (PRD Section 3.1):
- * - Quick Adjustments (visible): Base mesh, body preset, height, complexion, hair tint, face mode.
+ * Multi-Character Confirm Cast Modal (PRD v1.3 §3.1):
+ * - Cast Switcher strip across characters in the active chat.
+ * - Per-character Reference Gallery (thumbnail switcher, Add/Remove, Re-scan, Overlay toggle).
+ * - Quick Adjustments: base mesh, body preset, height, palette swatches, hair tint, face mode.
  * - Dressed <-> Underwear quick toggle.
- * - Fine-Tune Proportions (collapsed accordion) for individual body morph sliders.
- * - Actions: Confirm & Save, Reset to Scan, Import Custom .glb Instead.
+ * - Fine-Tune Proportions (collapsed accordion).
+ * - Actions: Confirm & Save, Reset, Import Custom .vrm / .glb.
  */
 export class ConfirmCastModal {
   readonly root: HTMLDivElement;
   private profile: AutoCastProfile;
+  private castMembers: CastMemberOption[];
+  private selectedRefId: string | null = null;
+  private overlayVisible = false;
   private dressed = true;
   private readonly callbacks: ConfirmCastModalCallbacks;
 
@@ -26,14 +43,23 @@ export class ConfirmCastModal {
     container: HTMLElement,
     initialProfile: AutoCastProfile,
     callbacks: ConfirmCastModalCallbacks,
+    castMembers: CastMemberOption[] = [],
   ) {
     this.profile = structuredClone(initialProfile);
+    this.castMembers =
+      castMembers.length > 0
+        ? castMembers
+        : [{ actorId: initialProfile.actorId, label: initialProfile.actorId }];
     this.callbacks = callbacks;
+
+    const initialRefs = this.callbacks.onGetReferences?.(this.profile.actorId) ?? [];
+    this.selectedRefId = initialRefs[0]?.id ?? null;
 
     this.root = document.createElement('div');
     this.root.className = 'limelight-modal-backdrop';
+    // Dock card to the right edge so the turntable + ReferenceOverlay stay visible on the left!
     this.root.style.cssText =
-      'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(8,10,16,0.68);backdrop-filter:blur(8px);z-index:80;padding:16px;';
+      'position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;background:rgba(8,10,16,0.22);z-index:80;padding:12px;pointer-events:none;';
 
     this.render();
     container.appendChild(this.root);
@@ -44,10 +70,11 @@ export class ConfirmCastModal {
 
     const card = document.createElement('div');
     card.style.cssText =
-      'width:min(360px,100%);max-height:92%;overflow-y:auto;background:#161b29;border:1px solid rgba(255,255,255,0.16);border-radius:14px;padding:16px;color:#eef1f7;font-size:12px;box-shadow:0 24px 64px rgba(0,0,0,0.6);';
+      'pointer-events:auto;width:min(320px,100%);max-height:94%;overflow-y:auto;background:rgba(22,27,41,0.94);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,0.16);border-radius:14px;padding:14px;color:#eef1f7;font-size:12px;box-shadow:0 24px 64px rgba(0,0,0,0.6);';
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
 
     const header = document.createElement('div');
-    header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;';
+    header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;';
     const title = document.createElement('div');
     title.style.cssText = 'font-size:14px;font-weight:700;';
     title.textContent = `Confirm Cast — ${this.profile.actorId}`;
@@ -60,15 +87,158 @@ export class ConfirmCastModal {
     header.append(title, closeBtn);
     card.appendChild(header);
 
+    // Multi-character Cast Switcher strip
+    if (this.castMembers.length > 1 && this.callbacks.onSelectCastMember) {
+      const strip = document.createElement('div');
+      strip.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px;';
+      for (const member of this.castMembers) {
+        const active = member.actorId === this.profile.actorId;
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.textContent = member.label;
+        tab.style.cssText = `padding:4px 9px;border-radius:999px;border:1px solid ${
+          active ? 'rgba(130,168,255,0.6)' : 'rgba(255,255,255,0.14)'
+        };background:${active ? 'rgba(82,122,224,0.45)' : 'rgba(255,255,255,0.05)'};color:#eef1f7;font-size:11px;cursor:pointer;`;
+        tab.addEventListener('click', () => {
+          this.profile = structuredClone(this.callbacks.onSelectCastMember!(member.actorId));
+          const refs = this.callbacks.onGetReferences?.(member.actorId) ?? [];
+          this.selectedRefId = refs[0]?.id ?? null;
+          this.callbacks.onToggleOverlay?.(refs[0] ?? null, this.overlayVisible);
+          this.emitChange();
+          this.render();
+        });
+        strip.appendChild(tab);
+      }
+      card.appendChild(strip);
+    }
+
+    // Per-character Reference Gallery & Overlay toggle
+    if (this.callbacks.onGetReferences) {
+      const refs = this.callbacks.onGetReferences(this.profile.actorId);
+      const refBox = document.createElement('div');
+      refBox.style.cssText =
+        'margin-bottom:10px;padding:8px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:rgba(0,0,0,0.2);';
+
+      const refHeader = document.createElement('div');
+      refHeader.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;';
+      const refTitle = document.createElement('span');
+      refTitle.style.cssText = 'font-size:11px;font-weight:600;color:#b8c6e0;';
+      refTitle.textContent = `References (${refs.length})`;
+
+      const addInput = document.createElement('input');
+      addInput.type = 'file';
+      addInput.accept = 'image/*';
+      addInput.style.display = 'none';
+      addInput.addEventListener('change', () => {
+        const file = addInput.files?.[0];
+        if (file && this.callbacks.onAddReference) {
+          const added = this.callbacks.onAddReference(this.profile.actorId, file);
+          this.selectedRefId = added.id;
+          this.overlayVisible = true;
+          this.callbacks.onToggleOverlay?.(added, true);
+          this.render();
+        }
+        addInput.value = '';
+      });
+
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.textContent = '+ Add Ref';
+      addBtn.style.cssText =
+        'padding:2px 7px;border-radius:6px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.08);color:#e6ebf5;font-size:10px;cursor:pointer;';
+      addBtn.addEventListener('click', () => addInput.click());
+      refHeader.append(refTitle, addBtn, addInput);
+      refBox.appendChild(refHeader);
+
+      if (refs.length > 0) {
+        const thumbRow = document.createElement('div');
+        thumbRow.style.cssText = 'display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;';
+        for (const entry of refs) {
+          const selected = entry.id === this.selectedRefId;
+          const wrap = document.createElement('div');
+          wrap.style.cssText = `position:relative;flex:0 0 42px;height:42px;border-radius:6px;overflow:hidden;border:2px solid ${
+            selected ? '#6f9bff' : 'rgba(255,255,255,0.14)'
+          };cursor:pointer;`;
+          const im = document.createElement('img');
+          im.src = entry.url;
+          im.alt = entry.label;
+          im.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+          wrap.addEventListener('click', () => {
+            this.selectedRefId = entry.id;
+            this.callbacks.onToggleOverlay?.(entry, this.overlayVisible);
+            this.render();
+          });
+          wrap.appendChild(im);
+
+          if (!entry.isPrimary && this.callbacks.onRemoveReference) {
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.textContent = '×';
+            rm.style.cssText =
+              'position:absolute;top:0;right:0;width:15px;height:15px;border:none;background:rgba(0,0,0,0.75);color:#fff;font-size:10px;line-height:1;cursor:pointer;padding:0;';
+            rm.addEventListener('click', (e) => {
+              e.stopPropagation();
+              this.callbacks.onRemoveReference?.(this.profile.actorId, entry.id);
+              const remaining = this.callbacks.onGetReferences?.(this.profile.actorId) ?? [];
+              this.selectedRefId = remaining[0]?.id ?? null;
+              this.callbacks.onToggleOverlay?.(remaining[0] ?? null, this.overlayVisible);
+              this.render();
+            });
+            wrap.appendChild(rm);
+          }
+          thumbRow.appendChild(wrap);
+        }
+        refBox.appendChild(thumbRow);
+
+        const activeRef = refs.find((r) => r.id === this.selectedRefId) ?? refs[0];
+        const refActions = document.createElement('div');
+        refActions.style.cssText = 'display:flex;gap:6px;margin-top:6px;';
+
+        const overlayBtn = document.createElement('button');
+        overlayBtn.type = 'button';
+        overlayBtn.textContent = this.overlayVisible ? 'Hide Overlay' : 'Show Overlay';
+        overlayBtn.style.cssText =
+          'flex:1;padding:4px 6px;border-radius:6px;border:1px solid rgba(130,168,255,0.4);background:rgba(82,122,224,0.28);color:#eef1f7;font-size:10px;font-weight:600;cursor:pointer;';
+        overlayBtn.addEventListener('click', () => {
+          this.overlayVisible = !this.overlayVisible;
+          this.callbacks.onToggleOverlay?.(activeRef, this.overlayVisible);
+          this.render();
+        });
+        refActions.appendChild(overlayBtn);
+
+        if (this.callbacks.onRescanWithReferences) {
+          const rescanBtn = document.createElement('button');
+          rescanBtn.type = 'button';
+          rescanBtn.textContent = 'Re-scan';
+          rescanBtn.style.cssText =
+            'padding:4px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.06);color:#d6dceb;font-size:10px;cursor:pointer;';
+          rescanBtn.addEventListener('click', () => {
+            this.profile = structuredClone(
+              this.callbacks.onRescanWithReferences!(this.profile.actorId, refs),
+            );
+            this.emitChange();
+            this.render();
+          });
+          refActions.appendChild(rescanBtn);
+        }
+        refBox.appendChild(refActions);
+      }
+      card.appendChild(refBox);
+    }
+
     // Dressed <-> Underwear toggle
     const clothToggle = document.createElement('button');
     clothToggle.type = 'button';
-    clothToggle.textContent = this.dressed ? 'Clothing: Dressed (toggle)' : 'Clothing: Base / Underwear (toggle)';
+    clothToggle.textContent = this.dressed
+      ? 'Clothing: Dressed (toggle)'
+      : 'Clothing: Base / Underwear (toggle)';
     clothToggle.style.cssText =
       'width:100%;margin-bottom:10px;padding:7px;border-radius:8px;border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.06);color:#e6ebf5;cursor:pointer;';
     clothToggle.addEventListener('click', () => {
       this.dressed = !this.dressed;
-      clothToggle.textContent = this.dressed ? 'Clothing: Dressed (toggle)' : 'Clothing: Base / Underwear (toggle)';
+      clothToggle.textContent = this.dressed
+        ? 'Clothing: Dressed (toggle)'
+        : 'Clothing: Base / Underwear (toggle)';
       this.emitChange();
     });
     card.appendChild(clothToggle);
@@ -105,24 +275,39 @@ export class ConfirmCastModal {
 
     // Face mode select
     card.appendChild(
-      this.makeSelect('Face Mode', ['portrait_map', 'procedural'], this.profile.faceMode, (v) => {
+      this.makeSelect('Face Mode', ['procedural', 'portrait_map'], this.profile.faceMode, (v) => {
         this.profile.faceMode = v as FaceMode;
         this.emitChange();
       }),
     );
 
-    // Skin complexion & hair tint swatches
+    // Anime Palette Swatches (skin, blush, iris, hair)
     const colorRow = document.createElement('div');
     colorRow.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;';
     colorRow.appendChild(
-      this.makeColor('Skin Tone', this.profile.complexion.baseHex, (hex) => {
+      this.makeColor('Skin Tone', this.profile.palette?.skinHex ?? this.profile.complexion.baseHex, (hex) => {
         this.profile.complexion.baseHex = hex;
+        if (this.profile.palette) this.profile.palette.skinHex = hex;
         this.emitChange();
       }),
     );
     colorRow.appendChild(
-      this.makeColor('Hair Tint', this.profile.hairTint, (hex) => {
+      this.makeColor('Hair Tint', this.profile.palette?.hairBaseHex ?? this.profile.hairTint, (hex) => {
         this.profile.hairTint = hex;
+        if (this.profile.palette) this.profile.palette.hairBaseHex = hex;
+        this.emitChange();
+      }),
+    );
+    colorRow.appendChild(
+      this.makeColor('Iris Color', this.profile.palette?.irisPrimaryHex ?? this.profile.eyeColor, (hex) => {
+        this.profile.eyeColor = hex;
+        if (this.profile.palette) this.profile.palette.irisPrimaryHex = hex;
+        this.emitChange();
+      }),
+    );
+    colorRow.appendChild(
+      this.makeColor('Blush Tint', this.profile.palette?.blushHex ?? '#f2a6a6', (hex) => {
+        if (this.profile.palette) this.profile.palette.blushHex = hex;
         this.emitChange();
       }),
     );
@@ -181,7 +366,7 @@ export class ConfirmCastModal {
 
     const importBtn = document.createElement('button');
     importBtn.type = 'button';
-    importBtn.textContent = 'Import Custom .glb Instead';
+    importBtn.textContent = 'Import Custom .vrm / .glb';
     importBtn.style.cssText =
       'width:100%;margin-top:8px;padding:6px;border:none;background:transparent;color:#8eb4ff;text-decoration:underline;cursor:pointer;';
     importBtn.addEventListener('click', () => {
@@ -273,6 +458,7 @@ export class ConfirmCastModal {
   }
 
   dispose(): void {
+    this.callbacks.onToggleOverlay?.(null, false);
     this.root.remove();
     this.callbacks.onClose?.();
   }

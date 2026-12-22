@@ -18,11 +18,13 @@ import { PairedInteractionController } from './interaction/PairedInteractionCont
 import { LocationRegistry } from './spaces/LocationRegistry';
 import { buildRoomTemplate, type MountedRoom } from './spaces/RoomTemplateLoader';
 import { inferAutoCastFromDescription, type AutoCastProfile } from './quickcast/AutoCast';
+import { ReferenceGallery } from './quickcast/ReferenceGallery';
 import { CameraController } from './stage/CameraController';
 import { IdleUnloadGuard } from './stage/IdleUnloadGuard';
 import { StageRenderer } from './stage/StageRenderer';
 import { applyShadingStyle, type ShadingStyle } from './stage/toonShading';
 import { ConfirmCastModal } from './ui/ConfirmCastModal';
+import { ReferenceOverlay } from './ui/ReferenceOverlay';
 import type { ActorRig, NormalizeActorOptions } from './types/actor';
 import type { CustomVoicePlaybackSegment } from './types/events';
 import type {
@@ -136,6 +138,8 @@ export class LimelightController {
   readonly cutsceneRunner: CutsceneRunner;
   readonly pairedInteraction: PairedInteractionController;
   readonly idleGuard: IdleUnloadGuard;
+  readonly referenceGallery: ReferenceGallery;
+  readonly referenceOverlay: ReferenceOverlay;
   readonly widget: PlaybackWidget;
   readonly stage: StageRenderer;
   readonly cameraController: CameraController;
@@ -159,6 +163,7 @@ export class LimelightController {
   private decisionLlm: DecisionLlmFn | null = null;
   private pendingMessage: { messageId: string; swipeId?: string; text: string; castNames?: string[] } | null = null;
   private castModal: ConfirmCastModal | null = null;
+  private readonly castProfiles = new Map<string, AutoCastProfile>();
   private lastCastProfile: AutoCastProfile | null = null;
 
   private readonly displayModeOrder: WidgetDisplayMode[] = ['docked', 'floating', 'fullscreen'];
@@ -251,6 +256,10 @@ export class LimelightController {
         this.cutsceneRunner.jumpToScene(index);
       },
     });
+
+    this.referenceGallery = new ReferenceGallery(this.storage);
+    void this.referenceGallery.hydrate();
+    this.referenceOverlay = new ReferenceOverlay(this.widget.stageHost, this.referenceGallery);
 
     this.stage = new StageRenderer({
       container: this.widget.stageHost,
@@ -626,42 +635,88 @@ export class LimelightController {
       this.castModal.dispose();
       this.castModal = null;
     }
+
+    const getOrCreateProfile = (actorId: string): AutoCastProfile => {
+      const cached = this.castProfiles.get(actorId);
+      if (cached) return structuredClone(cached);
+      const rig = this.actors.get(actorId);
+      const created = inferAutoCastFromDescription({
+        actorId,
+        description: rig?.displayName ?? 'A slender woman, 170 cm',
+        isUserPersona: actorId === 'user',
+      });
+      this.castProfiles.set(actorId, created);
+      return structuredClone(created);
+    };
+
     const actor = this.getActiveActor();
     const initial =
-      this.lastCastProfile ??
-      inferAutoCastFromDescription({
-        actorId: actor?.actorId ?? 'primary',
-        description: actor?.displayName ?? 'A slender woman, 170 cm',
-      });
+      this.lastCastProfile ?? getOrCreateProfile(actor?.actorId ?? 'primary');
     const scanBaseline = structuredClone(initial);
 
-    this.castModal = new ConfirmCastModal(this.widget.root, initial, {
-      onConfirm: (profile) => {
-        this.lastCastProfile = profile;
-        void this.storage.set(`cast:${profile.actorId}`, profile);
-        this.stage.renderOnce();
-      },
-      onResetToScan: () => structuredClone(scanBaseline),
-      onImportCustomGlb: () => {
-        const input = this.widget.root.querySelector('input[type="file"]') as HTMLInputElement | null;
-        input?.click();
-      },
-      onChange: (profile, dressed) => {
-        const active = this.getActiveActor();
-        if (active) {
-          active.setWardrobeSlotVisible('top', dressed);
-          active.setWardrobeSlotVisible('bottom', dressed);
-          active.setWardrobeSlotVisible('outerwear', dressed);
-          active.setWardrobeSlotVisible('underwear', true);
-          const scale = profile.heightMeters / Math.max(0.1, active.heightMeters);
-          active.root.scale.setScalar(scale);
+    const castMembers = Array.from(this.actors.values()).map((a) => ({
+      actorId: a.actorId,
+      label: a.displayName,
+    }));
+
+    this.castModal = new ConfirmCastModal(
+      this.widget.root,
+      initial,
+      {
+        onConfirm: (profile) => {
+          this.lastCastProfile = profile;
+          this.castProfiles.set(profile.actorId, structuredClone(profile));
+          void this.storage.set(`cast:${profile.actorId}`, profile);
           this.stage.renderOnce();
-        }
+        },
+        onResetToScan: () => structuredClone(scanBaseline),
+        onImportCustomGlb: () => {
+          const input = this.widget.root.querySelector('input[type="file"]') as HTMLInputElement | null;
+          input?.click();
+        },
+        onSelectCastMember: (actorId) => {
+          this.activeActorId = actorId;
+          return getOrCreateProfile(actorId);
+        },
+        onGetReferences: (actorId) => this.referenceGallery.list(actorId),
+        onAddReference: (actorId, file) => {
+          const url = URL.createObjectURL(file);
+          return this.referenceGallery.addReference(actorId, {
+            url,
+            label: file.name,
+            isObjectUrl: true,
+          });
+        },
+        onRemoveReference: (actorId, refId) => {
+          this.referenceGallery.removeReference(actorId, refId);
+        },
+        onToggleOverlay: (entry, visible) => {
+          if (entry) {
+            this.referenceOverlay.setReference(entry, visible);
+          } else {
+            this.referenceOverlay.setVisible(false);
+          }
+        },
+        onRescanWithReferences: (actorId) => getOrCreateProfile(actorId),
+        onChange: (profile, dressed) => {
+          const active = this.actors.get(profile.actorId) ?? this.getActiveActor();
+          if (active) {
+            active.setWardrobeSlotVisible('top', dressed);
+            active.setWardrobeSlotVisible('bottom', dressed);
+            active.setWardrobeSlotVisible('outerwear', dressed);
+            active.setWardrobeSlotVisible('underwear', true);
+            const scale = profile.heightMeters / Math.max(0.1, active.heightMeters);
+            active.root.scale.setScalar(scale);
+            this.stage.renderOnce();
+          }
+        },
+        onClose: () => {
+          this.referenceOverlay.setVisible(false);
+          this.castModal = null;
+        },
       },
-      onClose: () => {
-        this.castModal = null;
-      },
-    });
+      castMembers,
+    );
   }
 
   togglePrivacy(): void {
@@ -874,6 +929,9 @@ export class LimelightController {
   }
 
   dispose(): void {
+    this.castModal?.dispose();
+    this.referenceOverlay.dispose();
+    this.referenceGallery.revokeObjectUrls();
     this.idleGuard.dispose();
     this.pairedInteraction.stop();
     this.cutsceneRunner.dispose();

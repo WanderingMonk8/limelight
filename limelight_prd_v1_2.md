@@ -4,7 +4,7 @@
 **Platform:** Lumiverse Frontend (Spindle Extension — Desktop & Mobile Web)  
 **Core Stack:** Three.js (WebGL 2 / WebGPU fallback), `@pixiv/three-vrm` (VRM 0.x & 1.0, MToon cel-shading), TypeScript, HTML5 Canvas, `yomotsu/camera-controls`  
 **Key Integrations:** `WanderingMonk8/custom_voice` (Audio & Attribution Bridge), Lumiverse Decision LLM & Image Generation Connections, VRoid Studio (`VRoid-Reference-Overlay`) / Blender (Offline Authoring; MPFB2 / Humanoit optional legacy)  
-**Namespaces:** Events `limelight:*` (listens to `custom_voice:*`) | Assets `limelight_tex_*`, `limelight_backdrop_*`
+**Namespaces:** Events `limelight:*` (listens to `custom_voice:*`) | Assets `limelight_tex_*`, `limelight_ref_*`, `limelight_backdrop_*`
 
 > [!NOTE]
 > **Tech Switch Notice (v1.3):** Limelight has pivoted from realistic WebGL PBR characters (Humanoit) to an **anime / VRM visual pipeline** powered by `@pixiv/three-vrm` and **MToon cel-shading** to eliminate the uncanny valley and simplify mobile shaders. This is a **visual, rig, and casting pipeline switch—NOT a feature reduction**. All wardrobe, physical contact, Posture Adaptation, `LocationRegistry`, water/wetness, and `custom_voice` systems remain unchanged in scope.
@@ -49,8 +49,11 @@ Both tiers resolve to a unified runtime `ActorRig` interface so animations, prop
   * **Load-Time CPU Bake:** When an actor is assembled, Limelight applies `bodyMorphs` to vertex positions on the CPU once and **deletes those morph attributes before uploading to the GPU**, keeping runtime VRAM and shader-compile times minimal.
   * Exposed as **12–16 curated presets** (`petite_slim`, `tall_athletic`, `curvy`, `broad_muscular`, `lanky`, `stocky`, etc.) and individual fine-tune sliders.
 * **Swappable Hair & Accessories:** Parented directly to the `Head` bone (`headBone.add(hairRoot)`) with tintable MToon `mat_hair`.
-* **Vision-to-VRM Auto-Cast (Avatar + Description — No Photo UV Projection):**
-  * One-time scan combining the **avatar image** (via a vision-capable Lumiverse connection) and the **character/persona description** (text). Explicit text traits take priority for unseen proportions and `heightMeters`; falls back cleanly to description-only inference if vision is unavailable.
+* **Multi-Character Vision-to-VRM Auto-Cast (Per-Character Reference Gallery):**
+  * Every character in the cast (AI characters, NPCs, and `actorId: "user"`) maintains its own persisted `references` collection keyed by `actorId`:
+    * **Primary Reference (Default):** Character card avatar (`source: "card_avatar"`) or active Lumiverse persona avatar (`source: "persona_avatar"` for `actorId: "user"`, auto-updating on persona switch).
+    * **Additional References:** Users can upload/attach extra reference images per character (full-body art, side/3/4 profile, outfit sheet, hair back-view), stored as compressed WebP assets (`limelight_ref_{actorId}_{index}`).
+  * Auto-Cast passes **all active reference images for that character** alongside the text description to the vision-capable Lumiverse connection. Explicit text traits take priority for unseen proportions and `heightMeters`; falls back cleanly to description-only inference if vision is unavailable.
   * Outputs a structured anime recipe:
     * **`palette`:** `skinHex`, `blushHex`, `lipHex`, `irisPrimaryHex`, `irisHighlightHex`, `hairBaseHex`, `hairSheenHex`.
     * **`proportions`:** `baseMesh`, `bodyPreset`, `bodyMorphs`, `heightMeters`.
@@ -60,10 +63,11 @@ Both tiers resolve to a unified runtime `ActorRig` interface so animations, prop
     * Base skin tone + soft cheek blush + lip tint → `mat_skin` map.
     * Layered iris base + highlight + pupil tint → `mat_eyes` map.
   * Synthesized textures are cached as `512px–1024px` WebP `CanvasTexture`s keyed by `actorId`.
-  * **Default Sources:** Character card avatar (`source: "card_avatar"`) for AI characters; active Lumiverse persona avatar (`source: "persona_avatar"`) for `actorId: "user"` (auto-swaps on persona change).
-* **Post-Scan Review & Confirm Modal:**
-  * Opens after Auto-Cast with an interactive, rotatable **3D MToon turntable preview** and a quick **Clothing Toggle** (dressed ↔ underwear/base).
-  * **Quick Adjustments (Visible):** Body preset, height slider, **palette swatches** (`skin`, `eyes`, `blush`, `hair`), hair asset swap, and clothing toggle.
+* **Post-Scan Multi-Character Confirm Cast Modal & In-App `ReferenceOverlay`:**
+  * Includes a **Cast Switcher** strip at the top to inspect, edit, and confirm multiple chat characters without leaving the modal.
+  * Opens with an interactive, rotatable **3D MToon turntable preview** and a quick **Clothing Toggle** (dressed ↔ underwear/base).
+  * **Quick Adjustments (Visible):** Body preset, height slider, **palette swatches** (`skin`, `eyes`, `blush`, `hair`), hair asset swap, clothing toggle, and per-character reference gallery (`Add Reference`, `Remove`, `Re-scan with References`).
+  * **In-App `ReferenceOverlay` (Click-Through Reference Tracing):** Pure web UI floating `<img>` layered directly over the turntable `<canvas>` (never rendered into the 3D scene or PNG snapshots). Features thumbnail switching, **Lock / Unlock** click-through (`pointer-events: none`), opacity slider (`10%–100%`, default `40%`), free transform when unlocked (drag, wheel/pinch zoom, rotate, flip H/V, reset, show/hide), and **per-image transform memory** during the modal session. Revokes temporary object URLs on close.
   * **Fine-Tune Proportions (Collapsed Accordion):** Individual body and anatomical morph sliders.
   * **Actions:** `Confirm & Save` (caches synthesized WebP textures, sets `autoCast.confirmed: true`), `Reset to Scan`, or `Import Custom .vrm / .glb`.
 
