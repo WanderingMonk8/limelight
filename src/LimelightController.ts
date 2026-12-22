@@ -1,4 +1,4 @@
-import './ui/styles.css';
+import limelightCss from './ui/styles.css?inline';
 import { loadAndNormalizeGLB } from './actors/ActorNormalizer';
 import { createPlaceholderActor } from './actors/ProceduralPlaceholderActor';
 import { ExpressionMixer } from './animation/ExpressionMixer';
@@ -146,6 +146,13 @@ export class LimelightController {
   private readonly displayModeOrder: WidgetDisplayMode[] = ['docked', 'floating', 'fullscreen'];
 
   constructor(options: LimelightControllerOptions) {
+    if (typeof document !== 'undefined' && !document.getElementById('limelight-inline-styles')) {
+      const style = document.createElement('style');
+      style.id = 'limelight-inline-styles';
+      style.textContent = limelightCss;
+      document.head.appendChild(style);
+    }
+
     this.bus = new EventBus(options.context?.events);
     this.storage = options.context?.storage ?? new LocalStorageAdapter();
     this.stateStore = new StageStateStore(this.storage);
