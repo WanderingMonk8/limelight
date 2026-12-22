@@ -55,6 +55,14 @@ Every model destined for Limelight must satisfy the following runtime contracts.
   - Export as `.vrm` (VRM 0.x or 1.0) with standard `J_Bip_*` bones and facial expression blendshapes enabled.
   - **Native `@pixiv/three-vrm` Support:** `.vrm` files load automatically through `VRMLoaderPlugin`, preserving **native MToon cel-shading & outlines**, routing expressions/lip-sync through `vrm.expressionManager`, rotating VRM 0.x models cleanly to face `+Z`, and updating **VRoid hair/skirt spring-bone physics** live on every frame!
 
+### 2.2.1 Anime / VTuber Shading (`VRoid .vrm` & `Anime Toon` Mode)
+- Limelight accepts **`.vrm`** files directly via **⋯ → Load Custom .glb / .vrm** or drag-and-drop (no renaming to `.glb` required).
+- Toggle **⋯ → Graphics & Advanced → Shading Style → `Anime Toon`** to non-destructively convert actor materials to **`THREE.MeshToonMaterial`** with a 3-band nearest-neighbor cel-shading gradient map (preserves original VRoid diffuse textures, alpha cutouts, and emissive maps). Switch back to **`PBR`** anytime without reloading the model.
+- When targeting **VRoid Studio** anime/VTuber style:
+  - Keep textures stylized/painted with clean flat colors and minimal baked dark shadows so the 3-band cel ramp handles shading crisply.
+  - Export as `.vrm` (VRM 0.x or 1.0) with standard `J_Bip_*` bones and facial expression blendshapes enabled.
+  - **Native `@pixiv/three-vrm` Support:** `.vrm` files load automatically through `VRMLoaderPlugin`, preserving **native MToon cel-shading & outlines**, routing expressions/lip-sync through `vrm.expressionManager`, rotating VRM 0.x models cleanly to face `+Z`, and updating **VRoid hair/skirt spring-bone physics** live on every frame!
+
 ### 2.3 Two-Tier Mesh Architecture
 
 #### Tier 2: Full Custom `.glb` Actor (Fastest Path)
