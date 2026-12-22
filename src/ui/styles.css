@@ -17,10 +17,38 @@
   bottom: 24px;
   width: min(760px, calc(100vw - 48px));
   height: min(480px, calc(100vh - 48px));
+  min-width: 320px;
+  min-height: 220px;
   z-index: 99990;
-  resize: both;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
   border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+/* Corner resize handle shown only in floating mode */
+.limelight-resize-handle {
+  display: none;
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 18px;
+  height: 18px;
+  align-items: flex-end;
+  justify-content: flex-end;
+  color: rgba(203, 213, 225, 0.72);
+  font-size: 11px;
+  line-height: 1;
+  cursor: nwse-resize;
+  z-index: 45;
+  touch-action: none;
+  user-select: none;
+}
+
+.limelight-resize-handle:hover {
+  color: #ffffff;
+}
+
+.limelight-root.is-floating .limelight-resize-handle {
+  display: flex;
 }
 
 /* Slim drag handle shown only when popped out (floating) */

@@ -139,6 +139,14 @@ export class PlaybackWidget {
     this.installWindowDrag(this.dragBar);
     this.root.appendChild(this.dragBar);
 
+    // Corner resize handle (visible only in floating mode)
+    const resizeHandle = document.createElement('div');
+    resizeHandle.className = 'limelight-resize-handle';
+    resizeHandle.title = 'Drag to resize';
+    resizeHandle.textContent = '◢';
+    this.installWindowResize(resizeHandle);
+    this.root.appendChild(resizeHandle);
+
     // Resting Play Scene overlay
     this.restOverlay = document.createElement('div');
     this.restOverlay.className = 'limelight-rest-overlay';
@@ -323,6 +331,8 @@ export class PlaybackWidget {
       this.root.style.top = '';
       this.root.style.right = '';
       this.root.style.bottom = '';
+      this.root.style.width = '';
+      this.root.style.height = '';
       this.dockedPlaceholder.style.display = 'none';
       if (this.root.parentElement !== this.dockedParent) {
         this.dockedParent.appendChild(this.root);
@@ -333,6 +343,8 @@ export class PlaybackWidget {
         this.root.style.top = '';
         this.root.style.right = '';
         this.root.style.bottom = '';
+        this.root.style.width = '';
+        this.root.style.height = '';
       }
       this.dockedPlaceholder.style.display = 'flex';
       if (this.root.parentElement !== document.body) {
@@ -384,6 +396,51 @@ export class PlaybackWidget {
     };
     handle.addEventListener('pointerup', endDrag);
     handle.addEventListener('pointercancel', endDrag);
+  }
+
+  private installWindowResize(handle: HTMLElement): void {
+    let resizing = false;
+    let startX = 0;
+    let startY = 0;
+    let origWidth = 0;
+    let origHeight = 0;
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (this.displayMode !== 'floating' || e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      resizing = true;
+      const rect = this.root.getBoundingClientRect();
+      startX = e.clientX;
+      startY = e.clientY;
+      origWidth = rect.width;
+      origHeight = rect.height;
+      this.root.style.left = `${rect.left}px`;
+      this.root.style.top = `${rect.top}px`;
+      this.root.style.right = 'auto';
+      this.root.style.bottom = 'auto';
+      handle.setPointerCapture?.(e.pointerId);
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!resizing) return;
+      e.stopPropagation();
+      const maxW = Math.max(320, window.innerWidth - 16);
+      const maxH = Math.max(220, window.innerHeight - 16);
+      const nextW = Math.max(320, Math.min(maxW, origWidth + (e.clientX - startX)));
+      const nextH = Math.max(220, Math.min(maxH, origHeight + (e.clientY - startY)));
+      this.root.style.width = `${nextW}px`;
+      this.root.style.height = `${nextH}px`;
+    });
+
+    const endResize = (e: PointerEvent) => {
+      if (!resizing) return;
+      e.stopPropagation();
+      resizing = false;
+      handle.releasePointerCapture?.(e.pointerId);
+    };
+    handle.addEventListener('pointerup', endResize);
+    handle.addEventListener('pointercancel', endResize);
   }
 
   getDisplayMode(): WidgetDisplayMode {
