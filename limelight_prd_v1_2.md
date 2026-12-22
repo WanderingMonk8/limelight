@@ -1,10 +1,13 @@
-# Product Requirements Document: Limelight (v1.2 — Feasibility-Hardened)
+# Product Requirements Document: Limelight (v1.3 — Anime / VRM Architecture)
 
 **Project:** Limelight (`limelight` / `lumiverse-limelight`)  
 **Platform:** Lumiverse Frontend (Spindle Extension — Desktop & Mobile Web)  
-**Core Stack:** Three.js (WebGL 2 / WebGPU fallback), TypeScript, HTML5 Canvas, `yomotsu/camera-controls`  
-**Key Integrations:** `WanderingMonk8/custom_voice` (Audio & Attribution Bridge), Lumiverse Decision LLM & Image Generation Connections, Humanoit / MPFB2 / Blender / VRoid (Offline Authoring)  
-**Namespaces:** Events `limelight:*` (listens to `custom_voice:*`) | Assets `limelight_face_*`, `limelight_backdrop_*`
+**Core Stack:** Three.js (WebGL 2 / WebGPU fallback), `@pixiv/three-vrm` (VRM 0.x & 1.0, MToon cel-shading), TypeScript, HTML5 Canvas, `yomotsu/camera-controls`  
+**Key Integrations:** `WanderingMonk8/custom_voice` (Audio & Attribution Bridge), Lumiverse Decision LLM & Image Generation Connections, VRoid Studio (`VRoid-Reference-Overlay`) / Blender (Offline Authoring; MPFB2 / Humanoit optional legacy)  
+**Namespaces:** Events `limelight:*` (listens to `custom_voice:*`) | Assets `limelight_tex_*`, `limelight_backdrop_*`
+
+> [!NOTE]
+> **Tech Switch Notice (v1.3):** Limelight has pivoted from realistic WebGL PBR characters (Humanoit) to an **anime / VRM visual pipeline** powered by `@pixiv/three-vrm` and **MToon cel-shading** to eliminate the uncanny valley and simplify mobile shaders. This is a **visual, rig, and casting pipeline switch—NOT a feature reduction**. All wardrobe, physical contact, Posture Adaptation, `LocationRegistry`, water/wetness, and `custom_voice` systems remain unchanged in scope.
 
 ---
 
@@ -12,9 +15,9 @@
 
 **Limelight** is a Lumiverse Spindle extension that turns text-based roleplay messages into directed 3D cutscenes. Rather than running a heavy, always-on 3D engine or embedding a desktop-only character editor, Limelight separates **offline character authoring** from **on-demand runtime playback**.
 
-Version 1.2 hardens the architecture for solo-developer execution and mobile WebGL budgets while prioritizing **full narrative fidelity** over artificial time limits:
-* **Zero-Friction Casting:** Automatically scans character/persona avatars and descriptions to assemble anatomically complete, parametric 3D actors (with CPU-baked body morphs and a separated ARKit 52 head mesh), portrait face-mapping (plus a clean procedural fallback), and a modular, color-customizable wardrobe—followed by a fast 3D confirmation step.
-* **Full Custom Support:** Imports rigged `.glb` models (Humanoit, VRoid, Blender) with non-destructive normalization and per-character wardrobes.
+Version 1.3 hardens the architecture for solo-developer execution and mobile WebGL budgets with an **anime / VRM visual pipeline** while prioritizing **full narrative fidelity** over artificial time limits:
+* **Zero-Friction Casting (Vision-to-VRM Assembler):** Automatically scans character/persona avatars and descriptions to assemble anatomically complete, parametric VRM actors (with CPU-baked body morphs and a separated ARKit 52 / VRM head mesh), clean 2D Canvas-synthesized anime textures (skin/blush/lip/iris palettes—zero uncanny photo projection), and a modular, color-customizable cel-shaded wardrobe—followed by a fast 3D confirmation step.
+* **Full Custom Support:** Imports rigged `.vrm` (VRM 0.x & 1.0 via `VRMLoaderPlugin`) and `.glb` models (VRoid Studio, Blender) with non-destructive normalization, native MToon shading, and per-character wardrobes.
 * **Persistent Physical Spaces:** Detects and saves locations in a persistent registry—using either 360°/2D AI backdrops with foreground anchors or pre-authored 3D room templates with named prop slots—and reloads them identically whenever the story returns.
 * **Expressive, Interactive Storytelling:** Tracks scene continuity across messages, translates narration into timed ARKit 52 micro-expressions, supports synchronized actor-to-actor physical contact with **Procedural Posture Adaptation** (preserving true height differences without scaling), animated undressing, and water/wetness effects, and bridges directly with `custom_voice` for multi-character dialogue and lip-sync.
 
@@ -24,11 +27,11 @@ Version 1.2 hardens the architecture for solo-developer execution and mobile Web
 
 | Layer | Owner | Responsibility |
 | :--- | :--- | :--- |
-| **Offline Authoring** | Humanoit / MPFB2 / Blender / VRoid | Sculpting anatomically complete base templates (split Head/Body meshes), modular garments, pre-authored 3D room templates, and exporting rigged `.glb` models (`Portable · 4 weights`). |
+| **Offline Authoring** | VRoid Studio (`VRoid-Reference-Overlay`) / Blender | Sculpting anime test characters in VRoid Studio; Blender pass for split Head/Body canonical base templates, CPU-bakeable `bodyMorphs`, modular cel-shaded garments, pre-authored 3D room templates, and `.vrm` / `.glb` export. |
 | **Audio & Attribution** | `WanderingMonk8/custom_voice` | Character card scanning, cast/alias management, speaker attribution, emotion/vocal cue detection, dialogue-only TTS, and Web Audio RMS analysis. |
 | **Scene Direction** | Lumiverse Decision LLM | Distilling RP narration and dialogue into multi-scene JSON beat sheets (`scenes[]` → `beats[]`), 3-state location resolution, room template/slot selection, continuity diffs, camera cues, physical interactions, undressing, and micro-expressions. |
-| **Visual Generation** | Lumiverse Image-Gen Connection | Optional UV-ready portrait normalization for Quick Cast face-mapping and 360°/2D empty environment backdrops (generated asynchronously to avoid blocking playback). |
-| **Runtime Stage** | Limelight Extension | On-demand Three.js rendering, CPU-baked body morphs, actor/wardrobe loading, Procedural Posture Adaptation + 2-Bone IK, water/wetness shaders, 3-layer expression mixing, `camera-controls` hierarchy, fade transitions, and GPU `.dispose()` cleanup. |
+| **Visual Generation** | Lumiverse Image-Gen Connection | 360°/2D empty environment backdrops (generated asynchronously to avoid blocking playback). Optional anime palette/reference assistance for Vision-to-VRM Quick Cast. |
+| **Runtime Stage** | Limelight Extension | On-demand Three.js + `@pixiv/three-vrm` rendering, MToon cel-shading & anime-friendly lighting, CPU-baked body morphs, actor/wardrobe loading, Procedural Posture Adaptation + 2-Bone IK, MToon-aware water/wetness shaders, 3-layer `vrm.expressionManager` mixing, `camera-controls` hierarchy, fade transitions, and `VRMUtils.deepDispose()` cleanup. |
 
 ---
 
@@ -37,43 +40,51 @@ Version 1.2 hardens the architecture for solo-developer execution and mobile Web
 ### 3.1 Two-Tier Actor System
 Both tiers resolve to a unified runtime `ActorRig` interface so animations, prop sockets, camera framing, and lip-sync work identically regardless of model source.
 
-#### Tier 1: Quick Cast (Anatomically Complete Parametric Templates + Face-Mapping)
+#### Tier 1: Quick Cast (Anatomically Complete Parametric VRM Templates + Vision-to-VRM Assembler)
 * **Split Head / Body Mesh Architecture (Mobile VRAM Optimization):**
-  * Base templates (`fem_base.glb`, `masc_base.glb`, `neutral_base.glb`; **v1.0 ships 1–2 core templates**) use a seamless UV/normal boundary between a **separated Head mesh** (holding all 52 ARKit blendshapes) and an **anatomically complete Body mesh** (holding body identity morphs, dedicated anatomical bone chains, and runtime material slots `mat_skin`, `mat_eyes`, `mat_hair`).
+  * Base templates (`fem_base.vrm`, `masc_base.vrm`, `neutral_base.vrm`; **v1.0 ships 1–2 core templates**) use a seamless UV/normal boundary between a **separated Head mesh** (holding ARKit 52 / VRM expressions) and an **anatomically complete Body mesh** (holding body identity morphs, dedicated anatomical bone chains, and MToon runtime material slots `mat_skin`, `mat_eyes`, `mat_hair`).
   * Keeping ARKit 52 strictly on the Head mesh prevents storing 52 empty morph-target delta buffers across torso and limb vertices.
 * **CPU-Baked Parametric Body Granularity:**
   * Driven by **Body Identity Morph Targets** (`build_slim`, `build_heavy`, `muscle_tone`, `shoulder_width`, `chest_size`, `waist_width`, `hip_width`, `torso_ratio`) plus bone-level `heightMeters` scaling.
   * **Load-Time CPU Bake:** When an actor is assembled, Limelight applies `bodyMorphs` to vertex positions on the CPU once and **deletes those morph attributes before uploading to the GPU**, keeping runtime VRAM and shader-compile times minimal.
   * Exposed as **12–16 curated presets** (`petite_slim`, `tall_athletic`, `curvy`, `broad_muscular`, `lanky`, `stocky`, etc.) and individual fine-tune sliders.
-* **Swappable Hair & Accessories:** Parented directly to the `Head` bone (`headBone.add(hairRoot)`) with tintable `mat_hair`.
-* **Multi-Source Auto-Cast (Avatar + Description):**
+* **Swappable Hair & Accessories:** Parented directly to the `Head` bone (`headBone.add(hairRoot)`) with tintable MToon `mat_hair`.
+* **Vision-to-VRM Auto-Cast (Avatar + Description — No Photo UV Projection):**
   * One-time scan combining the **avatar image** (via a vision-capable Lumiverse connection) and the **character/persona description** (text). Explicit text traits take priority for unseen proportions and `heightMeters`; falls back cleanly to description-only inference if vision is unavailable.
-  * Outputs `baseMesh`, `bodyPreset`, `bodyMorphs`, `heightMeters`, closest `hair`, and a structured **Skin Complexion** profile (`baseHex`, `undertone`: `warm | neutral | cool`, `roughness`, and optional surface `details` like freckles or scars).
-* **Post-Scan Review & Confirm Modal:**
-  * Opens after Auto-Cast with an interactive, rotatable **3D turntable preview** and a quick **Clothing Toggle** (dressed ↔ underwear/base).
-  * **Quick Adjustments (Visible):** Base mesh, body preset, height slider, complexion swatch/undertone, hair asset/tint, and Face Mode (`Portrait Map` vs. `Procedural Fallback`).
-  * **Fine-Tune Proportions (Collapsed Accordion):** Individual body and anatomical morph sliders.
-  * **Face Map Check:** Eye/mouth alignment nudge and one-click **Normalize for 3D**.
-  * **Actions:** `Confirm & Save` (bakes face WebP, sets `autoCast.confirmed: true`), `Reset to Scan`, or `Import Custom .glb Instead`.
-* **Portrait & Persona Face-Mapping Pipeline (With Procedural Fallback):**
+  * Outputs a structured anime recipe:
+    * **`palette`:** `skinHex`, `blushHex`, `lipHex`, `irisPrimaryHex`, `irisHighlightHex`, `hairBaseHex`, `hairSheenHex`.
+    * **`proportions`:** `baseMesh`, `bodyPreset`, `bodyMorphs`, `heightMeters`.
+    * **`modularPicks`:** closest `hair` asset ID, `eyeStyle`, `browStyle`, and starter `wardrobe` slot recipes.
+* **2D Canvas Anime Texture Synthesis (Zero Uncanny Projection):**
+  * Replaces raw 2D photo projection onto 3D head UVs with clean, layered anime textures composited on an offscreen HTML5 Canvas:
+    * Base skin tone + soft cheek blush + lip tint → `mat_skin` map.
+    * Layered iris base + highlight + pupil tint → `mat_eyes` map.
+  * Synthesized textures are cached as `512px–1024px` WebP `CanvasTexture`s keyed by `actorId`.
   * **Default Sources:** Character card avatar (`source: "card_avatar"`) for AI characters; active Lumiverse persona avatar (`source: "persona_avatar"`) for `actorId: "user"` (auto-swaps on persona change).
-  * **Recommended Path — "Normalize for 3D":** Sends the avatar/reference to `spindle.imageGen.generate()` with a strict UV-ready prompt (*symmetrical front view, flat diffuse studio lighting, neutral closed-mouth expression, hair pulled back*) to eliminate 3/4 angles or harsh lighting.
-  * **2D Canvas Compositor:** Eye-line and mouth-line alignment guides, forehead/cheek RGB sampling (reconciled with `complexion.baseHex`), oval feathered alpha mask, cached as a `512px–1024px` WebP `CanvasTexture`.
-  * **Procedural / Stylized Face Fallback:** For heavily stylized, non-frontal, or obscured avatars that do not project cleanly onto a 3D head UV, users can toggle a clean procedural face (skin tone + eye color + brow/lip presets) with zero uncanny texture artifacts.
+* **Post-Scan Review & Confirm Modal:**
+  * Opens after Auto-Cast with an interactive, rotatable **3D MToon turntable preview** and a quick **Clothing Toggle** (dressed ↔ underwear/base).
+  * **Quick Adjustments (Visible):** Body preset, height slider, **palette swatches** (`skin`, `eyes`, `blush`, `hair`), hair asset swap, and clothing toggle.
+  * **Fine-Tune Proportions (Collapsed Accordion):** Individual body and anatomical morph sliders.
+  * **Actions:** `Confirm & Save` (caches synthesized WebP textures, sets `autoCast.confirmed: true`), `Reset to Scan`, or `Import Custom .vrm / .glb`.
 
-#### Tier 2: Full Custom `.glb` Import & Per-Character Wardrobe
-* **Non-Destructive Import Normalizer:**
-  * Scales and grounds any imported `.glb` to `y = 0` at `heightMeters` via `THREE.Box3().setFromObject(model, true)`.
-  * Maps Humanoit, Mixamo (`mixamorig:*`), and VRM bones to the canonical skeleton (`Hips`, `Spine`, `Head`, `RightHand`, `LeftHand`) while **preserving all unrecognized secondary/physics bones and anatomical sub-meshes**.
-  * Maps ARKit/VRM blendshapes to expression/lip-sync channels, falling back to `Jaw` bone rotation if morph targets are absent.
-  * Optional lightweight spring-bone solver for secondary motion on `High` and `Ultra` presets (disabled on `Lite`).
-* **Wardrobe & Disrobing Support:** Supports both **sub-mesh toggling** (tagging exported clothing child meshes to slots) and **wardrobe variant swaps** (mapping outfit tags like `casual`, `formal`, `undressed` to separate `.glb`s, hot-swapped off-screen with full state preservation and GPU `.dispose()` cleanup).
+#### Tier 2: Full Custom `.vrm` / `.glb` Import & Per-Character Wardrobe
+* **Native `@pixiv/three-vrm` Loader & Non-Destructive Normalizer:**
+  * Registers `VRMLoaderPlugin` on Three.js `GLTFLoader` so `.vrm` files (both **VRM 0.x** and **VRM 1.0**) load natively alongside standard `.glb` props/rooms.
+  * Automatically calls `VRMUtils.rotateVRM0(vrm)` for VRM 0.x assets so all actors face **`+Z`** consistently.
+  * Scales and grounds every imported `.vrm` / `.glb` to `y = 0` at `heightMeters` via `THREE.Box3().setFromObject(vrm.scene, true)`.
+  * Maps VRM humanoid bones via `vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.*)` (and Mixamo `mixamorig:*` / standard aliases for `.glb`) to the canonical skeleton (`Hips`, `Spine`, `Chest`, `Neck`, `Head`, `RightHand`, `LeftHand`) while **preserving all non-humanoid secondary/physics bones and anatomical sub-meshes**.
+  * Maps `vrm.expressionManager` and ARKit blendshapes to expression/lip-sync channels, falling back to `Jaw` bone rotation if morph targets are absent.
+  * Preserves native `MToonMaterial` shaders and outlines on imported VRMs.
+  * **SpringBone Gating:** Calls `vrm.update(delta)` (or `vrm.springBoneManager?.update(delta)`) on **`High`** and **`Ultra`** presets; disables SpringBone updates on **`Lite`** (mobile) to protect frame rate.
+  * **Cleanup:** Calls `VRMUtils.deepDispose(vrm.scene)` on actor/scene unload.
+* **Wardrobe & Disrobing Support:** Supports both **sub-mesh toggling** (tagging exported clothing child meshes to slots) and **wardrobe variant swaps** (mapping outfit tags like `casual`, `formal`, `undressed` to separate `.vrm`/`.glb`s, hot-swapped off-screen with full state preservation and GPU `.dispose()` cleanup).
 
 ---
 
 ### 3.2 Modular Wardrobe, Legwear, Footwear & Animated Undressing
 
 * **Universal Fit Across All Body Types:** Every premade garment `.glb` is rigged to the canonical base skeleton and carries transferred **body identity morph targets**—which are **CPU-baked at load time** alongside the body mesh and stripped before GPU upload.
+* **Consistent MToon Cel-Shading:** Modular wardrobe `.glb`s and Quick Cast base templates use `MToonMaterial` (or toon-tuned materials) so clothing and skin share consistent cel-shaded lighting and rim highlights.
 * **Variable Colors & Finishes:** Grayscale base textures with 2-channel runtime tinting (`mat_primary` + optional `mat_accent`) and selectable fabric finishes (`Cotton`, `Denim`, `Silk`, `Leather`, `Nylon`).
 * **Mix-and-Match Slots & Layering Rules:**
 
@@ -119,17 +130,16 @@ Both tiers resolve to a unified runtime `ActorRig` interface so animations, prop
     3. **Contact-Root Alignment + Limb IK (Reclining / Intimate Poses):** Aligns the primary contact socket (`pelvis_contact`), then uses spine pitch for chest/mouth alignment and 2-Bone IK for hands, forearms, knees, and feet.
     4. **Damped Head/Eye Aim Constraints:** Keeps gaze and facial orientation locked on the partner's `Head` socket across any height ratio.
   * **Anatomical Rigging & Proximity-Driven Morphs:** Dedicated anatomical bone chains use lightweight aim constraints to prevent clipping, while per-frame distance checks between contact bones and target sockets drive corrective blendshapes (`0.0–1.0`) for tissue compression, parting, and stretch. Spring-bones add rhythm-synced secondary motion on `High`/`Ultra`.
-* **3-Layer ARKit 52 Expression Stack (`ExpressionMixer`):**
-  1. **Sustained Base Expression:** Holds the beat's emotional baseline (`neutral`, `guarded`, `warm_smile`, or `custom_voice`'s 24 emotions mapped to ARKit 52 recipes).
-  2. **Transient Micro-Expression Impulses:** Narration-driven physical tells (`flash_surprise`, `jaw_clench`, `lip_bite`, `gaze_avert`, `nose_scrunch`, `brow_twitch`, `tight_smile`) layered with an **asymmetric envelope** (`80–150ms` attack → `150–400ms` hold → `300–600ms` decay).
-  3. **Procedural Layer:** Natural blinking, eye saccades, and `custom_voice` RMS lip-sync.
-  * *Portrait Guardrail:* Quick Cast portrait-mapped faces clamp extreme morph weights (~`0.7` max) to prevent 2D texture stretching.
+* **3-Layer `ExpressionMixer` (`vrm.expressionManager` + ARKit 52 Fallback):**
+  1. **Sustained Base Expression:** Maps `custom_voice`'s 24 emotions and Director moods to `vrm.expressionManager` presets (`happy`, `angry`, `sad`, `relaxed`, `surprised`) plus weighted combinations of individual VRM/ARKit blendshapes.
+  2. **Transient Micro-Expression Impulses:** Narration-driven physical tells (`flash_surprise`, `jaw_clench`, `lip_bite`, `gaze_avert`, `nose_scrunch`, `brow_twitch`, `tight_smile`) layered with an **asymmetric envelope** (`80–150ms` attack → `150–400ms` hold → `300–600ms` decay). Uses ARKit 52 morphs when present on the Head mesh, gracefully falling back to built-in VRM expressions (`blinkLeft`, `blinkRight`, `lookLeft`, `lookRight`, `aa`, `ih`, `ou`, `ee`, `oh`).
+  3. **Procedural Layer:** Drives RMS lip-sync from `custom_voice:audio-frame` into `vrm.expressionManager.setValue('aa', rmsWeight)` (with optional subtle `ih`/`ou` vowel variation), plus natural blinking and eye saccades/partner look-at via `vrm.lookAt` (or damped `Head`/`Eye` bone constraints).
 
 ---
 
 ### 3.5 Water, Wetness & Liquid Interactions
 
-* **Actor Wetness Shaders (`mat_skin`, `mat_hair`, `mat_clothes`):** Driven by `wetness` (`0.0–1.0`), `soapiness` (`0.0–1.0`), and `liquidType` (`water`, `soapy`, `oil`, `rain`). Lowers skin roughness (`~0.55 → ~0.12`), boosts `clearcoat` specular sheen, blends optional lather/bubble masks, darkens/clings wet fabric, and (on `High`/`Ultra`) scrolls a lightweight skin-droplet normal map.
+* **Actor Wetness Shaders (`mat_skin`, `mat_hair`, `mat_clothes` — MToon-Aware):** Driven by `wetness` (`0.0–1.0`), `soapiness` (`0.0–1.0`), and `liquidType` (`water`, `soapy`, `oil`, `rain`). On **MToon materials**, drives specular/matcap intensity and sheen overlays without breaking the cel-shaded look. On PBR materials, lowers skin roughness (`~0.55 → ~0.12`), boosts `clearcoat` specular sheen, blends optional lather/bubble masks, darkens/clings wet fabric, and (on `High`/`Ultra`) scrolls a lightweight skin-droplet normal map.
 * **Water Props & Particle Emitters:** Fitted water-surface planes with dual-scrolling normals and ripples for baths/pools; single `THREE.InstancedMesh` streak emitter + rising steam billboards for showers/faucets/rain; short burst emitters on hand/prop sockets for pouring/splashes.
 * **Continuity:** Fixture states (`propsState`: `running`, `filled`, `steam`, `bubbles`) and actor `wetness` / `soapiness` persist in `StageState` across messages until characters towel off or time passes.
 
@@ -188,7 +198,7 @@ Framing presets are computed dynamically relative to the target actor's `Head` a
 
 ## 5. Non-Functional Requirements & Performance
 
-* **On-Demand Render Loop:** Sleeps immediately when idle or paused; wakes only during active cutscenes, turntable editing, or camera damping.
+* **On-Demand Render Loop & Anime-Friendly Lighting:** Sleeps immediately when idle or paused; wakes only during active cutscenes, turntable editing, or camera damping. Uses a soft directional key light (grounding shadows on the `ShadowMaterial` floor and room props), a balanced `HemisphereLight` for clean anime skin tones, and a subtle rim light—avoiding harsh high-contrast PBR shadows across character faces.
 * **Graphical Presets:**
 
 | Setting | **Lite (Mobile)** | **Balanced (Default)** | **High (Desktop)** | **Ultra** |
@@ -198,24 +208,24 @@ Framing presets are computed dynamically relative to the target actor's `Head` a
 | **Shadows** | Off (blob shadow) | Static / 512px | Soft / 1024px | Soft / 2048px |
 | **Antialiasing** | Off | MSAA | MSAA | Post-process SMAA |
 | **Backdrop Mode** | 2D Flat | 360° GroundedSkybox | 360° GroundedSkybox | 360° GroundedSkybox |
-| **Secondary Physics** | Off | Off | Spring-bones On | Spring-bones On |
+| **Secondary Physics** | Off (VRM SpringBones paused) | Off / Light | VRM SpringBones On | VRM SpringBones On |
 | **Water & Wetness** | Roughness sheen + simple water plane | Clearcoat + animated water + light steam | Scrolling droplet normals + ripples + dense steam | Full droplets + depth-fade water + dense steam |
 
-* **Budgets & Cleanup:** Keep mobile VRAM under **150–200 MB** (Draco + WebP/KTX2 + CPU-baked body morphs + separated ARKit Head mesh) and under **100 draw calls/frame**. Every scene swap, outfit swap, or idle unload must traverse removed subtrees and explicitly `.dispose()` geometries, materials, textures, and PMREM render targets. Includes a configurable **Auto-Unload Idle Stage** timer to protect local LLM VRAM.
+* **Budgets & Cleanup:** Keep mobile VRAM under **150–200 MB** (Draco + WebP/KTX2 + CPU-baked body morphs + separated ARKit Head mesh) and under **100 draw calls/frame**. Every scene swap, outfit swap, or idle unload must call `VRMUtils.deepDispose(vrm.scene)` (or traverse removed subtrees) to explicitly `.dispose()` geometries, materials, MToon shaders, textures, and PMREM render targets. Includes a configurable **Auto-Unload Idle Stage** timer to protect local LLM VRAM.
 
 ---
 
 ## 6. Lean v1.0 Scope & Phased Implementation Roadmap
 
 To prevent the 3D asset pipeline from blocking software delivery, v1.0 targets a **lean, functional starter pack** while keeping all modular systems ready for expansion:
-* **v1.0 Asset Pack:** Tier 2 Custom `.glb` import + **1–2** Quick Cast base templates, **5–6** core tintable garments (plus underwear, basic legwear, 2 shoe types), **10–15** core animation clips, and **4–6** pre-authored 3D room templates.
+* **v1.0 Asset Pack:** Tier 2 Custom `.vrm` / `.glb` import + **1–2** Quick Cast VRM base templates (`fem_base.vrm`, `masc_base.vrm`), **5–6** core tintable MToon garments (plus underwear, basic legwear, 2 shoe types), **10–15** core animation clips, and **4–6** pre-authored 3D room templates.
 
-1. **Phase 1 — Foundation & Audio Bridge:**
+1. **Phase 1 — Foundation, VRM Pipeline & Audio Bridge:**
    * Add `skipNarrator` and the `ctx.events` bridge to `WanderingMonk8/custom_voice`.
-   * Scaffold the `limelight` Spindle extension with the on-demand Three.js stage, slim playback widget, 4 graphical presets, `CameraController` (`camera-controls`), and Tier 2 custom `.glb` normalizer.
+   * Scaffold the `limelight` Spindle extension with the on-demand Three.js stage, slim playback widget, 4 graphical presets, `CameraController` (`camera-controls`), `@pixiv/three-vrm` (`VRMLoaderPlugin`), and Tier 2 `.vrm`/`.glb` normalizer.
 2. **Phase 2 — Director, Continuity, Room Templates & Expressions:**
-   * Implement parallel Director + `custom_voice` execution, `CutsceneRunner`, `StageState` `(messageId, swipeId)` cache, `LocationRegistry` (`continue` / `revisit` / `new_location` + pre-authored 3D room templates), fade-to-black transitions, starter clips, and 3-layer ARKit 52 `ExpressionMixer`.
-3. **Phase 3 — Quick Cast, CPU-Baked Morphs & Wardrobe:**
-   * Ship the lean v1.0 base templates (split Head/Body meshes), CPU-baked `bodyMorphs`, modular tintable wardrobe (with clip + timed occlusion-dissolve undressing), multi-source Auto-Cast, **Confirm Cast** 3D turntable modal, 2D Canvas face compositor (with procedural fallback), and async AI backdrops.
-4. **Phase 4 — Physical Contact, Water/Wetness & Mobile Polish:**
-   * Build `PairedInteractionController` (synchronized `PairAnchor` clips, **Procedural Posture Adaptation**, 2-Bone IK, proximity-driven corrective morphs), `WaterAndWetnessSystem`, Privacy toggle, VRAM auto-unload guard, and mobile profiling.
+   * Implement parallel Director + `custom_voice` execution, `CutsceneRunner`, `StageState` `(messageId, swipeId)` cache, `LocationRegistry` (`continue` / `revisit` / `new_location` + pre-authored 3D room templates), fade-to-black transitions, starter clips, and 3-layer `ExpressionMixer` (`vrm.expressionManager` + `vrm.lookAt` + ARKit 52 fallback).
+3. **Phase 3 — Quick Cast (Vision-to-VRM), CPU-Baked Morphs & Wardrobe:**
+   * Ship the lean v1.0 VRM base templates (split Head/Body meshes), CPU-baked `bodyMorphs`, modular MToon tintable wardrobe (with clip + timed occlusion-dissolve undressing), **Vision-to-VRM Assembler** (palette extraction + 2D Canvas anime skin/blush/lip/iris synthesis), **Confirm Cast** MToon turntable modal, and async AI backdrops.
+4. **Phase 4 — Physical Contact, MToon Water/Wetness & Mobile Polish:**
+   * Build `PairedInteractionController` (synchronized `PairAnchor` clips, **Procedural Posture Adaptation**, 2-Bone IK, proximity-driven corrective morphs), MToon-aware `WaterAndWetnessSystem`, preset-gated SpringBones, Privacy toggle, VRAM auto-unload guard, and mobile profiling.
