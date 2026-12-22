@@ -28,6 +28,14 @@ export {
   evaluateMicroEnvelope,
 } from './animation/ExpressionMixer';
 export { CutsceneRunner, type CutsceneRunnerCallbacks } from './director/CutsceneRunner';
+export {
+  buildDirectorPrompt,
+  extractJsonFromLlmResponse,
+  directMessageToBeatSheet,
+  runParallelDirectorAndVoice,
+  type DecisionLlmFn,
+  type DirectMessageParams,
+} from './director/DirectorService';
 export * from './director/schemas';
 export {
   StageStateStore,

@@ -1,12 +1,14 @@
 {
-  "id": "limelight",
-  "name": "Limelight",
   "version": "0.1.0",
+  "name": "Limelight",
+  "identifier": "limelight",
+  "author": "WanderingMonk8",
+  "github": "https://github.com/WanderingMonk8/limelight",
+  "homepage": "https://github.com/WanderingMonk8/limelight",
   "description": "Turns text-based roleplay messages into directed 3D cutscenes using Three.js, ARKit 52 micro-expressions, and custom_voice audio sync.",
-  "author": "Limelight",
-  "entry": "dist/limelight.js",
-  "style": "dist/limelight.css",
-  "minLumiverseVersion": "1.0.0",
+  "permissions": ["chats", "characters", "personas", "generation", "decisions"],
+  "entry_frontend": "dist/limelight.js",
+  "minimum_lumiverse_version": "1.2.5",
   "namespaces": {
     "events": "limelight:*",
     "listensTo": [
@@ -17,13 +19,6 @@
       "limelight_backdrop_*"
     ]
   },
-  "capabilities": [
-    "events",
-    "storage",
-    "tts",
-    "imageGen",
-    "decisionLlm"
-  ],
   "optionalIntegrations": [
     "custom_voice"
   ]

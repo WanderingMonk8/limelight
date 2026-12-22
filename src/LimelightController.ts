@@ -7,9 +7,12 @@ import { EventBus } from './bridge/EventBus';
 import { StageStateStore, type StageStateSnapshot } from './continuity/StageStateStore';
 import { CutsceneRunner } from './director/CutsceneRunner';
 import type { DirectorBeatSheet, SceneDirective } from './director/schemas';
+import { applyWetnessToActor } from './effects/WaterAndWetnessSystem';
+import { PairedInteractionController } from './interaction/PairedInteractionController';
 import { LocationRegistry } from './spaces/LocationRegistry';
 import { buildRoomTemplate, type MountedRoom } from './spaces/RoomTemplateLoader';
 import { CameraController } from './stage/CameraController';
+import { IdleUnloadGuard } from './stage/IdleUnloadGuard';
 import { StageRenderer } from './stage/StageRenderer';
 import type { ActorRig, NormalizeActorOptions } from './types/actor';
 import type { CustomVoicePlaybackSegment } from './types/events';
@@ -114,6 +117,8 @@ export class LimelightController {
   readonly locationRegistry: LocationRegistry;
   readonly expressionMixer: ExpressionMixer;
   readonly cutsceneRunner: CutsceneRunner;
+  readonly pairedInteraction: PairedInteractionController;
+  readonly idleGuard: IdleUnloadGuard;
   readonly widget: PlaybackWidget;
   readonly stage: StageRenderer;
   readonly cameraController: CameraController;
@@ -142,6 +147,16 @@ export class LimelightController {
     this.stateStore = new StageStateStore(this.storage);
     this.locationRegistry = new LocationRegistry(options.chatId ?? 'default', this.storage);
     this.expressionMixer = new ExpressionMixer();
+    this.pairedInteraction = new PairedInteractionController();
+    // Default 10-minute idle VRAM guard; protects local LLM memory when stage is unused
+    this.idleGuard = new IdleUnloadGuard(10 * 60 * 1000, () => {
+      if (this.mountedRoom) {
+        this.stage.propsRoot.remove(this.mountedRoom.root);
+        this.mountedRoom.dispose();
+        this.mountedRoom = null;
+      }
+      this.stage.forceSleep();
+    });
 
     void this.stateStore.hydrate();
     void this.locationRegistry.hydrate();
@@ -536,6 +551,16 @@ export class LimelightController {
       if (actorState.emotion) {
         this.expressionMixer.setBaseEmotion(actorState.emotion);
       }
+      if (
+        rig &&
+        (typeof actorState.wetness === 'number' || typeof actorState.soapiness === 'number')
+      ) {
+        applyWetnessToActor(rig, {
+          wetness: actorState.wetness ?? 0,
+          soapiness: actorState.soapiness ?? 0,
+          liquidType: 'water',
+        });
+      }
       if (this.currentStageState) {
         this.currentStageState = this.stateStore.updateActor(
           this.currentStageState,
@@ -543,9 +568,29 @@ export class LimelightController {
           {
             anchor: actorState.anchor ?? null,
             endExpression: actorState.emotion ?? 'neutral',
+            wetness: actorState.wetness ?? 0,
+            soapiness: actorState.soapiness ?? 0,
           },
         );
       }
+    }
+
+    // Paired actor interaction cue (Procedural Posture Adaptation + 2-Bone IK)
+    if (beat.interaction && this.mountedRoom) {
+      const roleA = this.actors.get(beat.interaction.roleA);
+      const roleB = this.actors.get(beat.interaction.roleB);
+      const anchor = this.mountedRoom.getAnchor(beat.interaction.anchor);
+      if (roleA && roleB && anchor) {
+        this.pairedInteraction.start({
+          actorA: roleA,
+          actorB: roleB,
+          anchorPosition: anchor.position,
+          anchorRotationY: anchor.rotationY,
+          pace: beat.interaction.pace,
+        });
+      }
+    } else if (this.pairedInteraction.isActive()) {
+      this.pairedInteraction.stop();
     }
 
     // Schedule micro-expression impulses
@@ -583,11 +628,13 @@ export class LimelightController {
     this.widget.setPlaybackState(status, status === 'ended' ? 1 : ratio);
 
     if (status === 'playing' && !this.playbackWakeHeld) {
+      this.idleGuard.cancel();
       this.playbackWakeHeld = true;
       this.stage.wake();
     } else if (status !== 'playing' && this.playbackWakeHeld) {
       this.playbackWakeHeld = false;
       this.stage.sleep();
+      this.idleGuard.arm();
     }
 
     const sheet = this.cutsceneRunner.getSheet();
@@ -609,6 +656,7 @@ export class LimelightController {
 
       const actor = this.getActiveActor();
       this.expressionMixer.update(deltaSec, actor);
+      this.pairedInteraction.update(deltaSec);
 
       // Subtle procedural idle breathing & speaking head motion
       if (actor?.bones.Chest) {
@@ -625,6 +673,8 @@ export class LimelightController {
   }
 
   dispose(): void {
+    this.idleGuard.dispose();
+    this.pairedInteraction.stop();
     this.cutsceneRunner.dispose();
     this.voiceBridge.dispose();
     if (this.mountedRoom) {
