@@ -11,9 +11,11 @@ import { applyWetnessToActor } from './effects/WaterAndWetnessSystem';
 import { PairedInteractionController } from './interaction/PairedInteractionController';
 import { LocationRegistry } from './spaces/LocationRegistry';
 import { buildRoomTemplate, type MountedRoom } from './spaces/RoomTemplateLoader';
+import { inferAutoCastFromDescription, type AutoCastProfile } from './quickcast/AutoCast';
 import { CameraController } from './stage/CameraController';
 import { IdleUnloadGuard } from './stage/IdleUnloadGuard';
 import { StageRenderer } from './stage/StageRenderer';
+import { ConfirmCastModal } from './ui/ConfirmCastModal';
 import type { ActorRig, NormalizeActorOptions } from './types/actor';
 import type { CustomVoicePlaybackSegment } from './types/events';
 import type {
@@ -138,6 +140,8 @@ export class LimelightController {
   private playbackElapsedMs = 0;
   private keepClothed = false;
   private playbackWakeHeld = false;
+  private castModal: ConfirmCastModal | null = null;
+  private lastCastProfile: AutoCastProfile | null = null;
 
   private readonly displayModeOrder: WidgetDisplayMode[] = ['docked', 'floating', 'fullscreen'];
 
@@ -187,6 +191,7 @@ export class LimelightController {
       onRedirect: () => {
         this.bus.emit('limelight:redirect-requested', { messageId: this.playbackMessageId });
       },
+      onEditCast: () => this.openCastEditor(),
       onUploadGlb: (file) => {
         void this.loadActorFromGLB(file, {
           actorId: 'primary',
@@ -460,6 +465,49 @@ export class LimelightController {
       this.cameraController.isPinned(),
       this.cameraController.getSavedAngles(),
     );
+  }
+
+  openCastEditor(): void {
+    if (this.castModal) {
+      this.castModal.dispose();
+      this.castModal = null;
+    }
+    const actor = this.getActiveActor();
+    const initial =
+      this.lastCastProfile ??
+      inferAutoCastFromDescription({
+        actorId: actor?.actorId ?? 'primary',
+        description: actor?.displayName ?? 'A slender woman, 170 cm',
+      });
+    const scanBaseline = structuredClone(initial);
+
+    this.castModal = new ConfirmCastModal(this.widget.root, initial, {
+      onConfirm: (profile) => {
+        this.lastCastProfile = profile;
+        void this.storage.set(`cast:${profile.actorId}`, profile);
+        this.stage.renderOnce();
+      },
+      onResetToScan: () => structuredClone(scanBaseline),
+      onImportCustomGlb: () => {
+        const input = this.widget.root.querySelector('input[type="file"]') as HTMLInputElement | null;
+        input?.click();
+      },
+      onChange: (profile, dressed) => {
+        const active = this.getActiveActor();
+        if (active) {
+          active.setWardrobeSlotVisible('top', dressed);
+          active.setWardrobeSlotVisible('bottom', dressed);
+          active.setWardrobeSlotVisible('outerwear', dressed);
+          active.setWardrobeSlotVisible('underwear', true);
+          const scale = profile.heightMeters / Math.max(0.1, active.heightMeters);
+          active.root.scale.setScalar(scale);
+          this.stage.renderOnce();
+        }
+      },
+      onClose: () => {
+        this.castModal = null;
+      },
+    });
   }
 
   togglePrivacy(): void {

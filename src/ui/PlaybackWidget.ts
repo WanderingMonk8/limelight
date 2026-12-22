@@ -19,6 +19,7 @@ export interface PlaybackWidgetCallbacks {
   onSaveAngle: () => void;
   onTogglePinCamera: () => void;
   onRedirect: () => void;
+  onEditCast?: () => void;
   onUploadGlb: (file: File) => void;
   onSnapshot: () => void;
   onTogglePrivacy: () => void;
@@ -396,6 +397,14 @@ export class PlaybackWidget {
 
     // Scene & Cast section
     const sceneSec = this.makeMenuSection('Scene & Cast');
+    if (this.callbacks.onEditCast) {
+      const castBtn = this.makeMenuItem('Edit Cast (Quick Cast)', false, '🎭');
+      castBtn.addEventListener('click', () => {
+        this.setMenuOpen(false);
+        this.callbacks.onEditCast?.();
+      });
+      sceneSec.appendChild(castBtn);
+    }
     const uploadBtn = this.makeMenuItem('Load Custom .glb Actor', false, '📂');
     uploadBtn.addEventListener('click', () => {
       this.setMenuOpen(false);
