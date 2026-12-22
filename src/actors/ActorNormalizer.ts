@@ -198,8 +198,26 @@ export function normalizeActorModel(
 
     const mesh = node as THREE.Mesh;
     if (mesh.isMesh) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const isTranslucentOrOverlay = mats.some((m) => {
+        if (!m || typeof m !== 'object') return false;
+        const mat = m as THREE.MeshStandardMaterial;
+        return Boolean(
+          mat.transparent ||
+            (typeof mat.alphaTest === 'number' && mat.alphaTest > 0) ||
+            (typeof mat.opacity === 'number' && mat.opacity < 0.99),
+        );
+      });
+      const isDelicateOverlayName = /hair|bang|lash|brow|lace|trim|cornea|tear|glass|eye_outer/i.test(
+        mesh.name,
+      );
+
+      // Avoid blocky self-shadow acne and depth clipping on alpha-blended hair, lace, and eye overlays
+      mesh.castShadow = !isTranslucentOrOverlay && !isDelicateOverlayName;
+      mesh.receiveShadow = !isTranslucentOrOverlay && !isDelicateOverlayName;
+      if (isTranslucentOrOverlay || isDelicateOverlayName) {
+        mesh.renderOrder = 2;
+      }
 
       // Register blendshapes (morph targets)
       if (mesh.morphTargetDictionary && mesh.morphTargetInfluences) {

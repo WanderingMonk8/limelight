@@ -47,7 +47,7 @@ export const ROOM_TEMPLATES: Record<RoomTemplateId, RoomTemplateSpec> = {
       corner_accent: new THREE.Vector3(-2.3, 0, -1.9),
     },
     anchors: {
-      center: { id: 'center', position: new THREE.Vector3(0, 0, 0.25), rotationY: 0 },
+      center: { id: 'center', position: new THREE.Vector3(0, 0, 0.55), rotationY: 0 },
       sofa_1: { id: 'sofa_1', position: new THREE.Vector3(-0.45, 0, -1.25), rotationY: 0.12 },
       window_1: { id: 'window_1', position: new THREE.Vector3(1.6, 0, -1.1), rotationY: -0.6 },
     },

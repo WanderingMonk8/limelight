@@ -90,13 +90,14 @@ export class StageRenderer {
     this.keyLight.position.set(2.8, 4.5, 3.2);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.camera.near = 0.5;
-    this.keyLight.shadow.camera.far = 16;
-    this.keyLight.shadow.camera.left = -3.5;
-    this.keyLight.shadow.camera.right = 3.5;
-    this.keyLight.shadow.camera.top = 3.5;
-    this.keyLight.shadow.camera.bottom = -3.5;
-    this.keyLight.shadow.bias = -0.0004;
-    this.keyLight.shadow.normalBias = 0.02;
+    this.keyLight.shadow.camera.far = 14;
+    this.keyLight.shadow.camera.left = -2.6;
+    this.keyLight.shadow.camera.right = 2.6;
+    this.keyLight.shadow.camera.top = 2.8;
+    this.keyLight.shadow.camera.bottom = -2.4;
+    this.keyLight.shadow.bias = -0.00025;
+    this.keyLight.shadow.normalBias = 0.035;
+    this.keyLight.shadow.radius = 2.5;
     this.scene.add(this.keyLight);
 
     this.fillLight = new THREE.DirectionalLight('#8db4ff', 0.65);
