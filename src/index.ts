@@ -13,6 +13,15 @@ export {
 } from './actors/ActorNormalizer';
 export { createPlaceholderActor, type PlaceholderActorOptions } from './actors/ProceduralPlaceholderActor';
 export {
+  BODY_MORPH_KEYS,
+  BODY_PRESETS,
+  bakeBodyMorphsOnCPU,
+  type BodyMorphKey,
+  type BodyMorphWeights,
+  type BodyPresetDefinition,
+  type BakeBodyMorphsResult,
+} from './actors/BodyMorphBaker';
+export {
   ExpressionMixer,
   BASE_EXPRESSION_RECIPES,
   MICRO_EXPRESSION_RECIPES,
@@ -42,6 +51,37 @@ export {
   type RoomTemplateSpec,
   type RoomAnchor,
 } from './spaces/RoomTemplateLoader';
+export {
+  AsyncBackdropManager,
+  buildBackdropPrompt,
+  type BackdropAssetRecord,
+} from './spaces/AsyncBackdropManager';
+export {
+  AutoCastProfileSchema,
+  SkinComplexionSchema,
+  inferAutoCastFromDescription,
+  type AutoCastProfile,
+  type BaseMeshId,
+  type FaceMode,
+  type SkinComplexion,
+  type SkinUndertone,
+} from './quickcast/AutoCast';
+export {
+  buildFaceNormalizePrompt,
+  renderProceduralFaceDataUrl,
+  compositePortraitFaceToDataUrl,
+  type FaceAlignment,
+  type ProceduralFaceOptions,
+} from './quickcast/FaceCompositor';
+export {
+  WardrobeManager,
+  FABRIC_FINISHES,
+  type FabricFinish,
+  type FabricFinishParams,
+  type GarmentConfig,
+  type UndressStepResult,
+} from './wardrobe/WardrobeManager';
+export { ConfirmCastModal, type ConfirmCastModalCallbacks } from './ui/ConfirmCastModal';
 export { PlaybackWidget, type PlaybackWidgetCallbacks } from './ui/PlaybackWidget';
 export { LocalStorageAdapter } from './utils/storage';
 export * from './types';
