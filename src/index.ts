@@ -34,6 +34,7 @@ export {
   extractJsonFromLlmResponse,
   directMessageToBeatSheet,
   runParallelDirectorAndVoice,
+  buildFallbackBeatSheet,
   type DecisionLlmFn,
   type DirectMessageParams,
 } from './director/DirectorService';
@@ -111,4 +112,10 @@ export {
 export { IdleUnloadGuard } from './stage/IdleUnloadGuard';
 export { PlaybackWidget, type PlaybackWidgetCallbacks } from './ui/PlaybackWidget';
 export { LocalStorageAdapter } from './utils/storage';
+export {
+  DEFAULT_LIMELIGHT_SETTINGS,
+  loadLimelightSettings,
+  saveLimelightSettings,
+  type LimelightSettings,
+} from './utils/settings';
 export * from './types';

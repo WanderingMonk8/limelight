@@ -97,3 +97,92 @@ export async function runParallelDirectorAndVoice<TVoiceResult>(
   const [beatSheet, voice] = await Promise.all([directorTask, voiceTask]);
   return { beatSheet, voice };
 }
+
+/**
+ * Deterministic fallback beat sheet builder used when no Decision LLM is configured
+ * or when LLM output fails JSON validation. Splits raw RP text into narration and
+ * quoted dialogue beats without capping total duration.
+ */
+export function buildFallbackBeatSheet(params: {
+  messageId: string;
+  swipeId?: string;
+  messageText: string;
+  previousLocationId?: string | null;
+  primaryActorId?: string;
+}): DirectorBeatSheet {
+  const primary = params.primaryActorId ?? 'primary';
+  const locId = params.previousLocationId ?? 'loc_apartment';
+  const text = params.messageText.trim();
+  const quoteRegex = /"([^"]+)"/g;
+
+  const beats: DirectorBeatSheet['scenes'][number]['beats'] = [];
+  let cursor = 0;
+  let beatNum = 1;
+  let segIdx = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = quoteRegex.exec(text)) !== null) {
+    const narration = text.slice(cursor, match.index).trim();
+    if (narration) {
+      beats.push({
+        beatId: `b${beatNum++}`,
+        kind: 'narration',
+        text: narration,
+        durationMs: Math.max(900, Math.min(3200, narration.length * 30)),
+        camera: { framing: 'wide', motion: 'slow_dolly_in', targetActorId: primary },
+        actors: [{ actorId: primary }],
+        micros: [],
+        propsPatch: [],
+        undress: [],
+      });
+    }
+    const dialogue = match[1].trim();
+    if (dialogue) {
+      beats.push({
+        beatId: `b${beatNum++}`,
+        kind: 'dialogue',
+        segmentIndex: segIdx++,
+        speaker: primary,
+        text: dialogue,
+        durationMs: Math.max(1100, dialogue.length * 55),
+        camera: { framing: segIdx % 2 === 1 ? 'medium_two_shot' : 'closeup', motion: 'slow_orbit', targetActorId: primary },
+        actors: [{ actorId: primary, emotion: 'warm_smile' }],
+        micros: [],
+        propsPatch: [],
+        undress: [],
+      });
+    }
+    cursor = match.index + match[0].length;
+  }
+
+  const tail = text.slice(cursor).trim();
+  if (tail || beats.length === 0) {
+    beats.push({
+      beatId: `b${beatNum++}`,
+      kind: 'narration',
+      text: tail || text || 'The scene settles quietly.',
+      durationMs: Math.max(1200, Math.min(3500, (tail || text).length * 30)),
+      camera: { framing: 'medium_two_shot', motion: 'none', targetActorId: primary },
+      actors: [{ actorId: primary }],
+      micros: [],
+      propsPatch: [],
+      undress: [],
+    });
+  }
+
+  return DirectorBeatSheetSchema.parse({
+    messageId: params.messageId,
+    swipeId: params.swipeId ?? '0',
+    scenes: [
+      {
+        sceneId: `scene_${params.messageId}`,
+        title: 'Scene',
+        locationMode: params.previousLocationId ? 'continue' : 'revisit',
+        locationId: locId,
+        templateId: 'apartment_living',
+        lighting: 'warm_lamp',
+        beats,
+      },
+    ],
+  });
+}

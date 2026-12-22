@@ -1,0 +1,59 @@
+import type {
+  GraphicsPresetId,
+  LumiverseStorageAdapter,
+  PlaybackTriggerMode,
+} from '../types/stage';
+
+export interface LimelightSettings {
+  graphicsPreset: GraphicsPresetId;
+  playbackTrigger: PlaybackTriggerMode;
+  idleUnloadMinutes: number;
+  keepClothed: boolean;
+}
+
+export const DEFAULT_LIMELIGHT_SETTINGS: LimelightSettings = {
+  graphicsPreset: 'balanced',
+  playbackTrigger: 'manual',
+  idleUnloadMinutes: 10,
+  keepClothed: false,
+};
+
+const SETTINGS_KEY = 'settings';
+
+export async function loadLimelightSettings(
+  storage?: LumiverseStorageAdapter,
+): Promise<LimelightSettings> {
+  if (!storage) return { ...DEFAULT_LIMELIGHT_SETTINGS };
+  try {
+    const saved = await storage.get<Partial<LimelightSettings>>(SETTINGS_KEY);
+    if (!saved || typeof saved !== 'object') {
+      return { ...DEFAULT_LIMELIGHT_SETTINGS };
+    }
+    return {
+      graphicsPreset: saved.graphicsPreset ?? DEFAULT_LIMELIGHT_SETTINGS.graphicsPreset,
+      playbackTrigger: saved.playbackTrigger ?? DEFAULT_LIMELIGHT_SETTINGS.playbackTrigger,
+      idleUnloadMinutes:
+        typeof saved.idleUnloadMinutes === 'number' && Number.isFinite(saved.idleUnloadMinutes)
+          ? Math.max(0, saved.idleUnloadMinutes)
+          : DEFAULT_LIMELIGHT_SETTINGS.idleUnloadMinutes,
+      keepClothed:
+        typeof saved.keepClothed === 'boolean'
+          ? saved.keepClothed
+          : DEFAULT_LIMELIGHT_SETTINGS.keepClothed,
+    };
+  } catch {
+    return { ...DEFAULT_LIMELIGHT_SETTINGS };
+  }
+}
+
+export async function saveLimelightSettings(
+  storage: LumiverseStorageAdapter | undefined,
+  settings: LimelightSettings,
+): Promise<void> {
+  if (!storage) return;
+  try {
+    await storage.set(SETTINGS_KEY, settings);
+  } catch {
+    // Ignore storage write errors in restricted environments
+  }
+}

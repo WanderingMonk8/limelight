@@ -45,6 +45,28 @@ export function setup(
   let controller: LimelightController | null = null;
   let tabHandle: SpindleDrawerTabHandle | null = null;
   let unsubActivate: (() => void) | null = null;
+  const unsubEvents: Array<() => void> = [];
+
+  const bindHostEvents = (ctrl: LimelightController) => {
+    const onMsg = (raw: unknown) => {
+      const payload = raw as
+        | { messageId?: string; id?: string; swipeId?: string | number; content?: string; text?: string }
+        | undefined;
+      const messageId = payload?.messageId ?? payload?.id;
+      const text = payload?.content ?? payload?.text;
+      if (!messageId || !text) return;
+      void ctrl.handleIncomingMessage({
+        messageId: String(messageId),
+        swipeId: payload?.swipeId !== undefined ? String(payload.swipeId) : '0',
+        text: String(text),
+      });
+    };
+
+    const subRendered = ctx.events.on('CHARACTER_MESSAGE_RENDERED', onMsg);
+    if (typeof subRendered === 'function') unsubEvents.push(subRendered);
+    const subEnded = ctx.events.on('GENERATION_ENDED', onMsg);
+    if (typeof subEnded === 'function') unsubEvents.push(subEnded);
+  };
 
   const mountInto = (target: HTMLElement) => {
     if (controller) controller.dispose();
@@ -59,6 +81,7 @@ export function setup(
       preset: options.preset ?? 'balanced',
       chatId: options.chatId,
     });
+    bindHostEvents(controller);
   };
 
   if (options.container) {
@@ -101,6 +124,8 @@ export function setup(
   }
 
   return () => {
+    for (const unsub of unsubEvents) unsub();
+    unsubEvents.length = 0;
     unsubActivate?.();
     unsubActivate = null;
     controller?.dispose();

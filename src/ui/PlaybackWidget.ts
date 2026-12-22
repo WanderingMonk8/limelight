@@ -3,6 +3,7 @@ import {
   type CameraControlMode,
   type CameraFramingPreset,
   type GraphicsPresetId,
+  type PlaybackTriggerMode,
   type SavedCameraAngle,
   type StagePerformanceStats,
   type WidgetDisplayMode,
@@ -24,6 +25,7 @@ export interface PlaybackWidgetCallbacks {
   onSnapshot: () => void;
   onTogglePrivacy: () => void;
   onSelectGraphicsPreset: (preset: GraphicsPresetId) => void;
+  onSelectPlaybackTrigger?: (mode: PlaybackTriggerMode) => void;
   onToggleHud: () => void;
   onSelectScene?: (index: number) => void;
 }
@@ -77,6 +79,7 @@ export class PlaybackWidget {
   private cameraPinned = false;
   private displayMode: WidgetDisplayMode = 'docked';
   private activeGraphicsPreset: GraphicsPresetId = 'balanced';
+  private activePlaybackTrigger: PlaybackTriggerMode = 'manual';
   private activeCameraPreset: CameraFramingPreset | null = 'medium_two_shot';
   private savedAngles: SavedCameraAngle[] = [];
 
@@ -474,6 +477,11 @@ export class PlaybackWidget {
     if (this.menuOpen) this.renderMenu();
   }
 
+  setPlaybackTrigger(mode: PlaybackTriggerMode): void {
+    this.activePlaybackTrigger = mode;
+    if (this.menuOpen) this.renderMenu();
+  }
+
   setPrivacyKeepClothed(keepClothed: boolean): void {
     this.keepClothed = keepClothed;
     if (this.menuOpen) this.renderMenu();
@@ -632,6 +640,30 @@ export class PlaybackWidget {
     );
     hudBtn.addEventListener('click', () => this.callbacks.onToggleHud());
     gfxSec.appendChild(hudBtn);
+
+    if (this.callbacks.onSelectPlaybackTrigger) {
+      const trigTitle = document.createElement('div');
+      trigTitle.className = 'limelight-menu-title';
+      trigTitle.style.marginTop = '8px';
+      trigTitle.textContent = 'Playback Trigger';
+      gfxSec.appendChild(trigTitle);
+
+      const trigGrid = document.createElement('div');
+      trigGrid.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:4px;';
+      const modes: Array<[PlaybackTriggerMode, string]> = [
+        ['manual', 'Manual'],
+        ['auto', 'Auto'],
+        ['snapshot', 'Snap'],
+      ];
+      for (const [m, label] of modes) {
+        const btn = this.makeMenuItem(label, this.activePlaybackTrigger === m);
+        btn.style.justifyContent = 'center';
+        btn.addEventListener('click', () => this.callbacks.onSelectPlaybackTrigger?.(m));
+        trigGrid.appendChild(btn);
+      }
+      gfxSec.appendChild(trigGrid);
+    }
+
     this.menu.appendChild(gfxSec);
   }
 

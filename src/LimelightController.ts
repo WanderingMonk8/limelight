@@ -6,6 +6,11 @@ import { CustomVoiceBridge } from './bridge/CustomVoiceBridge';
 import { EventBus } from './bridge/EventBus';
 import { StageStateStore, type StageStateSnapshot } from './continuity/StageStateStore';
 import { CutsceneRunner } from './director/CutsceneRunner';
+import {
+  buildFallbackBeatSheet,
+  directMessageToBeatSheet,
+  type DecisionLlmFn,
+} from './director/DirectorService';
 import type { DirectorBeatSheet, SceneDirective } from './director/schemas';
 import { applyWetnessToActor } from './effects/WaterAndWetnessSystem';
 import { PairedInteractionController } from './interaction/PairedInteractionController';
@@ -22,9 +27,16 @@ import type {
   GraphicsPresetId,
   LumiverseSpindleContext,
   LumiverseStorageAdapter,
+  PlaybackTriggerMode,
   WidgetDisplayMode,
 } from './types/stage';
 import { PlaybackWidget } from './ui/PlaybackWidget';
+import {
+  DEFAULT_LIMELIGHT_SETTINGS,
+  loadLimelightSettings,
+  saveLimelightSettings,
+  type LimelightSettings,
+} from './utils/settings';
 import { LocalStorageAdapter } from './utils/storage';
 
 export interface LimelightControllerOptions {
@@ -140,6 +152,9 @@ export class LimelightController {
   private playbackElapsedMs = 0;
   private keepClothed = false;
   private playbackWakeHeld = false;
+  private settings: LimelightSettings = { ...DEFAULT_LIMELIGHT_SETTINGS };
+  private decisionLlm: DecisionLlmFn | null = null;
+  private pendingMessage: { messageId: string; swipeId?: string; text: string; castNames?: string[] } | null = null;
   private castModal: ConfirmCastModal | null = null;
   private lastCastProfile: AutoCastProfile | null = null;
 
@@ -214,6 +229,11 @@ export class LimelightController {
       onSelectGraphicsPreset: (preset) => {
         this.stage.applyPreset(preset);
         this.widget.setGraphicsPreset(preset);
+        this.settings.graphicsPreset = preset;
+        void saveLimelightSettings(this.storage, this.settings);
+      },
+      onSelectPlaybackTrigger: (mode) => {
+        this.setPlaybackTrigger(mode);
       },
       onToggleHud: () => {
         const next = !this.widget.isHudVisible();
@@ -331,7 +351,95 @@ export class LimelightController {
       this.cameraController.getSavedAngles(),
     );
 
+    void this.hydrateSettings();
     this.bus.emit('limelight:stage-ready', { preset: this.stage.getPreset().id });
+  }
+
+  private async hydrateSettings(): Promise<void> {
+    const loaded = await loadLimelightSettings(this.storage);
+    this.settings = loaded;
+    this.keepClothed = loaded.keepClothed;
+    this.stage.applyPreset(loaded.graphicsPreset);
+    this.widget.setGraphicsPreset(loaded.graphicsPreset);
+    this.widget.setPlaybackTrigger(loaded.playbackTrigger);
+    this.widget.setPrivacyKeepClothed(loaded.keepClothed);
+    this.idleGuard.setTimeoutMs(loaded.idleUnloadMinutes * 60 * 1000);
+  }
+
+  setPlaybackTrigger(mode: PlaybackTriggerMode): void {
+    this.settings.playbackTrigger = mode;
+    this.widget.setPlaybackTrigger(mode);
+    void saveLimelightSettings(this.storage, this.settings);
+  }
+
+  getPlaybackTrigger(): PlaybackTriggerMode {
+    return this.settings.playbackTrigger;
+  }
+
+  setDecisionLlm(fn: DecisionLlmFn | null): void {
+    this.decisionLlm = fn;
+  }
+
+  /**
+   * Handles an incoming chat message from Lumiverse (`CHARACTER_MESSAGE_RENDERED` / `GENERATION_ENDED`).
+   * Respects `playbackTrigger` (`manual` / `auto` / `snapshot`).
+   */
+  async handleIncomingMessage(msg: {
+    messageId: string;
+    swipeId?: string;
+    text: string;
+    castNames?: string[];
+  }): Promise<void> {
+    if (!msg.messageId || !msg.text.trim()) return;
+    this.pendingMessage = msg;
+    this.playbackMessageId = msg.messageId;
+
+    if (this.settings.playbackTrigger === 'manual') {
+      return;
+    }
+
+    const sheet = await this.directMessageOrFallback(msg);
+    if (this.settings.playbackTrigger === 'snapshot') {
+      if (sheet.scenes[0]) {
+        this.enterScene(sheet.scenes[0], 0);
+        if (sheet.scenes[0].beats[0]) this.enterBeat(sheet.scenes[0].beats[0]);
+      }
+      this.stage.renderOnce();
+      this.takeSnapshot();
+      return;
+    }
+
+    this.playBeatSheet(sheet);
+  }
+
+  private async directMessageOrFallback(msg: {
+    messageId: string;
+    swipeId?: string;
+    text: string;
+    castNames?: string[];
+  }): Promise<DirectorBeatSheet> {
+    if (this.decisionLlm) {
+      try {
+        return await directMessageToBeatSheet({
+          messageId: msg.messageId,
+          swipeId: msg.swipeId ?? '0',
+          messageText: msg.text,
+          castNames: msg.castNames ?? Array.from(this.actors.keys()),
+          locationIndex: this.locationRegistry.listIndex(),
+          previousStageState: this.currentStageState,
+          decisionLlm: this.decisionLlm,
+        });
+      } catch {
+        // Fall through cleanly to deterministic beat-sheet builder
+      }
+    }
+    return buildFallbackBeatSheet({
+      messageId: msg.messageId,
+      swipeId: msg.swipeId ?? '0',
+      messageText: msg.text,
+      previousLocationId: this.activeLocationId,
+      primaryActorId: this.activeActorId ?? 'primary',
+    });
   }
 
   registerActor(actor: ActorRig): void {
@@ -414,6 +522,11 @@ export class LimelightController {
       this.expressionMixer.setLipSyncRms(0);
       this.getActiveActor()?.setLipSync(0);
       this.setPlaybackStatus('paused');
+    } else if (this.pendingMessage) {
+      const msg = this.pendingMessage;
+      void this.directMessageOrFallback(msg).then((sheet) => {
+        this.playBeatSheet(sheet);
+      });
     } else {
       this.playBeatSheet(structuredClone(DEMO_BEAT_SHEET), [
         {
@@ -532,6 +645,8 @@ export class LimelightController {
       }
     }
     this.stage.renderOnce();
+    this.settings.keepClothed = this.keepClothed;
+    void saveLimelightSettings(this.storage, this.settings);
     this.bus.emit('limelight:privacy-toggled', { keepClothed: this.keepClothed });
   }
 
