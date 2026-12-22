@@ -50,6 +50,7 @@ export class PlaybackWidget {
 
   private readonly dockedParent: HTMLElement;
   private readonly dockedPlaceholder: HTMLDivElement;
+  private readonly dragBar: HTMLDivElement;
   private readonly callbacks: PlaybackWidgetCallbacks;
   private readonly restOverlay: HTMLDivElement;
   private readonly chaptersEl: HTMLDivElement;
@@ -107,6 +108,36 @@ export class PlaybackWidget {
     this.fadeEl = document.createElement('div');
     this.fadeEl.className = 'limelight-fade';
     this.root.appendChild(this.fadeEl);
+
+    // Draggable title bar (visible only in floating mode so camera drag stays decoupled)
+    this.dragBar = document.createElement('div');
+    this.dragBar.className = 'limelight-drag-bar';
+    const dragTitle = document.createElement('span');
+    dragTitle.textContent = '⋮⋮  Limelight';
+    const dragActions = document.createElement('div');
+    dragActions.className = 'limelight-drag-actions';
+    const fsBtn = document.createElement('button');
+    fsBtn.type = 'button';
+    fsBtn.className = 'limelight-drag-action-btn';
+    fsBtn.textContent = 'Fullscreen';
+    fsBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    fsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onToggleDisplayMode();
+    });
+    const dockNowBtn = document.createElement('button');
+    dockNowBtn.type = 'button';
+    dockNowBtn.className = 'limelight-drag-action-btn';
+    dockNowBtn.textContent = 'Dock';
+    dockNowBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    dockNowBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setDisplayMode('docked');
+    });
+    dragActions.append(fsBtn, dockNowBtn);
+    this.dragBar.append(dragTitle, dragActions);
+    this.installWindowDrag(this.dragBar);
+    this.root.appendChild(this.dragBar);
 
     // Resting Play Scene overlay
     this.restOverlay = document.createElement('div');
@@ -288,16 +319,71 @@ export class PlaybackWidget {
 
     // Reparent to document.body when popped out so drawer transforms/overflow never clip it
     if (mode === 'docked') {
+      this.root.style.left = '';
+      this.root.style.top = '';
+      this.root.style.right = '';
+      this.root.style.bottom = '';
       this.dockedPlaceholder.style.display = 'none';
       if (this.root.parentElement !== this.dockedParent) {
         this.dockedParent.appendChild(this.root);
       }
     } else if (typeof document !== 'undefined') {
+      if (mode === 'fullscreen') {
+        this.root.style.left = '';
+        this.root.style.top = '';
+        this.root.style.right = '';
+        this.root.style.bottom = '';
+      }
       this.dockedPlaceholder.style.display = 'flex';
       if (this.root.parentElement !== document.body) {
         document.body.appendChild(this.root);
       }
     }
+  }
+
+  private installWindowDrag(handle: HTMLElement): void {
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (this.displayMode !== 'floating' || e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      dragging = true;
+      const rect = this.root.getBoundingClientRect();
+      startX = e.clientX;
+      startY = e.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      this.root.style.left = `${origLeft}px`;
+      this.root.style.top = `${origTop}px`;
+      this.root.style.right = 'auto';
+      this.root.style.bottom = 'auto';
+      handle.setPointerCapture?.(e.pointerId);
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      e.stopPropagation();
+      const maxLeft = Math.max(0, window.innerWidth - 120);
+      const maxTop = Math.max(0, window.innerHeight - 40);
+      const nextLeft = Math.max(0, Math.min(maxLeft, origLeft + (e.clientX - startX)));
+      const nextTop = Math.max(0, Math.min(maxTop, origTop + (e.clientY - startY)));
+      this.root.style.left = `${nextLeft}px`;
+      this.root.style.top = `${nextTop}px`;
+    });
+
+    const endDrag = (e: PointerEvent) => {
+      if (!dragging) return;
+      e.stopPropagation();
+      dragging = false;
+      handle.releasePointerCapture?.(e.pointerId);
+    };
+    handle.addEventListener('pointerup', endDrag);
+    handle.addEventListener('pointercancel', endDrag);
   }
 
   getDisplayMode(): WidgetDisplayMode {

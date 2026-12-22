@@ -23,6 +23,63 @@
   border: 1px solid rgba(255, 255, 255, 0.18);
 }
 
+/* Slim drag handle shown only when popped out (floating) */
+.limelight-drag-bar {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 30px;
+  padding: 0 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(15, 19, 30, 0.88);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(12px);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: grab;
+  z-index: 35;
+  touch-action: none;
+}
+
+.limelight-drag-bar:active {
+  cursor: grabbing;
+}
+
+.limelight-root.is-floating .limelight-drag-bar {
+  display: flex;
+}
+
+.limelight-root.is-floating .limelight-top-bar {
+  top: 38px;
+}
+
+.limelight-drag-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.limelight-drag-action-btn {
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.limelight-drag-action-btn:hover {
+  background: rgba(94, 134, 232, 0.45);
+}
+
 .limelight-root.is-fullscreen {
   position: fixed;
   inset: 0;
