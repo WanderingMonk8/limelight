@@ -1,0 +1,159 @@
+# Project Roadmap: Limelight (`lumiverse-limelight`)
+
+**Based on:** Limelight PRD v1.2 (Feasibility-Hardened)  
+**Target:** Lumiverse Spindle Extension (Desktop & Mobile Web)  
+**Core Strategy:** Parallel software and lean 3D asset tracks, prioritizing **Tier 2 Custom `.glb` + Core Stage** first so the runtime engine is testable early without waiting on the full Quick Cast asset pack.
+
+---
+
+## Guiding Milestones & Guardrails
+
+* **Zero Idle GPU:** On-demand render loop sleeps whenever paused, idle, or stationary.
+* **Mobile VRAM Budget:** Keep active runtime under **150–200 MB VRAM** and **< 100 draw calls/frame** via Draco, WebP/KTX2, CPU-baked `bodyMorphs`, and a separated ARKit 52 Head mesh.
+* **Full Narrative Fidelity:** No artificial time caps per scene; dialogue beats follow `custom_voice` audio duration, and action beats play at natural clip length.
+* **Explicit Cleanup:** Every scene swap, outfit swap, or idle unload must traverse removed subtrees and `.dispose()` geometries, materials, textures, and PMREM targets.
+
+---
+
+## Phase 1: Foundation, Three.js Stage & Audio Bridge
+
+**Goal:** A working Lumiverse Spindle extension that mounts an on-demand Three.js stage, loads a normalized custom `.glb` actor, plays synced `custom_voice` dialogue with RMS lip-sync, and exposes the slim playback widget and camera controls.
+
+### 1.1 `WanderingMonk8/custom_voice` Event Bridge
+- [ ] Add `skipNarrator: boolean` and `manualSegmentAdvance: boolean` options to `custom_voice:play-message`.
+- [ ] Add `custom_voice:play-segment` listener (`{ messageId, index }`) so Limelight can hold audio during fade-to-black scene transitions.
+- [ ] Emit `custom_voice:cast-updated` (`{ chatId, cast }`) and `custom_voice:playback-plan` (`{ messageId, segments }`) over `ctx.events`.
+- [ ] Emit `custom_voice:segment-start` (`{ messageId, index, speaker, emotion, durationMs }`) and `custom_voice:playback-end`.
+- [ ] Attach Web Audio `AnalyserNode` to emit throttled `custom_voice:audio-frame` (`{ speaker, rms }` at 20–30 Hz).
+
+### 1.2 Extension Scaffolding & On-Demand Stage
+- [ ] Initialize Spindle extension repo (`spindle.json`, `package.json`, TypeScript + Vite/bundler setup, `limelight:*` event namespace).
+- [ ] Build `StageRenderer` (Three.js WebGL 2 / WebGPU fallback) with `wake()` / `sleep()` on-demand loop and explicit `.dispose()` subtree helper.
+- [ ] Implement the 4 graphical presets (`Lite`, `Balanced`, `High`, `Ultra`) controlling DPR, FPS cap, shadow map size/mode, AA, and backdrop mode.
+- [ ] Add `ShadowMaterial` shadow-catcher floor at `y = 0`.
+
+### 1.3 Camera System (`yomotsu/camera-controls`)
+- [ ] Build `CameraController` wrapping `camera-controls` with `wake` / `sleep` hooks wired directly to `StageRenderer`.
+- [ ] Implement bone-relative framing presets (`wide`, `medium_two_shot`, `closeup`, `over_shoulder`, `low_angle`, `high_angle`) and motion presets (`slow_dolly_in`, `slow_orbit`, `truck_pan`, `handheld_subtle`).
+- [ ] Implement the 3-tier override hierarchy: **Auto-Directed (Default)** → **Preset Override** → **Free Movement** (instant yield on drag/zoom/pan with floor and room bounds).
+- [ ] Add **Pin Camera** and **Save Angle** persistence.
+
+### 1.4 Tier 2 Custom `.glb` Normalizer
+- [ ] Build `ActorNormalizer` to scale and ground any imported `.glb` to `y = 0` at `heightMeters` via `THREE.Box3().setFromObject(model, true)`.
+- [ ] Map Humanoit, Mixamo (`mixamorig:*`), and VRM bones to the canonical skeleton (`Hips`, `Spine`, `Head`, `RightHand`, `LeftHand`) while preserving all secondary/physics bones and anatomical sub-meshes.
+- [ ] Map ARKit/VRM blendshapes to standard channels with `Jaw` bone fallback for RMS lip-sync.
+- [ ] Support per-character wardrobe sub-mesh tagging and off-screen `.glb` variant hot-swapping.
+
+### 1.5 Slim Playback Widget (UI)
+- [ ] Build resting state overlay (centered **Play Scene** button + conditional top chapter pills).
+- [ ] Build auto-hiding 5-control bottom bar: **Play/Pause/Replay**, **Dynamic Beat Progress Bar**, **Audio/Silent Toggle**, **Expand/Pop-out**, and **Overflow (`⋯`)**.
+- [ ] Build contextual top pill (`Auto Camera: Paused · Resume`) visible only in Free Movement.
+- [ ] Build **Overflow (`⋯`)** menu (Camera presets, Re-direct, Cast & Wardrobe, Snapshot PNG export, Graphics presets, Performance HUD).
+
+**Phase 1 Exit Criteria:** User can load a custom `.glb` into Lumiverse, click Play on a message, hear `custom_voice` dialogue (skipping narration), see jaw/morph lip-sync, orbit freely with zero idle GPU cost, and export a PNG snapshot.
+
+---
+
+## Phase 2: Multi-Scene Director, Continuity, Spaces & Expressions
+
+**Goal:** Turn raw RP messages into multi-scene cutscenes with persistent physical locations, cross-message continuity, and expressive ARKit 52 micro-expressions.
+
+### 2.1 Multi-Scene LLM Director & Parallel Pipeline
+- [ ] Define TypeScript/Zod schemas for the Director beat sheet (`scenes[]` → `beats[]`, `locationId`, `continuity`, `camera`, `actors`, `micros`, `propsPatch`, `undress`, `interaction`).
+- [ ] Implement parallel execution of the Director LLM pass and `custom_voice` attribution to minimize turn-to-playback latency.
+- [ ] Implement `CutsceneRunner` to step through multi-scene beat sheets, syncing dialogue beats to `custom_voice:segment-start` / completion and action beats to natural clip durations.
+- [ ] Add `0.4s` CSS fade-to-black transitions between `new_location` / `revisit` scene swaps.
+
+### 2.2 Continuity (`StageState`) & Persistent `LocationRegistry`
+- [ ] Implement `StageState` cache keyed by `(messageId, swipeId)` tracking `locationId`, `lighting`, `propsState`, `propsPatch`, and per-actor state (`outfit`, `visibleLayers`, `wetness`, `soapiness`, `anchor`, `endPose`, `endExpression`, `heldProp`, `pinned`).
+- [ ] Build `LocationRegistry` persisting `LocationManifest` records per chat with 3-state resolution (`continue`, `revisit`, `new_location`).
+- [ ] Implement **Mode B (Pre-Authored 3D Room Templates)** loader: mount room shell, apply wall/floor material tints, and populate named prop slots (`seating_main`, `table_center`, `bed_center`, etc.) with actor anchors.
+- [ ] Support incremental `propsPatch` deltas (`add`, `move`, `remove`) stored in `StageState`.
+
+### 2.3 Animation & 3-Layer ARKit 52 `ExpressionMixer`
+- [ ] Build 4-layer animation mixer (Base Posture, Additive Upper-Body Gestures, Facial Layer, Procedural breathing/look-at).
+- [ ] Map `custom_voice`'s 24 emotions + common RP moods to weighted ARKit 52 base expression recipes.
+- [ ] Implement transient **Micro-Expression Impulses** (`flash_surprise`, `jaw_clench`, `lip_bite`, `gaze_avert`, `nose_scrunch`, `brow_twitch`, `tight_smile`) with asymmetric attack/hold/decay envelopes.
+- [ ] Layer procedural blinking, eye saccades, and `custom_voice` RMS lip-sync with portrait-mode morph clamping (`~0.7` max).
+
+**Phase 2 Exit Criteria:** Multi-scene RP messages automatically resolve locations, remember outfits/positions across turns and swipes, play full-length dialogue and narration beats, and display timed micro-expressions on both speakers and listeners.
+
+---
+
+## Phase 3: Quick Cast, CPU-Baked Morphs, Modular Wardrobe & Async Backdrops
+
+**Goal:** Enable zero-friction casting from character/persona avatars and descriptions, modular tintable clothing with animated undressing, and asynchronous AI backdrops.
+
+### 3.1 Quick Cast Parametric Actor Assembly
+- [ ] Implement **CPU-Baked `bodyMorphs`** loader: apply morph weights to vertex positions on the CPU once at load time for both the Body mesh and equipped garments, then strip morph attributes before GPU upload.
+- [ ] Wire separated **Head mesh** (ARKit 52) + **Body mesh** (anatomical sub-mesh occlusion) + `Head`-bone-parented **Hair** (`mat_hair`).
+- [ ] Implement 12–16 named body presets + individual fine-tune morph sliders and `heightMeters` scaling.
+
+### 3.2 Multi-Source Auto-Cast & Confirm Cast Modal
+- [ ] Build Auto-Cast scanner combining avatar image (vision LLM) + character/persona description (text), with text-only fallback, outputting `baseMesh`, `bodyPreset`, `bodyMorphs`, `heightMeters`, `hair`, and `complexion` (`baseHex`, `undertone`, `roughness`, `details`).
+- [ ] Support `actorId: "user"` defaulting to active Lumiverse `persona_avatar` + `persona_description` with automatic persona-switch swapping.
+- [ ] Build **2D Canvas Face Compositor** (eye/mouth alignment guides, forehead/cheek RGB sampling reconciled with `complexion.baseHex`, oval feathering, WebP `CanvasTexture` caching) + one-click **Normalize for 3D** via `spindle.imageGen.generate()`.
+- [ ] Implement **Procedural / Stylized Face Fallback** for avatars that do not project cleanly.
+- [ ] Build **Confirm Cast** modal with interactive 3D turntable preview, dressed ↔ underwear toggle, Quick Adjustments, collapsed Fine-Tune Proportions accordion, and `Confirm & Save` / `Reset to Scan` / `Import Custom .glb` actions.
+
+### 3.3 Modular `WardrobeManager` & v1.0 Animated Undressing
+- [ ] Implement slot-based mounting (`outerwear`, `top`, `bottom`, `full_body`, `underwear`, `legwear`, `shoes`) with grayscale 2-channel tinting (`mat_primary`, `mat_accent`) and fabric finishes (`Cotton`, `Denim`, `Silk`, `Leather`, `Nylon`).
+- [ ] Implement `legwear` sheer/opacity slider (`0.2–1.0`) and standalone legging occlusion.
+- [ ] Implement `shoes` heel grounding (`heelHeightMeters` root offset + `footPitchDeg` ankle arch) and `in_shoe` / `tucked_in_boot` occlusion.
+- [ ] Implement **v1.0 Animated Undressing**: play reusable reach/pull clips, hide/dissolve garment at `0.70–0.80` arm-occlusion peak, update `StageState.visibleLayers`, and optionally spawn tinted `clothes_pile.glb` / `shoes_pair.glb` via `propsPatch`.
+
+### 3.4 Mode A: Async AI Backdrops
+- [ ] Implement `GroundedSkybox` (360° equirectangular) and 2D flat backdrop (`Lite` mode) generation via Lumiverse Image-Gen with empty-environment guardrails and `locationId` WebP caching.
+- [ ] Implement non-blocking playback: start immediately on a matching room template or neutral/previous backdrop if Image-Gen is pending, and cross-fade once ready.
+
+**Phase 3 Exit Criteria:** New characters and the user's persona auto-cast from avatars/descriptions, confirm in the 3D turntable, wear mix-and-match tinted clothes (including legwear and heels), undress smoothly on cue, and render in cached 3D rooms or AI backdrops.
+
+---
+
+## Phase 4: Physical Contact, Water/Wetness & Mobile Polish
+
+**Goal:** Deliver full actor-to-actor physical interaction preserving true heights, water/liquid effects, privacy controls, and mobile VRAM hardening.
+
+### 4.1 `PairedInteractionController` & Procedural Posture Adaptation
+- [ ] Implement synchronized paired clips on shared `PairAnchor` nodes with locked timeline clock and `pace` (`timeScale`) control.
+- [ ] Implement **Procedural Posture Adaptation** (preserving true `heightMeters` without scaling):
+  - [ ] Distributed additive spine/neck pitch (`Spine`, `Spine1`, `Chest`, `Neck`, `Head`) clamped to ~25°–30°.
+  - [ ] Overflow `Hips` drop + **2-Bone Leg IK** (or tiptoe ankle pitch) for large standing height gaps.
+  - [ ] Contact-root socket alignment (`pelvis_contact`, `mouth_contact`, `chest_contact`) + **2-Bone Limb IK** for hands, forearms, knees, and feet.
+  - [ ] Damped `Head` / `Eyes` aim constraints toward partner sockets.
+- [ ] Implement anatomical bone-chain aim constraints and per-frame proximity-driven corrective morph targets.
+- [ ] Wire optional lightweight spring-bone solver (`High` / `Ultra` presets only).
+- [ ] Support partner-assisted undressing via `PairAnchor` + 2-Bone IK.
+
+### 4.2 `WaterAndWetnessSystem`
+- [ ] Implement `mat_skin`, `mat_hair`, and `mat_clothes` wetness/soapiness shader parameters (`roughness`, `clearcoat`, lather mask, wet fabric darkening/cling, and `High`/`Ultra` scrolling droplet normals).
+- [ ] Implement bath/pool water-surface planes (dual-scrolling normals, ripples, optional bubble layer).
+- [ ] Implement `THREE.InstancedMesh` shower/faucet/rain streak emitters, rising steam billboards, and localized splash/pour bursts.
+- [ ] Persist `propsState` (`running`, `filled`, `steam`, `bubbles`) and actor `wetness` / `soapiness` in `StageState`.
+
+### 4.3 Privacy, VRAM Guard & Mobile Profiling
+- [ ] Implement **Privacy / Keep Clothed** toggle in Overflow (`⋯`) menu (forces `underwear` visible and non-explicit fallback poses locally without mutating `StageState`).
+- [ ] Implement configurable **Auto-Unload Idle Stage** timer to free GPU buffers for local LLMs.
+- [ ] Profile on mobile WebGL (`Lite` and `Balanced` presets): verify < 150–200 MB VRAM, < 100 draw calls/frame, and zero memory leaks across 10+ consecutive scene/outfit swaps.
+
+**Phase 4 Exit Criteria:** Two actors of different heights interact naturally across standing, seated, and reclining/intimate poses; baths and showers persist wetness/steam; mobile stays within VRAM/FPS budgets.
+
+---
+
+## Parallel Track: Lean v1.0 3D Asset Pack (Offline Authoring)
+
+*Authoring these assets in Blender / MPFB2 / Humanoit / Mixamo runs in parallel with Phases 1–3 so code is never blocked.*
+
+- [ ] **Base Templates (1–2 for v1.0):** `fem_base.glb`, `masc_base.glb` (split ARKit 52 Head + anatomically complete Body with CPU-bakeable body morphs and canonical skeleton).
+- [ ] **Hair Pack (4–6 starter styles):** Short, medium, long wavy, ponytail, buzz/cropped (`mat_hair` tintable).
+- [ ] **Modular Wardrobe (5–6 core garments + basics):** T-shirt/top, jacket/outerwear, jeans/pants, skirt/shorts, dress, underwear set, basic socks/stockings/leggings, sneakers, heels/boots (all with transferred body morphs and grayscale 2-channel tint textures).
+- [ ] **Pre-Authored 3D Room Templates (4–6 rooms):** `apartment_living`, `bedroom_modern`, `cafe_corner`, `bathroom_tile` (with bathtub/shower sockets), plus `clothes_pile.glb` and `shoes_pair.glb` drop props.
+- [ ] **Animation Library (v1.0 Starter):** 10–15 core single-actor clips (idle, sit, talk, walk, gesture), 4–6 undressing clips, and 3–5 paired contact/embrace clips.
+
+---
+
+## Post-v1.0 Backlog (Future Enhancements)
+
+* **Multi-Stage Sequential Undressing Morphs:** Add `bunch` → `lift` → `off` shape-key chains to hero garments for close-up undressing shots.
+* **Expanded Asset Packs:** Add `neutral_base.glb`, full 20–25 garment wardrobe, additional 3D room templates (`office_desk`, `bar_lounge`, outdoor patios), and expanded paired interaction library.
+* **Cross-Chat Location Library:** Allow exporting and reusing saved `LocationManifest` blueprints across different chats with the same character card.

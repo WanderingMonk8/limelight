@@ -1,0 +1,297 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { disposeObject3D } from '../stage/dispose';
+import type {
+  ActorRig,
+  BlendshapeBinding,
+  CanonicalBoneMap,
+  CanonicalBoneName,
+  NormalizeActorOptions,
+  WardrobeSlot,
+} from '../types/actor';
+
+const BONE_ALIASES: Record<CanonicalBoneName, string[]> = {
+  Hips: ['hips', 'pelvis', 'root_hips', 'j_bip_c_hips'],
+  Spine: ['spine', 'spine0', 'j_bip_c_spine'],
+  Spine1: ['spine1', 'spine_01', 'upper_waist'],
+  Chest: ['chest', 'spine2', 'upperchest', 'upper_chest', 'j_bip_c_chest', 'j_bip_c_upperchest'],
+  Neck: ['neck', 'j_bip_c_neck'],
+  Head: ['head', 'j_bip_c_head'],
+  Jaw: ['jaw', 'chin', 'mouth_jaw', 'j_adj_c_jaw'],
+  LeftShoulder: ['leftshoulder', 'l_shoulder', 'shoulder_l', 'j_bip_l_shoulder'],
+  LeftArm: ['leftarm', 'leftupperarm', 'upperarm_l', 'l_upperarm', 'j_bip_l_upperarm'],
+  LeftForeArm: ['leftforearm', 'leftlowerarm', 'lowerarm_l', 'l_forearm', 'j_bip_l_lowerarm'],
+  LeftHand: ['lefthand', 'l_hand', 'hand_l', 'j_bip_l_hand'],
+  RightShoulder: ['rightshoulder', 'r_shoulder', 'shoulder_r', 'j_bip_r_shoulder'],
+  RightArm: ['rightarm', 'rightupperarm', 'upperarm_r', 'r_upperarm', 'j_bip_r_upperarm'],
+  RightForeArm: ['rightforearm', 'rightlowerarm', 'lowerarm_r', 'r_forearm', 'j_bip_r_lowerarm'],
+  RightHand: ['righthand', 'r_hand', 'hand_r', 'j_bip_r_hand'],
+  LeftUpLeg: ['leftupleg', 'leftthigh', 'thigh_l', 'l_thigh', 'j_bip_l_upperleg'],
+  LeftLeg: ['leftleg', 'leftcalf', 'leftshin', 'calf_l', 'l_shin', 'j_bip_l_lowerleg'],
+  LeftFoot: ['leftfoot', 'l_foot', 'foot_l', 'j_bip_l_foot'],
+  LeftToeBase: ['lefttoebase', 'lefttoes', 'toes_l', 'l_toe', 'j_bip_l_toebase'],
+  RightUpLeg: ['rightupleg', 'rightthigh', 'thigh_r', 'r_thigh', 'j_bip_r_upperleg'],
+  RightLeg: ['rightleg', 'rightcalf', 'rightshin', 'calf_r', 'r_shin', 'j_bip_r_lowerleg'],
+  RightFoot: ['rightfoot', 'r_foot', 'foot_r', 'j_bip_r_foot'],
+  RightToeBase: ['righttoebase', 'righttoes', 'toes_r', 'r_toe', 'j_bip_r_toebase'],
+};
+
+const LIP_SYNC_CHANNELS = ['jawOpen', 'mouthOpen', 'vrm_aa', 'aa', 'viseme_aa', 'Fcl_MTH_A'];
+
+const BLENDSHAPE_ALIASES: Record<string, string> = {
+  // VRM / VRoid
+  fcl_mth_a: 'jawOpen',
+  vrm_aa: 'jawOpen',
+  aa: 'jawOpen',
+  a: 'jawOpen',
+  mouthopen: 'jawOpen',
+  jawopen: 'jawOpen',
+  blink: 'eyeBlinkLeft',
+  blink_l: 'eyeBlinkLeft',
+  blink_r: 'eyeBlinkRight',
+  fcl_eye_close_l: 'eyeBlinkLeft',
+  fcl_eye_close_r: 'eyeBlinkRight',
+  fcl_eye_close: 'eyeBlinkBoth',
+  joy: 'mouthSmileLeft',
+  fun: 'mouthSmileRight',
+  sorrow: 'mouthFrownLeft',
+  angry: 'browDownLeft',
+  surprised: 'browInnerUp',
+};
+
+const WARDROBE_KEYWORDS: Array<[WardrobeSlot, string[]]> = [
+  ['outerwear', ['jacket', 'coat', 'hoodie', 'blazer', 'cardigan', 'outerwear', 'sweater']],
+  ['full_body', ['dress', 'jumpsuit', 'robe', 'gown', 'onepiece', 'full_body', 'bodysuit']],
+  ['underwear', ['underwear', 'bra', 'panties', 'briefs', 'boxers', 'lingerie', 'undies']],
+  ['legwear', ['stocking', 'tight', 'sock', 'legging', 'fishnet', 'legwear']],
+  ['shoes', ['shoe', 'sneaker', 'boot', 'heel', 'loafer', 'sandal', 'slipper', 'footwear']],
+  ['top', ['shirt', 'tshirt', 'tank', 'blouse', 'top', 'vest', 'crop']],
+  ['bottom', ['pant', 'jean', 'slack', 'short', 'skirt', 'trouser', 'bottom']],
+];
+
+function stripRigPrefix(rawName: string): string {
+  return rawName
+    .toLowerCase()
+    .replace(/^mixamorig\d*[:_]?/, '')
+    .replace(/^armature[:_|/]/, '')
+    .replace(/^bip\d*[:_]?/, '')
+    .replace(/[\s.-]+/g, '_')
+    .replace(/[^a-z0-9_]/g, '');
+}
+
+export function resolveCanonicalBoneName(rawName: string): CanonicalBoneName | null {
+  const normalized = stripRigPrefix(rawName);
+  const compact = normalized.replace(/_/g, '');
+
+  for (const [canonical, aliases] of Object.entries(BONE_ALIASES) as Array<
+    [CanonicalBoneName, string[]]
+  >) {
+    if (canonical.toLowerCase() === compact) return canonical;
+    for (const alias of aliases) {
+      const aliasCompact = alias.replace(/_/g, '');
+      if (normalized === alias || compact === aliasCompact) {
+        return canonical;
+      }
+    }
+  }
+  return null;
+}
+
+export function resolveCanonicalBlendshapeName(rawName: string): string {
+  const lower = rawName.toLowerCase().trim();
+  return BLENDSHAPE_ALIASES[lower] ?? rawName;
+}
+
+export function detectWardrobeSlot(meshName: string): WardrobeSlot | null {
+  const lower = meshName.toLowerCase();
+  for (const [slot, keywords] of WARDROBE_KEYWORDS) {
+    if (keywords.some((kw) => lower.includes(kw))) {
+      return slot;
+    }
+  }
+  return null;
+}
+
+/**
+ * Loads a `.glb` URL or File and normalizes it into a unified `ActorRig`.
+ */
+export async function loadAndNormalizeGLB(
+  source: string | File | ArrayBuffer,
+  options: NormalizeActorOptions,
+): Promise<ActorRig> {
+  const loader = new GLTFLoader();
+  let gltf: GLTF;
+
+  if (typeof source === 'string') {
+    gltf = await loader.loadAsync(source);
+  } else {
+    const buffer = source instanceof File ? await source.arrayBuffer() : source;
+    gltf = await loader.parseAsync(buffer, '');
+  }
+
+  return normalizeActorModel(gltf.scene, options);
+}
+
+/**
+ * Non-destructive Tier 2 Actor Normalizer.
+ * - Scales & grounds any model to `y = 0` at `heightMeters` via `Box3().setFromObject(model, true)`.
+ * - Maps Humanoit, Mixamo (`mixamorig:*`), and VRM bones to canonical names while preserving
+ *   all unrecognized secondary/physics bones and anatomical sub-meshes.
+ * - Maps ARKit/VRM blendshapes with `Jaw` bone fallback for RMS lip-sync.
+ * - Tags wardrobe sub-meshes for slot-based visibility toggling.
+ */
+export function normalizeActorModel(
+  model: THREE.Object3D,
+  options: NormalizeActorOptions,
+): ActorRig {
+  const root = new THREE.Group();
+  root.name = `actor_${options.actorId}`;
+  root.add(model);
+
+  // Measure actual bounds including skinned mesh transforms when available
+  model.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(model, true);
+  const rawSize = rawBox.getSize(new THREE.Vector3());
+  const rawHeight = rawSize.y;
+
+  const targetHeight = options.heightMeters ?? (rawHeight > 0.01 ? Math.min(2.3, Math.max(1.2, rawHeight)) : 1.7);
+
+  if (rawHeight > 0.0001 && Number.isFinite(rawHeight)) {
+    const scaleFactor = targetHeight / rawHeight;
+    model.scale.multiplyScalar(scaleFactor);
+    model.updateMatrixWorld(true);
+  }
+
+  // Ground soles cleanly to y = 0 and center XZ
+  const scaledBox = new THREE.Box3().setFromObject(model, true);
+  if (Number.isFinite(scaledBox.min.y)) {
+    model.position.y -= scaledBox.min.y;
+  }
+  const center = scaledBox.getCenter(new THREE.Vector3());
+  if (Number.isFinite(center.x) && Number.isFinite(center.z)) {
+    model.position.x -= center.x;
+    model.position.z -= center.z;
+  }
+  model.updateMatrixWorld(true);
+
+  const bones: CanonicalBoneMap = {};
+  const secondaryBones: THREE.Bone[] = [];
+  const blendshapes = new Map<string, BlendshapeBinding[]>();
+  const wardrobeMeshes = new Map<WardrobeSlot, THREE.Object3D[]>();
+  const anatomicalMeshes: THREE.Object3D[] = [];
+  const seenBoneSet = new Set<THREE.Bone>();
+
+  model.traverse((node) => {
+    if ((node as THREE.Bone).isBone) {
+      const bone = node as THREE.Bone;
+      if (!seenBoneSet.has(bone)) {
+        seenBoneSet.add(bone);
+        const canonical = resolveCanonicalBoneName(bone.name);
+        if (canonical && !bones[canonical]) {
+          bones[canonical] = bone;
+        } else {
+          // Preserve all unrecognized secondary/physics/anatomical bones intact
+          secondaryBones.push(bone);
+        }
+      }
+    }
+
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+
+      // Register blendshapes (morph targets)
+      if (mesh.morphTargetDictionary && mesh.morphTargetInfluences) {
+        for (const [rawName, index] of Object.entries(mesh.morphTargetDictionary)) {
+          const canonicalName = resolveCanonicalBlendshapeName(rawName);
+          let list = blendshapes.get(canonicalName);
+          if (!list) {
+            list = [];
+            blendshapes.set(canonicalName, list);
+          }
+          list.push({ mesh, index, canonicalName });
+        }
+      }
+
+      // Tag wardrobe sub-meshes (explicit override first, then name heuristic)
+      const overrideSlot = options.wardrobeTagOverrides?.[mesh.name];
+      const detectedSlot = overrideSlot ?? detectWardrobeSlot(mesh.name);
+      if (detectedSlot) {
+        let list = wardrobeMeshes.get(detectedSlot);
+        if (!list) {
+          list = [];
+          wardrobeMeshes.set(detectedSlot, list);
+        }
+        list.push(mesh);
+      } else if (/anat|genital|nipple|pubic|intimate/i.test(mesh.name)) {
+        anatomicalMeshes.push(mesh);
+      }
+    }
+  });
+
+  const jawRestRotationX = bones.Jaw ? bones.Jaw.rotation.x : null;
+
+  let lipSyncMode: ActorRig['lipSyncMode'] = 'none';
+  if (LIP_SYNC_CHANNELS.some((ch) => blendshapes.has(ch))) {
+    lipSyncMode = 'morph';
+  } else if (bones.Jaw) {
+    lipSyncMode = 'jaw';
+  }
+
+  const setBlendshape = (name: string, weight: number): void => {
+    const clamped = Math.max(0, Math.min(1, weight));
+    const bindings = blendshapes.get(name);
+    if (!bindings) return;
+    for (const b of bindings) {
+      if (b.mesh.morphTargetInfluences && b.index < b.mesh.morphTargetInfluences.length) {
+        b.mesh.morphTargetInfluences[b.index] = clamped;
+      }
+    }
+  };
+
+  const setLipSync = (rms: number): void => {
+    const clamped = Math.max(0, Math.min(1, rms));
+    if (lipSyncMode === 'morph') {
+      for (const ch of LIP_SYNC_CHANNELS) {
+        if (blendshapes.has(ch)) {
+          setBlendshape(ch, clamped * 0.85);
+        }
+      }
+    } else if (lipSyncMode === 'jaw' && bones.Jaw && jawRestRotationX !== null) {
+      // Natural downward jaw pitch proportional to RMS
+      bones.Jaw.rotation.x = jawRestRotationX + clamped * 0.32;
+    }
+  };
+
+  const setWardrobeSlotVisible = (slot: WardrobeSlot, visible: boolean): void => {
+    const items = wardrobeMeshes.get(slot);
+    if (!items) return;
+    for (const item of items) {
+      item.visible = visible;
+    }
+  };
+
+  return {
+    actorId: options.actorId,
+    displayName: options.displayName ?? options.actorId,
+    source: 'custom_glb',
+    root,
+    model,
+    heightMeters: targetHeight,
+    bones,
+    secondaryBones,
+    blendshapes,
+    jawRestRotationX,
+    wardrobeMeshes,
+    anatomicalMeshes,
+    lipSyncMode,
+    setLipSync,
+    setBlendshape,
+    setWardrobeSlotVisible,
+    dispose: () => {
+      root.parent?.remove(root);
+      disposeObject3D(root);
+    },
+  };
+}

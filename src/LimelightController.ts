@@ -1,0 +1,643 @@
+import './ui/styles.css';
+import { loadAndNormalizeGLB } from './actors/ActorNormalizer';
+import { createPlaceholderActor } from './actors/ProceduralPlaceholderActor';
+import { ExpressionMixer } from './animation/ExpressionMixer';
+import { CustomVoiceBridge } from './bridge/CustomVoiceBridge';
+import { EventBus } from './bridge/EventBus';
+import { StageStateStore, type StageStateSnapshot } from './continuity/StageStateStore';
+import { CutsceneRunner } from './director/CutsceneRunner';
+import type { DirectorBeatSheet, SceneDirective } from './director/schemas';
+import { LocationRegistry } from './spaces/LocationRegistry';
+import { buildRoomTemplate, type MountedRoom } from './spaces/RoomTemplateLoader';
+import { CameraController } from './stage/CameraController';
+import { StageRenderer } from './stage/StageRenderer';
+import type { ActorRig, NormalizeActorOptions } from './types/actor';
+import type { CustomVoicePlaybackSegment } from './types/events';
+import type {
+  GraphicsPresetId,
+  LumiverseSpindleContext,
+  LumiverseStorageAdapter,
+  WidgetDisplayMode,
+} from './types/stage';
+import { PlaybackWidget } from './ui/PlaybackWidget';
+import { LocalStorageAdapter } from './utils/storage';
+
+export interface LimelightControllerOptions {
+  container: HTMLElement;
+  context?: LumiverseSpindleContext;
+  preset?: GraphicsPresetId;
+  chatId?: string;
+}
+
+const DEMO_BEAT_SHEET: DirectorBeatSheet = {
+  messageId: 'demo-msg-1',
+  swipeId: '0',
+  scenes: [
+    {
+      sceneId: 'scene_cafe',
+      title: 'Café Corner',
+      locationMode: 'new_location',
+      locationId: 'loc_cafe_corner',
+      locationName: 'Corner Café',
+      templateId: 'cafe_corner',
+      lighting: 'sunset',
+      beats: [
+        {
+          beatId: 'b1',
+          kind: 'narration',
+          text: 'Late sunlight spills across the café table as she glances up.',
+          durationMs: 1600,
+          camera: { framing: 'wide', motion: 'slow_dolly_in', targetActorId: 'primary' },
+          actors: [{ actorId: 'primary', anchor: 'center', emotion: 'guarded' }],
+          micros: [{ actorId: 'primary', type: 'flash_surprise', delayMs: 400, intensity: 0.75 }],
+          propsPatch: [
+            { op: 'add', propId: 'coffee_cup', slot: 'table_center', kind: 'cup', color: '#e6dfd3' },
+          ],
+          undress: [],
+        },
+        {
+          beatId: 'b2',
+          kind: 'dialogue',
+          segmentIndex: 1,
+          speaker: 'primary',
+          text: 'I did not think you would actually come back tonight.',
+          durationMs: 3200,
+          camera: { framing: 'medium_two_shot', motion: 'slow_orbit', targetActorId: 'primary' },
+          actors: [{ actorId: 'primary', emotion: 'guarded' }],
+          micros: [{ actorId: 'primary', type: 'tight_smile', delayMs: 1200, intensity: 0.7 }],
+          propsPatch: [],
+          undress: [],
+        },
+      ],
+    },
+    {
+      sceneId: 'scene_apt',
+      title: 'Apartment',
+      locationMode: 'new_location',
+      locationId: 'loc_apartment',
+      locationName: 'Her Apartment',
+      templateId: 'apartment_living',
+      lighting: 'warm_lamp',
+      beats: [
+        {
+          beatId: 'b3',
+          kind: 'dialogue',
+          segmentIndex: 2,
+          speaker: 'primary',
+          text: 'Wait... before you say anything, just let me explain.',
+          durationMs: 3400,
+          camera: { framing: 'closeup', motion: 'slow_dolly_in', targetActorId: 'primary' },
+          actors: [{ actorId: 'primary', anchor: 'center', emotion: 'vulnerable' }],
+          micros: [{ actorId: 'primary', type: 'lip_bite', delayMs: 900, intensity: 0.8 }],
+          propsPatch: [],
+          undress: [],
+        },
+      ],
+    },
+  ],
+};
+
+/**
+ * Top-level runtime controller connecting:
+ * - EventBus & CustomVoiceBridge (`custom_voice:*` / `limelight:*`)
+ * - On-demand StageRenderer (Three.js)
+ * - CameraController (`camera-controls` 3-tier hierarchy)
+ * - Phase 2: StageStateStore, LocationRegistry, RoomTemplateLoader, ExpressionMixer, CutsceneRunner
+ * - ActorRig roster (Tier 2 `.glb` normalizer + placeholder rig)
+ * - Slim PlaybackWidget UI
+ */
+export class LimelightController {
+  readonly bus: EventBus;
+  readonly voiceBridge: CustomVoiceBridge;
+  readonly storage: LumiverseStorageAdapter;
+  readonly stateStore: StageStateStore;
+  readonly locationRegistry: LocationRegistry;
+  readonly expressionMixer: ExpressionMixer;
+  readonly cutsceneRunner: CutsceneRunner;
+  readonly widget: PlaybackWidget;
+  readonly stage: StageRenderer;
+  readonly cameraController: CameraController;
+
+  private readonly actors = new Map<string, ActorRig>();
+  private mountedRoom: MountedRoom | null = null;
+  private activeLocationId: string | null = null;
+  private currentStageState: StageStateSnapshot | null = null;
+
+  private activeActorId: string | null = null;
+  private activeSpeakerId: string | null = null;
+  private currentRms = 0;
+
+  private playbackStatus: 'idle' | 'playing' | 'paused' | 'ended' = 'idle';
+  private playbackMessageId: string | null = null;
+  private playbackDurationMs = 0;
+  private playbackElapsedMs = 0;
+  private keepClothed = false;
+  private playbackWakeHeld = false;
+
+  private readonly displayModeOrder: WidgetDisplayMode[] = ['docked', 'floating', 'fullscreen'];
+
+  constructor(options: LimelightControllerOptions) {
+    this.bus = new EventBus(options.context?.events);
+    this.storage = options.context?.storage ?? new LocalStorageAdapter();
+    this.stateStore = new StageStateStore(this.storage);
+    this.locationRegistry = new LocationRegistry(options.chatId ?? 'default', this.storage);
+    this.expressionMixer = new ExpressionMixer();
+
+    void this.stateStore.hydrate();
+    void this.locationRegistry.hydrate();
+
+    this.widget = new PlaybackWidget(options.container, {
+      onPlayPause: () => this.togglePlayPause(),
+      onSeek: (ratio) => this.seek(ratio),
+      onToggleAudio: () => this.toggleAudio(),
+      onToggleDisplayMode: () => this.cycleDisplayMode(),
+      onResumeAutoCamera: () => this.resumeAutoCamera(),
+      onSelectCameraPreset: (preset) => {
+        this.cameraController.applyPresetOverride(
+          preset,
+          this.getActiveActor(),
+          this.getSecondaryActor(),
+          true,
+        );
+      },
+      onSelectSavedAngle: (id) => {
+        this.cameraController.applySavedAngle(id, true);
+      },
+      onSaveAngle: () => {
+        void this.saveCurrentCameraAngle();
+      },
+      onTogglePinCamera: () => {
+        this.cameraController.setPinned(!this.cameraController.isPinned());
+      },
+      onRedirect: () => {
+        this.bus.emit('limelight:redirect-requested', { messageId: this.playbackMessageId });
+      },
+      onUploadGlb: (file) => {
+        void this.loadActorFromGLB(file, {
+          actorId: 'primary',
+          displayName: file.name.replace(/\.(glb|gltf)$/i, ''),
+        });
+      },
+      onSnapshot: () => this.takeSnapshot(),
+      onTogglePrivacy: () => this.togglePrivacy(),
+      onSelectGraphicsPreset: (preset) => {
+        this.stage.applyPreset(preset);
+        this.widget.setGraphicsPreset(preset);
+      },
+      onToggleHud: () => {
+        const next = !this.widget.isHudVisible();
+        this.widget.setHudVisible(next);
+        if (next) this.widget.updateStats(this.stage.getStats());
+      },
+      onSelectScene: (index) => {
+        this.cutsceneRunner.jumpToScene(index);
+      },
+    });
+
+    this.stage = new StageRenderer({
+      container: this.widget.stageHost,
+      preset: options.preset ?? 'balanced',
+      onUpdate: (deltaSec, elapsedSec) => this.onFrameUpdate(deltaSec, elapsedSec),
+      onStats: (stats) => this.widget.updateStats(stats),
+    });
+
+    this.cameraController = new CameraController({
+      camera: this.stage.camera,
+      domElement: this.stage.renderer.domElement,
+      storage: this.storage,
+      onWake: () => this.stage.wake(),
+      onSleep: () => this.stage.sleep(),
+      onModeChange: (mode, preset, pinned) => {
+        this.widget.setCameraState(mode, preset, pinned, this.cameraController.getSavedAngles());
+        this.bus.emit('limelight:camera-mode', { mode, preset, pinned });
+      },
+    });
+
+    this.cutsceneRunner = new CutsceneRunner({
+      onFadeBlack: (black) => this.widget.setFadeBlack(black),
+      onSceneEnter: (scene, sceneIndex) => {
+        this.enterScene(scene, sceneIndex);
+      },
+      onBeatEnter: (beat) => {
+        this.enterBeat(beat);
+      },
+      onProgress: (elapsedMs, totalMs, sceneIndex) => {
+        this.playbackElapsedMs = elapsedMs;
+        this.playbackDurationMs = totalMs;
+        const ratio = totalMs > 0 ? elapsedMs / totalMs : 0;
+        this.widget.setPlaybackState(this.playbackStatus, ratio);
+        const sheet = this.cutsceneRunner.getSheet();
+        if (sheet && sheet.scenes.length > 1) {
+          this.widget.setChapters(
+            sheet.scenes.map((s) => s.title),
+            sceneIndex,
+          );
+        }
+      },
+      onComplete: () => {
+        this.currentRms = 0;
+        this.expressionMixer.setLipSyncRms(0);
+        this.getActiveActor()?.setLipSync(0);
+        if (this.currentStageState) {
+          this.stateStore.set(this.currentStageState);
+        }
+        this.setPlaybackStatus('ended');
+      },
+    });
+
+    this.voiceBridge = new CustomVoiceBridge(this.bus, {
+      onPlaybackPlan: (plan) => {
+        this.playbackMessageId = plan.messageId;
+        if (!this.cutsceneRunner.getSheet()) {
+          const total = plan.segments.reduce((sum, s) => sum + Math.max(400, s.estimatedDurationMs), 0);
+          this.playbackDurationMs = total;
+          this.playbackElapsedMs = 0;
+        }
+      },
+      onSegmentStart: (seg) => {
+        this.activeSpeakerId = seg.speaker;
+        this.cutsceneRunner.updateDialogueDuration(seg.index, seg.durationMs);
+        if (seg.emotion) {
+          this.expressionMixer.setBaseEmotion(seg.emotion);
+        }
+      },
+      onAudioFrame: (frame) => {
+        this.currentRms = frame.rms;
+        this.expressionMixer.setLipSyncRms(frame.rms);
+        const actor = this.actors.get(frame.speaker) ?? this.getActiveActor();
+        actor?.setLipSync(frame.rms);
+      },
+      onPlaybackEnd: () => {
+        this.currentRms = 0;
+        this.expressionMixer.setLipSyncRms(0);
+        this.getActiveActor()?.setLipSync(0);
+        if (!this.cutsceneRunner.getSheet()) {
+          this.setPlaybackStatus('ended');
+        }
+      },
+    });
+
+    // Mount starter placeholder actor & initial room view
+    const starter = createPlaceholderActor({
+      actorId: 'primary',
+      displayName: 'Aria (Placeholder)',
+      heightMeters: 1.7,
+    });
+    this.registerActor(starter);
+    this.enterScene(DEMO_BEAT_SHEET.scenes[0], 0);
+    this.cameraController.applyFraming('medium_two_shot', starter, null, false, true);
+    this.stage.renderOnce();
+
+    this.widget.setChapters(
+      DEMO_BEAT_SHEET.scenes.map((s) => s.title),
+      0,
+    );
+    this.widget.setGraphicsPreset(this.stage.getPreset().id);
+    this.widget.setCameraState(
+      this.cameraController.getMode(),
+      this.cameraController.getActivePreset(),
+      this.cameraController.isPinned(),
+      this.cameraController.getSavedAngles(),
+    );
+
+    this.bus.emit('limelight:stage-ready', { preset: this.stage.getPreset().id });
+  }
+
+  registerActor(actor: ActorRig): void {
+    const existing = this.actors.get(actor.actorId);
+    if (existing) {
+      this.stage.actorsRoot.remove(existing.root);
+      existing.dispose();
+    }
+    this.actors.set(actor.actorId, actor);
+    this.stage.actorsRoot.add(actor.root);
+    if (!this.activeActorId || actor.actorId === 'primary') {
+      this.activeActorId = actor.actorId;
+    }
+    this.stage.renderOnce();
+    this.bus.emit('limelight:actor-loaded', {
+      actorId: actor.actorId,
+      source: actor.source,
+      heightMeters: actor.heightMeters,
+    });
+  }
+
+  getActiveActor(): ActorRig | null {
+    if (this.activeActorId && this.actors.has(this.activeActorId)) {
+      return this.actors.get(this.activeActorId) ?? null;
+    }
+    return this.actors.values().next().value ?? null;
+  }
+
+  getSecondaryActor(): ActorRig | null {
+    const active = this.getActiveActor();
+    for (const actor of this.actors.values()) {
+      if (actor !== active) return actor;
+    }
+    return null;
+  }
+
+  async loadActorFromGLB(
+    source: string | File | ArrayBuffer,
+    options: NormalizeActorOptions,
+  ): Promise<ActorRig> {
+    const rig = await loadAndNormalizeGLB(source, options);
+    this.registerActor(rig);
+    this.cameraController.applyFraming('medium_two_shot', rig, null, true, true);
+    return rig;
+  }
+
+  /**
+   * Plays a directed multi-scene beat sheet, optionally paired with simulated `custom_voice` segments.
+   */
+  playBeatSheet(sheet: DirectorBeatSheet, demoSegments?: CustomVoicePlaybackSegment[]): void {
+    this.playbackMessageId = sheet.messageId;
+    const prev = this.stateStore.get(sheet.messageId, sheet.swipeId);
+    this.currentStageState = this.stateStore.createOrClone(sheet.messageId, sheet.swipeId, prev);
+
+    this.cutsceneRunner.load(sheet);
+    this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios());
+    this.widget.setChapters(
+      sheet.scenes.map((s) => s.title),
+      0,
+    );
+
+    this.setPlaybackStatus('playing');
+    this.cutsceneRunner.start(0);
+
+    if (demoSegments && demoSegments.length > 0) {
+      this.voiceBridge.simulatePlayback(sheet.messageId, demoSegments);
+    } else {
+      this.voiceBridge.playMessage(sheet.messageId, {
+        skipNarrator: true,
+        manualSegmentAdvance: true,
+      });
+    }
+  }
+
+  togglePlayPause(): void {
+    if (this.playbackStatus === 'playing') {
+      this.cutsceneRunner.pause();
+      this.voiceBridge.stopSimulation();
+      this.currentRms = 0;
+      this.expressionMixer.setLipSyncRms(0);
+      this.getActiveActor()?.setLipSync(0);
+      this.setPlaybackStatus('paused');
+    } else {
+      this.playBeatSheet(structuredClone(DEMO_BEAT_SHEET), [
+        {
+          index: 0,
+          speaker: 'narrator',
+          text: 'Late sunlight spills across the café table as she glances up.',
+          isNarrator: true,
+          estimatedDurationMs: 0,
+        },
+        {
+          index: 1,
+          speaker: 'primary',
+          text: 'I did not think you would actually come back tonight.',
+          isNarrator: false,
+          emotion: 'guarded',
+          estimatedDurationMs: 3200,
+        },
+        {
+          index: 2,
+          speaker: 'primary',
+          text: 'Wait... before you say anything, just let me explain.',
+          isNarrator: false,
+          emotion: 'vulnerable',
+          estimatedDurationMs: 3400,
+        },
+      ]);
+    }
+  }
+
+  seek(ratio: number): void {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    this.playbackElapsedMs = clamped * this.playbackDurationMs;
+    this.widget.setPlaybackState(this.playbackStatus, clamped);
+  }
+
+  toggleAudio(): void {
+    const next = !this.voiceBridge.isMuted();
+    this.voiceBridge.setMuted(next);
+    this.widget.setMuted(next);
+  }
+
+  cycleDisplayMode(): void {
+    const current = this.widget.getDisplayMode();
+    const nextIdx = (this.displayModeOrder.indexOf(current) + 1) % this.displayModeOrder.length;
+    this.widget.setDisplayMode(this.displayModeOrder[nextIdx]);
+    this.stage.setSize(this.widget.stageHost.clientWidth, this.widget.stageHost.clientHeight);
+  }
+
+  resumeAutoCamera(): void {
+    this.cameraController.resumeAuto();
+    this.cameraController.applyAutoShot('medium_two_shot', 'none', this.getActiveActor(), null, true);
+  }
+
+  async saveCurrentCameraAngle(): Promise<void> {
+    const count = this.cameraController.getSavedAngles().length + 1;
+    await this.cameraController.saveCurrentAngle(`Shot ${count}`);
+    this.widget.setCameraState(
+      this.cameraController.getMode(),
+      this.cameraController.getActivePreset(),
+      this.cameraController.isPinned(),
+      this.cameraController.getSavedAngles(),
+    );
+  }
+
+  togglePrivacy(): void {
+    this.keepClothed = !this.keepClothed;
+    this.widget.setPrivacyKeepClothed(this.keepClothed);
+    for (const actor of this.actors.values()) {
+      actor.setWardrobeSlotVisible('underwear', true);
+      if (this.keepClothed) {
+        actor.setWardrobeSlotVisible('top', true);
+        actor.setWardrobeSlotVisible('bottom', true);
+      }
+    }
+    this.stage.renderOnce();
+    this.bus.emit('limelight:privacy-toggled', { keepClothed: this.keepClothed });
+  }
+
+  takeSnapshot(): { dataUrl: string; width: number; height: number } {
+    const snap = this.stage.captureSnapshot();
+    this.bus.emit('limelight:snapshot-taken', snap);
+
+    if (typeof document !== 'undefined') {
+      const a = document.createElement('a');
+      a.href = snap.dataUrl;
+      a.download = `limelight-${Date.now()}.png`;
+      a.click();
+    }
+    return snap;
+  }
+
+  private enterScene(scene: SceneDirective, _sceneIndex: number): void {
+    const resolution = this.locationRegistry.resolve({
+      requestedMode: scene.locationMode,
+      locationId: scene.locationId,
+      previousLocationId: this.activeLocationId,
+      name: scene.locationName,
+      templateId: scene.templateId,
+      lighting: scene.lighting,
+      wallTint: scene.wallTint,
+      floorTint: scene.floorTint,
+    });
+
+    if (resolution.needsReload || !this.mountedRoom) {
+      if (this.mountedRoom) {
+        this.stage.propsRoot.remove(this.mountedRoom.root);
+        this.mountedRoom.dispose();
+        this.mountedRoom = null;
+      }
+      const templateId = resolution.manifest.templateId ?? 'apartment_living';
+      const room = buildRoomTemplate(templateId, {
+        wallTint: resolution.manifest.wallTint,
+        floorTint: resolution.manifest.floorTint,
+      });
+      this.stage.propsRoot.add(room.root);
+      this.stage.setGridVisible(false);
+      this.mountedRoom = room;
+    }
+
+    this.activeLocationId = resolution.manifest.locationId;
+    this.stage.setLighting(scene.lighting);
+
+    if (this.currentStageState) {
+      this.currentStageState.locationId = resolution.manifest.locationId;
+      this.currentStageState.lighting = scene.lighting;
+    }
+
+    this.stage.renderOnce();
+  }
+
+  private enterBeat(beat: SceneDirective['beats'][number]): void {
+    if (beat.camera) {
+      const target =
+        (beat.camera.targetActorId && this.actors.get(beat.camera.targetActorId)) ||
+        this.getActiveActor();
+      const secondary =
+        (beat.camera.secondaryActorId && this.actors.get(beat.camera.secondaryActorId)) || null;
+      this.cameraController.applyAutoShot(beat.camera.framing, beat.camera.motion, target, secondary, true);
+    }
+
+    // Apply actor anchors & sustained base emotion
+    for (const actorState of beat.actors) {
+      const rig = this.actors.get(actorState.actorId);
+      if (rig && actorState.anchor && this.mountedRoom) {
+        const anchor = this.mountedRoom.getAnchor(actorState.anchor);
+        if (anchor) {
+          rig.root.position.copy(anchor.position);
+          rig.root.rotation.y = anchor.rotationY;
+        }
+      }
+      if (actorState.emotion) {
+        this.expressionMixer.setBaseEmotion(actorState.emotion);
+      }
+      if (this.currentStageState) {
+        this.currentStageState = this.stateStore.updateActor(
+          this.currentStageState,
+          actorState.actorId,
+          {
+            anchor: actorState.anchor ?? null,
+            endExpression: actorState.emotion ?? 'neutral',
+          },
+        );
+      }
+    }
+
+    // Schedule micro-expression impulses
+    for (const micro of beat.micros) {
+      this.cutsceneRunner.scheduleCue(micro.delayMs, () => {
+        this.expressionMixer.triggerMicro(micro.type, {
+          intensity: micro.intensity,
+          attackMs: micro.attackMs,
+          holdMs: micro.holdMs,
+          decayMs: micro.decayMs,
+        });
+      });
+    }
+
+    // Apply incremental propsPatch deltas
+    if (beat.propsPatch.length > 0) {
+      this.mountedRoom?.applyPropsPatch(beat.propsPatch);
+      if (this.currentStageState) {
+        this.currentStageState = this.stateStore.applyPropsPatch(
+          this.currentStageState,
+          beat.propsPatch,
+        );
+      }
+    }
+
+    if (beat.kind === 'dialogue' && beat.speaker) {
+      this.activeSpeakerId = beat.speaker;
+    }
+  }
+
+  private setPlaybackStatus(status: 'idle' | 'playing' | 'paused' | 'ended'): void {
+    this.playbackStatus = status;
+    const ratio =
+      this.playbackDurationMs > 0 ? Math.min(1, this.playbackElapsedMs / this.playbackDurationMs) : 0;
+    this.widget.setPlaybackState(status, status === 'ended' ? 1 : ratio);
+
+    if (status === 'playing' && !this.playbackWakeHeld) {
+      this.playbackWakeHeld = true;
+      this.stage.wake();
+    } else if (status !== 'playing' && this.playbackWakeHeld) {
+      this.playbackWakeHeld = false;
+      this.stage.sleep();
+    }
+
+    const sheet = this.cutsceneRunner.getSheet();
+    this.bus.emit('limelight:playback-state', {
+      messageId: this.playbackMessageId,
+      status,
+      currentTimeMs: this.playbackElapsedMs,
+      durationMs: this.playbackDurationMs,
+      sceneIndex: this.cutsceneRunner.getSceneIndex(),
+      sceneCount: sheet?.scenes.length ?? 1,
+    });
+  }
+
+  private onFrameUpdate(deltaSec: number, elapsedSec: number): boolean {
+    const cameraMoving = this.cameraController.update(deltaSec);
+
+    if (this.playbackStatus === 'playing') {
+      this.cutsceneRunner.tickProgress();
+
+      const actor = this.getActiveActor();
+      this.expressionMixer.update(deltaSec, actor);
+
+      // Subtle procedural idle breathing & speaking head motion
+      if (actor?.bones.Chest) {
+        actor.bones.Chest.rotation.x = Math.sin(elapsedSec * 1.9) * 0.02;
+      }
+      if (actor?.bones.Head) {
+        const talkNod = this.activeSpeakerId === actor.actorId ? this.currentRms * 0.08 : 0;
+        actor.bones.Head.rotation.x = Math.sin(elapsedSec * 1.2) * 0.025 + talkNod;
+        actor.bones.Head.rotation.y = Math.sin(elapsedSec * 0.65) * 0.04;
+      }
+    }
+
+    return cameraMoving || this.playbackStatus === 'playing';
+  }
+
+  dispose(): void {
+    this.cutsceneRunner.dispose();
+    this.voiceBridge.dispose();
+    if (this.mountedRoom) {
+      this.mountedRoom.dispose();
+      this.mountedRoom = null;
+    }
+    for (const actor of this.actors.values()) {
+      actor.dispose();
+    }
+    this.actors.clear();
+    this.cameraController.dispose();
+    this.stage.dispose();
+    this.widget.dispose();
+    this.bus.dispose();
+  }
+}

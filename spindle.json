@@ -1,0 +1,30 @@
+{
+  "id": "limelight",
+  "name": "Limelight",
+  "version": "0.1.0",
+  "description": "Turns text-based roleplay messages into directed 3D cutscenes using Three.js, ARKit 52 micro-expressions, and custom_voice audio sync.",
+  "author": "Limelight",
+  "entry": "dist/limelight.js",
+  "style": "dist/limelight.css",
+  "minLumiverseVersion": "1.0.0",
+  "namespaces": {
+    "events": "limelight:*",
+    "listensTo": [
+      "custom_voice:*"
+    ],
+    "assets": [
+      "limelight_face_*",
+      "limelight_backdrop_*"
+    ]
+  },
+  "capabilities": [
+    "events",
+    "storage",
+    "tts",
+    "imageGen",
+    "decisionLlm"
+  ],
+  "optionalIntegrations": [
+    "custom_voice"
+  ]
+}

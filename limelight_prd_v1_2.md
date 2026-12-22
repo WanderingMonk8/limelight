@@ -1,0 +1,221 @@
+# Product Requirements Document: Limelight (v1.2 — Feasibility-Hardened)
+
+**Project:** Limelight (`limelight` / `lumiverse-limelight`)  
+**Platform:** Lumiverse Frontend (Spindle Extension — Desktop & Mobile Web)  
+**Core Stack:** Three.js (WebGL 2 / WebGPU fallback), TypeScript, HTML5 Canvas, `yomotsu/camera-controls`  
+**Key Integrations:** `WanderingMonk8/custom_voice` (Audio & Attribution Bridge), Lumiverse Decision LLM & Image Generation Connections, Humanoit / MPFB2 / Blender / VRoid (Offline Authoring)  
+**Namespaces:** Events `limelight:*` (listens to `custom_voice:*`) | Assets `limelight_face_*`, `limelight_backdrop_*`
+
+---
+
+## 1. Executive Summary & Vision
+
+**Limelight** is a Lumiverse Spindle extension that turns text-based roleplay messages into directed 3D cutscenes. Rather than running a heavy, always-on 3D engine or embedding a desktop-only character editor, Limelight separates **offline character authoring** from **on-demand runtime playback**.
+
+Version 1.2 hardens the architecture for solo-developer execution and mobile WebGL budgets while prioritizing **full narrative fidelity** over artificial time limits:
+* **Zero-Friction Casting:** Automatically scans character/persona avatars and descriptions to assemble anatomically complete, parametric 3D actors (with CPU-baked body morphs and a separated ARKit 52 head mesh), portrait face-mapping (plus a clean procedural fallback), and a modular, color-customizable wardrobe—followed by a fast 3D confirmation step.
+* **Full Custom Support:** Imports rigged `.glb` models (Humanoit, VRoid, Blender) with non-destructive normalization and per-character wardrobes.
+* **Persistent Physical Spaces:** Detects and saves locations in a persistent registry—using either 360°/2D AI backdrops with foreground anchors or pre-authored 3D room templates with named prop slots—and reloads them identically whenever the story returns.
+* **Expressive, Interactive Storytelling:** Tracks scene continuity across messages, translates narration into timed ARKit 52 micro-expressions, supports synchronized actor-to-actor physical contact with **Procedural Posture Adaptation** (preserving true height differences without scaling), animated undressing, and water/wetness effects, and bridges directly with `custom_voice` for multi-character dialogue and lip-sync.
+
+---
+
+## 2. System Architecture & Separation of Concerns
+
+| Layer | Owner | Responsibility |
+| :--- | :--- | :--- |
+| **Offline Authoring** | Humanoit / MPFB2 / Blender / VRoid | Sculpting anatomically complete base templates (split Head/Body meshes), modular garments, pre-authored 3D room templates, and exporting rigged `.glb` models (`Portable · 4 weights`). |
+| **Audio & Attribution** | `WanderingMonk8/custom_voice` | Character card scanning, cast/alias management, speaker attribution, emotion/vocal cue detection, dialogue-only TTS, and Web Audio RMS analysis. |
+| **Scene Direction** | Lumiverse Decision LLM | Distilling RP narration and dialogue into multi-scene JSON beat sheets (`scenes[]` → `beats[]`), 3-state location resolution, room template/slot selection, continuity diffs, camera cues, physical interactions, undressing, and micro-expressions. |
+| **Visual Generation** | Lumiverse Image-Gen Connection | Optional UV-ready portrait normalization for Quick Cast face-mapping and 360°/2D empty environment backdrops (generated asynchronously to avoid blocking playback). |
+| **Runtime Stage** | Limelight Extension | On-demand Three.js rendering, CPU-baked body morphs, actor/wardrobe loading, Procedural Posture Adaptation + 2-Bone IK, water/wetness shaders, 3-layer expression mixing, `camera-controls` hierarchy, fade transitions, and GPU `.dispose()` cleanup. |
+
+---
+
+## 3. Functional Requirements
+
+### 3.1 Two-Tier Actor System
+Both tiers resolve to a unified runtime `ActorRig` interface so animations, prop sockets, camera framing, and lip-sync work identically regardless of model source.
+
+#### Tier 1: Quick Cast (Anatomically Complete Parametric Templates + Face-Mapping)
+* **Split Head / Body Mesh Architecture (Mobile VRAM Optimization):**
+  * Base templates (`fem_base.glb`, `masc_base.glb`, `neutral_base.glb`; **v1.0 ships 1–2 core templates**) use a seamless UV/normal boundary between a **separated Head mesh** (holding all 52 ARKit blendshapes) and an **anatomically complete Body mesh** (holding body identity morphs, dedicated anatomical bone chains, and runtime material slots `mat_skin`, `mat_eyes`, `mat_hair`).
+  * Keeping ARKit 52 strictly on the Head mesh prevents storing 52 empty morph-target delta buffers across torso and limb vertices.
+* **CPU-Baked Parametric Body Granularity:**
+  * Driven by **Body Identity Morph Targets** (`build_slim`, `build_heavy`, `muscle_tone`, `shoulder_width`, `chest_size`, `waist_width`, `hip_width`, `torso_ratio`) plus bone-level `heightMeters` scaling.
+  * **Load-Time CPU Bake:** When an actor is assembled, Limelight applies `bodyMorphs` to vertex positions on the CPU once and **deletes those morph attributes before uploading to the GPU**, keeping runtime VRAM and shader-compile times minimal.
+  * Exposed as **12–16 curated presets** (`petite_slim`, `tall_athletic`, `curvy`, `broad_muscular`, `lanky`, `stocky`, etc.) and individual fine-tune sliders.
+* **Swappable Hair & Accessories:** Parented directly to the `Head` bone (`headBone.add(hairRoot)`) with tintable `mat_hair`.
+* **Multi-Source Auto-Cast (Avatar + Description):**
+  * One-time scan combining the **avatar image** (via a vision-capable Lumiverse connection) and the **character/persona description** (text). Explicit text traits take priority for unseen proportions and `heightMeters`; falls back cleanly to description-only inference if vision is unavailable.
+  * Outputs `baseMesh`, `bodyPreset`, `bodyMorphs`, `heightMeters`, closest `hair`, and a structured **Skin Complexion** profile (`baseHex`, `undertone`: `warm | neutral | cool`, `roughness`, and optional surface `details` like freckles or scars).
+* **Post-Scan Review & Confirm Modal:**
+  * Opens after Auto-Cast with an interactive, rotatable **3D turntable preview** and a quick **Clothing Toggle** (dressed ↔ underwear/base).
+  * **Quick Adjustments (Visible):** Base mesh, body preset, height slider, complexion swatch/undertone, hair asset/tint, and Face Mode (`Portrait Map` vs. `Procedural Fallback`).
+  * **Fine-Tune Proportions (Collapsed Accordion):** Individual body and anatomical morph sliders.
+  * **Face Map Check:** Eye/mouth alignment nudge and one-click **Normalize for 3D**.
+  * **Actions:** `Confirm & Save` (bakes face WebP, sets `autoCast.confirmed: true`), `Reset to Scan`, or `Import Custom .glb Instead`.
+* **Portrait & Persona Face-Mapping Pipeline (With Procedural Fallback):**
+  * **Default Sources:** Character card avatar (`source: "card_avatar"`) for AI characters; active Lumiverse persona avatar (`source: "persona_avatar"`) for `actorId: "user"` (auto-swaps on persona change).
+  * **Recommended Path — "Normalize for 3D":** Sends the avatar/reference to `spindle.imageGen.generate()` with a strict UV-ready prompt (*symmetrical front view, flat diffuse studio lighting, neutral closed-mouth expression, hair pulled back*) to eliminate 3/4 angles or harsh lighting.
+  * **2D Canvas Compositor:** Eye-line and mouth-line alignment guides, forehead/cheek RGB sampling (reconciled with `complexion.baseHex`), oval feathered alpha mask, cached as a `512px–1024px` WebP `CanvasTexture`.
+  * **Procedural / Stylized Face Fallback:** For heavily stylized, non-frontal, or obscured avatars that do not project cleanly onto a 3D head UV, users can toggle a clean procedural face (skin tone + eye color + brow/lip presets) with zero uncanny texture artifacts.
+
+#### Tier 2: Full Custom `.glb` Import & Per-Character Wardrobe
+* **Non-Destructive Import Normalizer:**
+  * Scales and grounds any imported `.glb` to `y = 0` at `heightMeters` via `THREE.Box3().setFromObject(model, true)`.
+  * Maps Humanoit, Mixamo (`mixamorig:*`), and VRM bones to the canonical skeleton (`Hips`, `Spine`, `Head`, `RightHand`, `LeftHand`) while **preserving all unrecognized secondary/physics bones and anatomical sub-meshes**.
+  * Maps ARKit/VRM blendshapes to expression/lip-sync channels, falling back to `Jaw` bone rotation if morph targets are absent.
+  * Optional lightweight spring-bone solver for secondary motion on `High` and `Ultra` presets (disabled on `Lite`).
+* **Wardrobe & Disrobing Support:** Supports both **sub-mesh toggling** (tagging exported clothing child meshes to slots) and **wardrobe variant swaps** (mapping outfit tags like `casual`, `formal`, `undressed` to separate `.glb`s, hot-swapped off-screen with full state preservation and GPU `.dispose()` cleanup).
+
+---
+
+### 3.2 Modular Wardrobe, Legwear, Footwear & Animated Undressing
+
+* **Universal Fit Across All Body Types:** Every premade garment `.glb` is rigged to the canonical base skeleton and carries transferred **body identity morph targets**—which are **CPU-baked at load time** alongside the body mesh and stripped before GPU upload.
+* **Variable Colors & Finishes:** Grayscale base textures with 2-channel runtime tinting (`mat_primary` + optional `mat_accent`) and selectable fabric finishes (`Cotton`, `Denim`, `Silk`, `Leather`, `Nylon`).
+* **Mix-and-Match Slots & Layering Rules:**
+
+| Slot | Examples | Layering & Occlusion Rules |
+| :--- | :--- | :--- |
+| **`outerwear`** | Jacket, blazer, hoodie, cardigan | Sits over `top`; optionally triggers `under_jacket` shrink morph on `top`. |
+| **`top`** | T-shirt, tank, button-down, sweater | Hides upper anatomical sub-meshes when visible. |
+| **`bottom`** | Jeans, slacks, shorts, skirt | Hides lower anatomical sub-meshes when visible. |
+| **`full_body`** | Dress, jumpsuit, robe | Automatically unequips/hides `top` and `bottom` while active. |
+| **`underwear`** | Briefs/boxers, bra, panties, lingerie | Base layer; stays visible if **Privacy / Keep Clothed** is enabled. |
+| **`legwear`** | Socks, sheer/opaque stockings & tights, fishnets, leggings | Independent layer tucked under `bottom`/`shoes` with a `sheer`/`opacity` slider (`0.2–1.0`). Full leggings cover lower anatomical sub-meshes when worn standalone. |
+| **`shoes`** | Sneakers, boots, loafers, flats, pumps/stilettos, sandals, slippers | Stores `heelHeightMeters` and `footPitchDeg` to arch the foot and offset root `y` so soles stay planted at `y = 0`. Closed shoes hide/shrink sock toes (`in_shoe`); tall boots trigger `tucked_in_boot` on pants. |
+
+* **Animated Undressing (Pragmatic Phased Approach):**
+  * **v1.0 (Clip + Timed Occlusion Dissolve):** Actors play reusable undressing reach/pull clips (`undress_jacket_slip`, `undress_top_pullover`, `undress_bottom_slide`, `undress_shoes_kick`, etc.), and Limelight hides or smoothly dissolves the garment mesh at the `0.70–0.80` peak of arm/hand occlusion—avoiding linear morph-target clipping artifacts and heavy per-garment authoring.
+  * **Post-v1.0 Enhancement:** Optional multi-stage sequential garment morphs (`bunch` → `lift` → `off`) for hero garments.
+  * **Partner-Assisted Undressing:** Uses `PairAnchor` + 2-Bone IK so Actor A's hands track garment sockets (`collar_left`, `waistband_front`, `strap_right`) on Actor B during the clip.
+  * **Discarded Clothes Continuity:** Optionally spawns a tinted `clothes_pile.glb` or `shoes_pair.glb` near the actor's feet or nearby furniture and records it as a `propsPatch` in `StageState`.
+
+---
+
+### 3.3 Persistent Physical Spaces, Pre-Authored 3D Templates & Props
+
+* **Location Registry & 3-State Physical Space Resolution:** On every message, Limelight injects the previous `StageState` and a compact index of known chat locations (`locationId`, `name`, `aliases`, `summary`) into the Director LLM. Every scene resolves to:
+  1. **`continue`:** Same physical space as the previous turn—zero reload, keeps live scene and actors in place.
+  2. **`revisit`:** Matches an existing `locationId`—reloads the exact saved `LocationManifest` (backdrop/room template, slot props, actor anchors, and saved camera angles). Time-of-day changes swap only the lighting rig or cached time-of-day backdrop variant.
+  3. **`new_location`:** Unseen space—runs the **Layout Builder** and saves a new `LocationManifest` to the chat's Location Registry.
+* **Dual-Mode Layout Builder (No Freehand LLM XYZ Math):**
+  * **Mode A — Backdrop + Foreground Anchors** *(Default for `Lite` mobile, outdoors, one-off scenes)*: Generates a 360° `GroundedSkybox` (or 2D flat backdrop on `Lite`) via Image-Gen with strict guardrails (*"empty environment, no people, eye-level horizon"*), grounded by an invisible `THREE.ShadowMaterial` floor (`opacity: 0.35`) and 1–3 saved foreground props placed on predefined anchor slots.
+  * **Mode B — Pre-Authored 3D Room Templates** *(Best for recurring indoor spaces)*: Instead of asking the LLM to invent raw `(x, y, z, rotY)` coordinates, Limelight ships **6–8 pre-authored 3D room templates** (`apartment_living`, `bedroom_modern`, `cafe_corner`, `bathroom_tile`, `office_desk`, `bar_lounge`). Each template defines guaranteed-valid walls, floor, lighting hooks, and **named prop slots** (`seating_main`, `table_center`, `corner_accent`, `bed_center`). The Director selects the template, sets wall/floor material tints, and toggles or swaps props inside those named slots.
+* **Living Spaces (`propsPatch`):** Mid-RP room changes (dropping clothes, setting down a cup, toggling a fixture) emit incremental `propsPatch` deltas stored in `StageState`, keeping the base `LocationManifest` clean for swipes/rerolls.
+
+---
+
+### 3.4 Animation, Physical Contact & Procedural Posture Adaptation
+
+* **Shared Animation Library:** Reusable humanoid clips retargeted to the canonical skeleton, blended across Base Posture, Additive Upper-Body Gestures, Facial Layer, and Procedural Layer (breathing, look-at tracking).
+* **Full Physical Contact (`PairedInteractionController` — True Proportions Preserved):**
+  * **Synchronized Paired Clips:** Multi-actor contact (embraces, kissing, grappling, intimate positions) snaps both actors to a single shared `PairAnchor` (`bed_center`, `sofa_1`, `wall_1`) and drives matched clips (`roleA` / `roleB`) off one locked timeline clock with `pace` (`timeScale`) control.
+  * **Procedural Posture Adaptation (No Artificial Scaling):** Rather than scaling characters to match heights, Limelight preserves true `heightMeters` and computes the vertical delta ($\Delta y$) between target sockets (`mouth_contact`, `chest_contact`, `pelvis_contact`), distributing mutual adjustment naturally across both skeletons:
+    1. **Distributed Spine & Neck Pitch:** Splits the lean across `Spine`, `Spine1`, `Chest`, `Neck`, and `Head` via weighted additive rotations (clamped to ~25°–30° comfort limits) so the taller actor leans down while the shorter actor tilts up.
+    2. **Hip Drop + 2-Bone Leg IK (Overflow):** When $\Delta y$ exceeds comfortable spine pitch (e.g., a 30 cm height gap during a standing kiss), slightly lowers the taller actor's `Hips` while 2-Bone Leg IK keeps feet planted and bends knees—or pitches the shorter actor's ankles onto tiptoes.
+    3. **Contact-Root Alignment + Limb IK (Reclining / Intimate Poses):** Aligns the primary contact socket (`pelvis_contact`), then uses spine pitch for chest/mouth alignment and 2-Bone IK for hands, forearms, knees, and feet.
+    4. **Damped Head/Eye Aim Constraints:** Keeps gaze and facial orientation locked on the partner's `Head` socket across any height ratio.
+  * **Anatomical Rigging & Proximity-Driven Morphs:** Dedicated anatomical bone chains use lightweight aim constraints to prevent clipping, while per-frame distance checks between contact bones and target sockets drive corrective blendshapes (`0.0–1.0`) for tissue compression, parting, and stretch. Spring-bones add rhythm-synced secondary motion on `High`/`Ultra`.
+* **3-Layer ARKit 52 Expression Stack (`ExpressionMixer`):**
+  1. **Sustained Base Expression:** Holds the beat's emotional baseline (`neutral`, `guarded`, `warm_smile`, or `custom_voice`'s 24 emotions mapped to ARKit 52 recipes).
+  2. **Transient Micro-Expression Impulses:** Narration-driven physical tells (`flash_surprise`, `jaw_clench`, `lip_bite`, `gaze_avert`, `nose_scrunch`, `brow_twitch`, `tight_smile`) layered with an **asymmetric envelope** (`80–150ms` attack → `150–400ms` hold → `300–600ms` decay).
+  3. **Procedural Layer:** Natural blinking, eye saccades, and `custom_voice` RMS lip-sync.
+  * *Portrait Guardrail:* Quick Cast portrait-mapped faces clamp extreme morph weights (~`0.7` max) to prevent 2D texture stretching.
+
+---
+
+### 3.5 Water, Wetness & Liquid Interactions
+
+* **Actor Wetness Shaders (`mat_skin`, `mat_hair`, `mat_clothes`):** Driven by `wetness` (`0.0–1.0`), `soapiness` (`0.0–1.0`), and `liquidType` (`water`, `soapy`, `oil`, `rain`). Lowers skin roughness (`~0.55 → ~0.12`), boosts `clearcoat` specular sheen, blends optional lather/bubble masks, darkens/clings wet fabric, and (on `High`/`Ultra`) scrolls a lightweight skin-droplet normal map.
+* **Water Props & Particle Emitters:** Fitted water-surface planes with dual-scrolling normals and ripples for baths/pools; single `THREE.InstancedMesh` streak emitter + rising steam billboards for showers/faucets/rain; short burst emitters on hand/prop sockets for pouring/splashes.
+* **Continuity:** Fixture states (`propsState`: `running`, `filled`, `steam`, `bubbles`) and actor `wetness` / `soapiness` persist in `StageState` across messages until characters towel off or time passes.
+
+---
+
+### 3.6 Multi-Scene Director, Full-Scene Pacing & Parallel Pipeline
+
+* **Full Narrative Fidelity (No Hard Scene Time Cap):**
+  * Scenes are **not** constrained to an artificial duration limit. A scene runs for however long is needed to act out every meaningful beat in the message.
+  * **Audio-Driven Dialogue Beats:** Strictly governed by `custom_voice`'s actual TTS delivery. Long monologues stay live with natural gesturing, camera cuts, and listener `micros[]` until the segment finishes.
+  * **Natural Action & Narration Beats:** Blocking, animated undressing, paired interactions, and silent micro-expression chains play at their natural clip durations rather than being compressed or skipped.
+  * **Dynamic Progress Scaling:** The beat progress bar scales dynamically to the total estimated scene duration and updates live as `custom_voice` reports actual segment durations via `custom_voice:segment-start`.
+* **No Narrator Audio:** Narration drives blocking, camera cuts, props, water/undressing cues, and `micros[]`; only quoted dialogue is voiced.
+* **Low-Latency Parallel Execution:** Run the Director LLM and `custom_voice` attribution in parallel. If a `new_location` requires an AI-generated backdrop that is still pending, begin playback immediately on a matching 3D room template or neutral/previous backdrop and cross-fade the generated backdrop in once cached.
+* **Per-Branch `StageState` Cache:** Keyed by `(messageId, swipeId)`. Records `locationId`, `lighting`, `propsState`, `propsPatch`, and per-actor `outfit`, `visibleLayers`, `wetness`, `soapiness`, `anchor`, `endPose`, `endExpression`, `heldProp`, and `pinned` user overrides.
+
+---
+
+### 3.7 Audio & Lip-Sync Bridge (`custom_voice`)
+Communicates with `WanderingMonk8/custom_voice` over Lumiverse's `ctx.events` bus:
+* **Limelight → `custom_voice`:** `custom_voice:play-message` (`{ messageId, skipNarrator: true, manualSegmentAdvance: true }`), `custom_voice:play-segment` (`{ messageId, index }`).
+* **`custom_voice` → Limelight:** `custom_voice:cast-updated`, `custom_voice:playback-plan`, `custom_voice:segment-start`, `custom_voice:audio-frame` (`{ speaker, rms }` at 20–30 Hz), `custom_voice:playback-end`.
+* **Fallback:** Silent cutscenes or `ctx.tts.speak()` if `custom_voice` is absent.
+
+---
+
+### 3.8 Camera System (`yomotsu/camera-controls`)
+Framing presets are computed dynamically relative to the target actor's `Head` and `Chest` bones.
+
+| Priority | Mode | Trigger | Behavior |
+| :--- | :--- | :--- | :--- |
+| **1 (Default)** | **Auto-Directed** | Default / click `Resume` | Automatically picks context-appropriate shots (`wide` on `new_location`/`revisit`, `over_shoulder` / `medium_two_shot` with 180° rule for dialogue, `closeup` + `slow_dolly_in` for `micros[]`, `medium`/`wide` for blocking/undressing). |
+| **2** | **Preset Override** | Pick preset (`Wide`, `Medium`, `Close-up`, `OTS`, saved angle) | Locks framing to the chosen preset (still tracks actor height/position) and ignores Director camera cuts. |
+| **3 (Highest)** | **Free Movement** | User drags, pans, or zooms viewport | Instantly yields full manual control without interrupting animations or audio; enforces floor (`y > 0`) and room/skybox bounds. |
+
+* **Persistence & On-Demand Sync:** Overrides last for the current playback by default, with **Pin Camera** and **Save Angle** options. `controls` `wake` and `sleep` events drive the render loop so Free Movement costs zero GPU when stationary.
+
+---
+
+## 4. User Experience: Slim, Minimal Playback Widget
+
+* **Resting State (Zero GPU Load):** Holds the last rendered frame with a centered **Play Scene** button (plus compact top chapter pills *only* on multi-scene messages).
+* **Active Slim Bottom Bar (5 Controls — Auto-Hides After 1.5s):**
+  1. **Play / Pause / Replay**
+  2. **Thin Beat Progress Bar** (dynamic duration scaling with subtle beat/dialogue ticks; supports scrub/skip)
+  3. **Audio / Silent Toggle**
+  4. **Expand / Pop-out** (docked ↔ floating ↔ fullscreen)
+  5. **Overflow (`⋯`)**
+* **Contextual Top Pill:** Hidden by default; appears *only* in Free Movement (`Auto Camera: Paused · Resume`).
+* **Overflow (`⋯`) Menu:**
+  * **Camera:** Framing presets, saved angles, `Save Angle`, `Pin Camera`.
+  * **Scene & Cast:** `Re-direct` (`↻`), `Cast & Wardrobe` (outfits, mix-and-match colors/layers, reopen Confirm Cast editor), `Snapshot` (`📷` PNG), and **Privacy / Keep Clothed** toggle (forces `underwear` visible and non-explicit fallback poses locally without altering `StageState`).
+  * **Graphics & Advanced:** Preset switcher (`Lite` / `Balanced` / `High` / `Ultra`), playback trigger (`Manual` / `Auto-Play` / `Snapshot Only`), `Performance HUD`, and link to full Advanced settings.
+
+---
+
+## 5. Non-Functional Requirements & Performance
+
+* **On-Demand Render Loop:** Sleeps immediately when idle or paused; wakes only during active cutscenes, turntable editing, or camera damping.
+* **Graphical Presets:**
+
+| Setting | **Lite (Mobile)** | **Balanced (Default)** | **High (Desktop)** | **Ultra** |
+| :--- | :--- | :--- | :--- | :--- |
+| **Pixel Ratio (DPR)** | `1.0` | `1.5` | `min(dpr, 2.0)` | Native (up to `2.0`) |
+| **Frame Rate Cap** | 30 fps | 30 fps | 60 fps | 60 fps / Uncapped |
+| **Shadows** | Off (blob shadow) | Static / 512px | Soft / 1024px | Soft / 2048px |
+| **Antialiasing** | Off | MSAA | MSAA | Post-process SMAA |
+| **Backdrop Mode** | 2D Flat | 360° GroundedSkybox | 360° GroundedSkybox | 360° GroundedSkybox |
+| **Secondary Physics** | Off | Off | Spring-bones On | Spring-bones On |
+| **Water & Wetness** | Roughness sheen + simple water plane | Clearcoat + animated water + light steam | Scrolling droplet normals + ripples + dense steam | Full droplets + depth-fade water + dense steam |
+
+* **Budgets & Cleanup:** Keep mobile VRAM under **150–200 MB** (Draco + WebP/KTX2 + CPU-baked body morphs + separated ARKit Head mesh) and under **100 draw calls/frame**. Every scene swap, outfit swap, or idle unload must traverse removed subtrees and explicitly `.dispose()` geometries, materials, textures, and PMREM render targets. Includes a configurable **Auto-Unload Idle Stage** timer to protect local LLM VRAM.
+
+---
+
+## 6. Lean v1.0 Scope & Phased Implementation Roadmap
+
+To prevent the 3D asset pipeline from blocking software delivery, v1.0 targets a **lean, functional starter pack** while keeping all modular systems ready for expansion:
+* **v1.0 Asset Pack:** Tier 2 Custom `.glb` import + **1–2** Quick Cast base templates, **5–6** core tintable garments (plus underwear, basic legwear, 2 shoe types), **10–15** core animation clips, and **4–6** pre-authored 3D room templates.
+
+1. **Phase 1 — Foundation & Audio Bridge:**
+   * Add `skipNarrator` and the `ctx.events` bridge to `WanderingMonk8/custom_voice`.
+   * Scaffold the `limelight` Spindle extension with the on-demand Three.js stage, slim playback widget, 4 graphical presets, `CameraController` (`camera-controls`), and Tier 2 custom `.glb` normalizer.
+2. **Phase 2 — Director, Continuity, Room Templates & Expressions:**
+   * Implement parallel Director + `custom_voice` execution, `CutsceneRunner`, `StageState` `(messageId, swipeId)` cache, `LocationRegistry` (`continue` / `revisit` / `new_location` + pre-authored 3D room templates), fade-to-black transitions, starter clips, and 3-layer ARKit 52 `ExpressionMixer`.
+3. **Phase 3 — Quick Cast, CPU-Baked Morphs & Wardrobe:**
+   * Ship the lean v1.0 base templates (split Head/Body meshes), CPU-baked `bodyMorphs`, modular tintable wardrobe (with clip + timed occlusion-dissolve undressing), multi-source Auto-Cast, **Confirm Cast** 3D turntable modal, 2D Canvas face compositor (with procedural fallback), and async AI backdrops.
+4. **Phase 4 — Physical Contact, Water/Wetness & Mobile Polish:**
+   * Build `PairedInteractionController` (synchronized `PairAnchor` clips, **Procedural Posture Adaptation**, 2-Bone IK, proximity-driven corrective morphs), `WaterAndWetnessSystem`, Privacy toggle, VRAM auto-unload guard, and mobile profiling.
