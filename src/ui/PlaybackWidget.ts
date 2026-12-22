@@ -51,6 +51,7 @@ export class PlaybackWidget {
   private readonly dockedParent: HTMLElement;
   private readonly dockedPlaceholder: HTMLDivElement;
   private readonly dragBar: HTMLDivElement;
+  private readonly resizeHandle: HTMLDivElement;
   private readonly callbacks: PlaybackWidgetCallbacks;
   private readonly restOverlay: HTMLDivElement;
   private readonly chaptersEl: HTMLDivElement;
@@ -112,8 +113,10 @@ export class PlaybackWidget {
     // Draggable title bar (visible only in floating mode so camera drag stays decoupled)
     this.dragBar = document.createElement('div');
     this.dragBar.className = 'limelight-drag-bar';
+    this.dragBar.style.cssText =
+      'display:none;position:absolute;top:0;left:0;right:0;height:32px;padding:0 10px;align-items:center;justify-content:space-between;gap:8px;background:rgba(15,19,30,0.92);border-bottom:1px solid rgba(255,255,255,0.16);color:#eef1f7;font-size:12px;font-weight:600;cursor:grab;z-index:50;touch-action:none;user-select:none;box-sizing:border-box;';
     const dragTitle = document.createElement('span');
-    dragTitle.textContent = '⋮⋮  Limelight';
+    dragTitle.textContent = '⋮⋮  Limelight (Drag to move)';
     const dragActions = document.createElement('div');
     dragActions.className = 'limelight-drag-actions';
     const fsBtn = document.createElement('button');
@@ -140,12 +143,14 @@ export class PlaybackWidget {
     this.root.appendChild(this.dragBar);
 
     // Corner resize handle (visible only in floating mode)
-    const resizeHandle = document.createElement('div');
-    resizeHandle.className = 'limelight-resize-handle';
-    resizeHandle.title = 'Drag to resize';
-    resizeHandle.textContent = '◢';
-    this.installWindowResize(resizeHandle);
-    this.root.appendChild(resizeHandle);
+    this.resizeHandle = document.createElement('div');
+    this.resizeHandle.className = 'limelight-resize-handle';
+    this.resizeHandle.title = 'Drag to resize';
+    this.resizeHandle.textContent = '◢';
+    this.resizeHandle.style.cssText =
+      'display:none;position:absolute;right:2px;bottom:2px;width:22px;height:22px;align-items:flex-end;justify-content:flex-end;color:#e2e8f0;font-size:13px;line-height:1;cursor:nwse-resize;z-index:55;touch-action:none;user-select:none;padding:2px;box-sizing:border-box;';
+    this.installWindowResize(this.resizeHandle);
+    this.root.appendChild(this.resizeHandle);
 
     // Resting Play Scene overlay
     this.restOverlay = document.createElement('div');
@@ -324,6 +329,10 @@ export class PlaybackWidget {
     this.root.classList.toggle('is-fullscreen', mode === 'fullscreen');
     this.expandBtn.textContent = mode === 'fullscreen' ? '⤡' : mode === 'floating' ? '⛶' : '⤢';
     this.expandBtn.title = `Display mode: ${mode}`;
+
+    const isFloating = mode === 'floating';
+    this.dragBar.style.display = isFloating ? 'flex' : 'none';
+    this.resizeHandle.style.display = isFloating ? 'flex' : 'none';
 
     // Reparent to document.body when popped out so drawer transforms/overflow never clip it
     if (mode === 'docked') {

@@ -146,11 +146,15 @@ export class LimelightController {
   private readonly displayModeOrder: WidgetDisplayMode[] = ['docked', 'floating', 'fullscreen'];
 
   constructor(options: LimelightControllerOptions) {
-    if (typeof document !== 'undefined' && !document.getElementById('limelight-inline-styles')) {
-      const style = document.createElement('style');
-      style.id = 'limelight-inline-styles';
+    if (typeof document !== 'undefined') {
+      let style = document.getElementById('limelight-inline-styles') as HTMLStyleElement | null;
+      if (!style) {
+        style = document.createElement('style');
+        style.id = 'limelight-inline-styles';
+        document.head.appendChild(style);
+      }
+      // Always refresh CSS so extension updates apply immediately without stale styles
       style.textContent = limelightCss;
-      document.head.appendChild(style);
     }
 
     this.bus = new EventBus(options.context?.events);

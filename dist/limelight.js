@@ -30143,6 +30143,7 @@ class _w {
     N(this, "dockedParent");
     N(this, "dockedPlaceholder");
     N(this, "dragBar");
+    N(this, "resizeHandle");
     N(this, "callbacks");
     N(this, "restOverlay");
     N(this, "chaptersEl");
@@ -30173,56 +30174,54 @@ class _w {
     const n = document.createElement("div");
     n.textContent = "Limelight is popped out";
     const i = document.createElement("button");
-    i.type = "button", i.className = "limelight-chip is-active", i.textContent = "Dock Back Here", i.addEventListener("click", () => this.callbacks.onToggleDisplayMode()), this.dockedPlaceholder.append(n, i), e.appendChild(this.dockedPlaceholder), this.root = document.createElement("div"), this.root.className = "limelight-root", this.stageHost = document.createElement("div"), this.stageHost.className = "limelight-stage-host", this.root.appendChild(this.stageHost), this.fadeEl = document.createElement("div"), this.fadeEl.className = "limelight-fade", this.root.appendChild(this.fadeEl), this.dragBar = document.createElement("div"), this.dragBar.className = "limelight-drag-bar";
+    i.type = "button", i.className = "limelight-chip is-active", i.textContent = "Dock Back Here", i.addEventListener("click", () => this.callbacks.onToggleDisplayMode()), this.dockedPlaceholder.append(n, i), e.appendChild(this.dockedPlaceholder), this.root = document.createElement("div"), this.root.className = "limelight-root", this.stageHost = document.createElement("div"), this.stageHost.className = "limelight-stage-host", this.root.appendChild(this.stageHost), this.fadeEl = document.createElement("div"), this.fadeEl.className = "limelight-fade", this.root.appendChild(this.fadeEl), this.dragBar = document.createElement("div"), this.dragBar.className = "limelight-drag-bar", this.dragBar.style.cssText = "display:none;position:absolute;top:0;left:0;right:0;height:32px;padding:0 10px;align-items:center;justify-content:space-between;gap:8px;background:rgba(15,19,30,0.92);border-bottom:1px solid rgba(255,255,255,0.16);color:#eef1f7;font-size:12px;font-weight:600;cursor:grab;z-index:50;touch-action:none;user-select:none;box-sizing:border-box;";
     const s = document.createElement("span");
-    s.textContent = "⋮⋮  Limelight";
+    s.textContent = "⋮⋮  Limelight (Drag to move)";
     const a = document.createElement("div");
     a.className = "limelight-drag-actions";
     const o = document.createElement("button");
-    o.type = "button", o.className = "limelight-drag-action-btn", o.textContent = "Fullscreen", o.addEventListener("pointerdown", (m) => m.stopPropagation()), o.addEventListener("click", (m) => {
-      m.stopPropagation(), this.callbacks.onToggleDisplayMode();
+    o.type = "button", o.className = "limelight-drag-action-btn", o.textContent = "Fullscreen", o.addEventListener("pointerdown", (f) => f.stopPropagation()), o.addEventListener("click", (f) => {
+      f.stopPropagation(), this.callbacks.onToggleDisplayMode();
     });
     const c = document.createElement("button");
-    c.type = "button", c.className = "limelight-drag-action-btn", c.textContent = "Dock", c.addEventListener("pointerdown", (m) => m.stopPropagation()), c.addEventListener("click", (m) => {
-      m.stopPropagation(), this.setDisplayMode("docked");
-    }), a.append(o, c), this.dragBar.append(s, a), this.installWindowDrag(this.dragBar), this.root.appendChild(this.dragBar);
-    const l = document.createElement("div");
-    l.className = "limelight-resize-handle", l.title = "Drag to resize", l.textContent = "◢", this.installWindowResize(l), this.root.appendChild(l), this.restOverlay = document.createElement("div"), this.restOverlay.className = "limelight-rest-overlay";
-    const h = document.createElement("button");
-    h.type = "button", h.className = "limelight-play-hero", h.innerHTML = "<span>▶</span><span>Play Scene</span>", h.addEventListener("click", () => this.callbacks.onPlayPause()), this.restOverlay.appendChild(h), this.root.appendChild(this.restOverlay);
-    const u = document.createElement("div");
-    u.className = "limelight-top-bar", this.chaptersEl = document.createElement("div"), this.chaptersEl.className = "limelight-chapters", u.appendChild(this.chaptersEl), this.cameraPill = document.createElement("button"), this.cameraPill.type = "button", this.cameraPill.className = "limelight-camera-pill is-hidden", this.cameraPill.innerHTML = "Auto Camera: Paused · <strong>Resume</strong>", this.cameraPill.addEventListener("click", () => this.callbacks.onResumeAutoCamera()), u.appendChild(this.cameraPill), this.root.appendChild(u), this.hud = document.createElement("div"), this.hud.className = "limelight-hud is-hidden", this.root.appendChild(this.hud), this.fileInput = document.createElement("input"), this.fileInput.type = "file", this.fileInput.accept = ".glb,.gltf", this.fileInput.style.display = "none", this.fileInput.addEventListener("change", () => {
-      var _;
-      const m = (_ = this.fileInput.files) == null ? void 0 : _[0];
-      m && (this.callbacks.onUploadGlb(m), this.fileInput.value = "");
+    c.type = "button", c.className = "limelight-drag-action-btn", c.textContent = "Dock", c.addEventListener("pointerdown", (f) => f.stopPropagation()), c.addEventListener("click", (f) => {
+      f.stopPropagation(), this.setDisplayMode("docked");
+    }), a.append(o, c), this.dragBar.append(s, a), this.installWindowDrag(this.dragBar), this.root.appendChild(this.dragBar), this.resizeHandle = document.createElement("div"), this.resizeHandle.className = "limelight-resize-handle", this.resizeHandle.title = "Drag to resize", this.resizeHandle.textContent = "◢", this.resizeHandle.style.cssText = "display:none;position:absolute;right:2px;bottom:2px;width:22px;height:22px;align-items:flex-end;justify-content:flex-end;color:#e2e8f0;font-size:13px;line-height:1;cursor:nwse-resize;z-index:55;touch-action:none;user-select:none;padding:2px;box-sizing:border-box;", this.installWindowResize(this.resizeHandle), this.root.appendChild(this.resizeHandle), this.restOverlay = document.createElement("div"), this.restOverlay.className = "limelight-rest-overlay";
+    const l = document.createElement("button");
+    l.type = "button", l.className = "limelight-play-hero", l.innerHTML = "<span>▶</span><span>Play Scene</span>", l.addEventListener("click", () => this.callbacks.onPlayPause()), this.restOverlay.appendChild(l), this.root.appendChild(this.restOverlay);
+    const h = document.createElement("div");
+    h.className = "limelight-top-bar", this.chaptersEl = document.createElement("div"), this.chaptersEl.className = "limelight-chapters", h.appendChild(this.chaptersEl), this.cameraPill = document.createElement("button"), this.cameraPill.type = "button", this.cameraPill.className = "limelight-camera-pill is-hidden", this.cameraPill.innerHTML = "Auto Camera: Paused · <strong>Resume</strong>", this.cameraPill.addEventListener("click", () => this.callbacks.onResumeAutoCamera()), h.appendChild(this.cameraPill), this.root.appendChild(h), this.hud = document.createElement("div"), this.hud.className = "limelight-hud is-hidden", this.root.appendChild(this.hud), this.fileInput = document.createElement("input"), this.fileInput.type = "file", this.fileInput.accept = ".glb,.gltf", this.fileInput.style.display = "none", this.fileInput.addEventListener("change", () => {
+      var m;
+      const f = (m = this.fileInput.files) == null ? void 0 : m[0];
+      f && (this.callbacks.onUploadGlb(f), this.fileInput.value = "");
     }), this.root.appendChild(this.fileInput), this.bottomBar = document.createElement("div"), this.bottomBar.className = "limelight-bottom-bar", this.playBtn = this.makeIconBtn("▶", "Play / Pause"), this.playBtn.addEventListener("click", () => this.callbacks.onPlayPause());
-    const d = document.createElement("div");
-    d.className = "limelight-progress-wrap", this.progressTrack = document.createElement("div"), this.progressTrack.className = "limelight-progress-track", this.progressFill = document.createElement("div"), this.progressFill.className = "limelight-progress-fill", this.progressTrack.appendChild(this.progressFill), d.appendChild(this.progressTrack), d.addEventListener("click", (m) => {
-      const _ = this.progressTrack.getBoundingClientRect();
-      if (_.width <= 0) return;
-      const g = Math.max(0, Math.min(1, (m.clientX - _.left) / _.width));
-      this.callbacks.onSeek(g);
-    }), this.audioBtn = this.makeIconBtn("🔊", "Toggle Audio / Silent"), this.audioBtn.addEventListener("click", () => this.callbacks.onToggleAudio()), this.expandBtn = this.makeIconBtn("⤢", "Expand / Pop-out"), this.expandBtn.addEventListener("click", () => this.callbacks.onToggleDisplayMode()), this.overflowBtn = this.makeIconBtn("⋯", "More options"), this.overflowBtn.addEventListener("click", (m) => {
-      m.stopPropagation(), this.setMenuOpen(!this.menuOpen);
+    const u = document.createElement("div");
+    u.className = "limelight-progress-wrap", this.progressTrack = document.createElement("div"), this.progressTrack.className = "limelight-progress-track", this.progressFill = document.createElement("div"), this.progressFill.className = "limelight-progress-fill", this.progressTrack.appendChild(this.progressFill), u.appendChild(this.progressTrack), u.addEventListener("click", (f) => {
+      const m = this.progressTrack.getBoundingClientRect();
+      if (m.width <= 0) return;
+      const _ = Math.max(0, Math.min(1, (f.clientX - m.left) / m.width));
+      this.callbacks.onSeek(_);
+    }), this.audioBtn = this.makeIconBtn("🔊", "Toggle Audio / Silent"), this.audioBtn.addEventListener("click", () => this.callbacks.onToggleAudio()), this.expandBtn = this.makeIconBtn("⤢", "Expand / Pop-out"), this.expandBtn.addEventListener("click", () => this.callbacks.onToggleDisplayMode()), this.overflowBtn = this.makeIconBtn("⋯", "More options"), this.overflowBtn.addEventListener("click", (f) => {
+      f.stopPropagation(), this.setMenuOpen(!this.menuOpen);
     }), this.bottomBar.append(
       this.playBtn,
-      d,
+      u,
       this.audioBtn,
       this.expandBtn,
       this.overflowBtn
-    ), this.root.appendChild(this.bottomBar), this.menu = document.createElement("div"), this.menu.className = "limelight-menu is-hidden", this.menu.addEventListener("click", (m) => m.stopPropagation()), this.root.appendChild(this.menu), this.renderMenu();
-    const f = () => this.revealBottomBar();
-    this.root.addEventListener("pointermove", f), this.root.addEventListener("pointerdown", f), this.root.addEventListener("click", () => {
+    ), this.root.appendChild(this.bottomBar), this.menu = document.createElement("div"), this.menu.className = "limelight-menu is-hidden", this.menu.addEventListener("click", (f) => f.stopPropagation()), this.root.appendChild(this.menu), this.renderMenu();
+    const d = () => this.revealBottomBar();
+    this.root.addEventListener("pointermove", d), this.root.addEventListener("pointerdown", d), this.root.addEventListener("click", () => {
       this.menuOpen && this.setMenuOpen(!1);
-    }), this.root.addEventListener("dragover", (m) => {
-      m.preventDefault(), this.root.classList.add("is-dragover");
+    }), this.root.addEventListener("dragover", (f) => {
+      f.preventDefault(), this.root.classList.add("is-dragover");
     }), this.root.addEventListener("dragleave", () => {
       this.root.classList.remove("is-dragover");
-    }), this.root.addEventListener("drop", (m) => {
-      var g, p;
-      m.preventDefault(), this.root.classList.remove("is-dragover");
-      const _ = (p = (g = m.dataTransfer) == null ? void 0 : g.files) == null ? void 0 : p[0];
-      _ && /\.(glb|gltf)$/i.test(_.name) && this.callbacks.onUploadGlb(_);
+    }), this.root.addEventListener("drop", (f) => {
+      var _, g;
+      f.preventDefault(), this.root.classList.remove("is-dragover");
+      const m = (g = (_ = f.dataTransfer) == null ? void 0 : _.files) == null ? void 0 : g[0];
+      m && /\.(glb|gltf)$/i.test(m.name) && this.callbacks.onUploadGlb(m);
     }), e.appendChild(this.root);
   }
   setPlaybackState(e, t = 0) {
@@ -30249,7 +30248,9 @@ class _w {
     this.audioBtn.textContent = e ? "🔇" : "🔊", this.audioBtn.classList.toggle("is-active", e);
   }
   setDisplayMode(e) {
-    this.displayMode = e, this.root.classList.toggle("is-floating", e === "floating"), this.root.classList.toggle("is-fullscreen", e === "fullscreen"), this.expandBtn.textContent = e === "fullscreen" ? "⤡" : e === "floating" ? "⛶" : "⤢", this.expandBtn.title = `Display mode: ${e}`, e === "docked" ? (this.root.style.left = "", this.root.style.top = "", this.root.style.right = "", this.root.style.bottom = "", this.root.style.width = "", this.root.style.height = "", this.dockedPlaceholder.style.display = "none", this.root.parentElement !== this.dockedParent && this.dockedParent.appendChild(this.root)) : typeof document < "u" && (e === "fullscreen" && (this.root.style.left = "", this.root.style.top = "", this.root.style.right = "", this.root.style.bottom = "", this.root.style.width = "", this.root.style.height = ""), this.dockedPlaceholder.style.display = "flex", this.root.parentElement !== document.body && document.body.appendChild(this.root));
+    this.displayMode = e, this.root.classList.toggle("is-floating", e === "floating"), this.root.classList.toggle("is-fullscreen", e === "fullscreen"), this.expandBtn.textContent = e === "fullscreen" ? "⤡" : e === "floating" ? "⛶" : "⤢", this.expandBtn.title = `Display mode: ${e}`;
+    const t = e === "floating";
+    this.dragBar.style.display = t ? "flex" : "none", this.resizeHandle.style.display = t ? "flex" : "none", e === "docked" ? (this.root.style.left = "", this.root.style.top = "", this.root.style.right = "", this.root.style.bottom = "", this.root.style.width = "", this.root.style.height = "", this.dockedPlaceholder.style.display = "none", this.root.parentElement !== this.dockedParent && this.dockedParent.appendChild(this.root)) : typeof document < "u" && (e === "fullscreen" && (this.root.style.left = "", this.root.style.top = "", this.root.style.right = "", this.root.style.bottom = "", this.root.style.width = "", this.root.style.height = ""), this.dockedPlaceholder.style.display = "flex", this.root.parentElement !== document.body && document.body.appendChild(this.root));
   }
   installWindowDrag(e) {
     let t = !1, n = 0, i = 0, s = 0, a = 0;
@@ -30540,9 +30541,9 @@ class xw {
     N(this, "lastCastProfile", null);
     N(this, "displayModeOrder", ["docked", "floating", "fullscreen"]);
     var n, i;
-    if (typeof document < "u" && !document.getElementById("limelight-inline-styles")) {
-      const s = document.createElement("style");
-      s.id = "limelight-inline-styles", s.textContent = dg, document.head.appendChild(s);
+    if (typeof document < "u") {
+      let s = document.getElementById("limelight-inline-styles");
+      s || (s = document.createElement("style"), s.id = "limelight-inline-styles", document.head.appendChild(s)), s.textContent = dg;
     }
     this.bus = new fT((n = e.context) == null ? void 0 : n.events), this.storage = ((i = e.context) == null ? void 0 : i.storage) ?? new yw(), this.stateStore = new gT(this.storage), this.locationRegistry = new wT(e.chatId ?? "default", this.storage), this.expressionMixer = new uT(), this.pairedInteraction = new TT(), this.idleGuard = new fw(600 * 1e3, () => {
       this.mountedRoom && (this.stage.propsRoot.remove(this.mountedRoom.root), this.mountedRoom.dispose(), this.mountedRoom = null), this.stage.forceSleep();
