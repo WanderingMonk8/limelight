@@ -71,8 +71,12 @@ export {
 export {
   AutoCastProfileSchema,
   SkinComplexionSchema,
+  AnimePaletteSchema,
+  ModularPicksSchema,
   inferAutoCastFromDescription,
   type AutoCastProfile,
+  type AnimePalette,
+  type ModularPicks,
   type BaseMeshId,
   type FaceMode,
   type SkinComplexion,
@@ -82,6 +86,8 @@ export {
   buildFaceNormalizePrompt,
   renderProceduralFaceDataUrl,
   compositePortraitFaceToDataUrl,
+  synthesizeAnimeSkinTextureDataUrl,
+  synthesizeAnimeIrisTextureDataUrl,
   type FaceAlignment,
   type ProceduralFaceOptions,
 } from './quickcast/FaceCompositor';

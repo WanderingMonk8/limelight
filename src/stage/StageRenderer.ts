@@ -82,12 +82,12 @@ export class StageRenderer {
     this.renderer.domElement.style.display = 'block';
     options.container.appendChild(this.renderer.domElement);
 
-    // Lighting rig (neutral cinematic three-point + hemisphere fill)
-    this.hemiLight = new THREE.HemisphereLight('#c8d8f8', '#2c2530', 0.85);
+    // Anime-friendly lighting rig (balanced hemisphere for clean MToon skin tones, soft key + subtle rim)
+    this.hemiLight = new THREE.HemisphereLight('#e8f0ff', '#4e4a5e', 1.15);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight('#fff2e0', 1.9);
-    this.keyLight.position.set(2.8, 4.5, 3.2);
+    this.keyLight = new THREE.DirectionalLight('#fff8ee', 1.45);
+    this.keyLight.position.set(2.4, 4.2, 3.6);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.camera.near = 0.5;
     this.keyLight.shadow.camera.far = 14;
@@ -100,11 +100,11 @@ export class StageRenderer {
     this.keyLight.shadow.radius = 2.5;
     this.scene.add(this.keyLight);
 
-    this.fillLight = new THREE.DirectionalLight('#8db4ff', 0.65);
-    this.fillLight.position.set(-3.0, 2.2, 2.0);
+    this.fillLight = new THREE.DirectionalLight('#c4d8ff', 0.55);
+    this.fillLight.position.set(-3.0, 2.2, 2.4);
     this.scene.add(this.fillLight);
 
-    this.rimLight = new THREE.DirectionalLight('#d7b8ff', 0.85);
+    this.rimLight = new THREE.DirectionalLight('#e2d4ff', 0.65);
     this.rimLight.position.set(-1.5, 3.0, -3.5);
     this.scene.add(this.rimLight);
 

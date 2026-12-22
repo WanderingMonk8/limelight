@@ -18,6 +18,25 @@ export const SkinComplexionSchema = z.object({
 });
 export type SkinComplexion = z.infer<typeof SkinComplexionSchema>;
 
+export const AnimePaletteSchema = z.object({
+  skinHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#f2dcd2'),
+  blushHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#f2a6a6'),
+  lipHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#d97e82'),
+  irisPrimaryHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#3d5a80'),
+  irisHighlightHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#d8ecff'),
+  hairBaseHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#2f2420'),
+  hairSheenHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#6a5850'),
+});
+export type AnimePalette = z.infer<typeof AnimePaletteSchema>;
+
+export const ModularPicksSchema = z.object({
+  hair: z.string().default('hair_medium_wavy'),
+  eyeStyle: z.string().default('soft_anime'),
+  browStyle: z.string().default('gentle'),
+  wardrobe: z.array(z.string()).default(['top', 'bottom', 'shoes']),
+});
+export type ModularPicks = z.infer<typeof ModularPicksSchema>;
+
 export const AutoCastProfileSchema = z.object({
   actorId: z.string().min(1),
   source: z.enum(['card_avatar', 'persona_avatar', 'custom']).default('card_avatar'),
@@ -28,7 +47,9 @@ export const AutoCastProfileSchema = z.object({
   hairAsset: z.string().default('hair_medium_wavy'),
   hairTint: z.string().default('#2f2420'),
   eyeColor: z.string().default('#3d5a80'),
-  faceMode: FaceModeSchema.default('portrait_map'),
+  faceMode: FaceModeSchema.default('procedural'),
+  palette: AnimePaletteSchema.optional(),
+  modularPicks: ModularPicksSchema.optional(),
   complexion: SkinComplexionSchema.default({
     baseHex: '#e0b89c',
     undertone: 'neutral',
@@ -117,6 +138,25 @@ export function inferAutoCastFromDescription(params: {
   else if (/\b(bob|pixie)\b|\bshort\s+(?:\w+\s+)?hair\b/.test(text)) hairAsset = 'hair_short';
   else if (/\blong\s+(?:\w+\s+)?hair\b/.test(text)) hairAsset = 'hair_long_wavy';
 
+  let eyeColor = '#3d5a80';
+  let irisHighlightHex = '#d8ecff';
+  if (/\b(red eyes|crimson eyes|ruby eyes)\b/.test(text)) {
+    eyeColor = '#b01e32';
+    irisHighlightHex = '#ffd6dc';
+  } else if (/\b(green eyes|emerald eyes)\b/.test(text)) {
+    eyeColor = '#2e7d52';
+    irisHighlightHex = '#d6ffe6';
+  } else if (/\b(amber eyes|gold eyes|golden eyes)\b/.test(text)) {
+    eyeColor = '#b57b28';
+    irisHighlightHex = '#fff0c7';
+  } else if (/\b(violet eyes|purple eyes|amethyst eyes)\b/.test(text)) {
+    eyeColor = '#6f42a6';
+    irisHighlightHex = '#ecd8ff';
+  } else if (/\b(brown eyes|dark eyes)\b/.test(text)) {
+    eyeColor = '#4a3123';
+    irisHighlightHex = '#e6c9b8';
+  }
+
   return AutoCastProfileSchema.parse({
     actorId: params.actorId,
     source: params.isUserPersona ? 'persona_avatar' : 'card_avatar',
@@ -126,7 +166,23 @@ export function inferAutoCastFromDescription(params: {
     heightMeters,
     hairAsset,
     hairTint,
-    faceMode: 'portrait_map',
+    eyeColor,
+    faceMode: 'procedural',
+    palette: {
+      skinHex: baseHex,
+      blushHex: undertone === 'cool' ? '#f4a8b4' : '#e89b88',
+      lipHex: undertone === 'cool' ? '#d47c86' : '#c9786b',
+      irisPrimaryHex: eyeColor,
+      irisHighlightHex,
+      hairBaseHex: hairTint,
+      hairSheenHex: hairTint === '#1a1a1f' ? '#4f5266' : '#8a7a72',
+    },
+    modularPicks: {
+      hair: hairAsset,
+      eyeStyle: 'soft_anime',
+      browStyle: 'gentle',
+      wardrobe: ['top', 'bottom', 'shoes'],
+    },
     complexion: {
       baseHex,
       undertone,

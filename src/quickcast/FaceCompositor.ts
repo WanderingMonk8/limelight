@@ -1,4 +1,4 @@
-import type { SkinComplexion } from './AutoCast';
+import type { AnimePalette, SkinComplexion } from './AutoCast';
 
 export interface FaceAlignment {
   /** Horizontal nudge in [-0.2, 0.2]. */
@@ -177,5 +177,96 @@ export function compositePortraitFaceToDataUrl(
   fCtx.fillRect(0, 0, size, size);
 
   ctx.drawImage(faceLayer, 0, 0);
+  return canvas.toDataURL('image/webp', 0.9);
+}
+
+/**
+ * Vision-to-VRM 2D Canvas synthesizer for `mat_skin`:
+ * Layers base skin tone + soft cheek blush + lip tint without warping a 2D photo.
+ */
+export function synthesizeAnimeSkinTextureDataUrl(
+  palette: AnimePalette,
+  size = 512,
+): string | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = palette.skinHex;
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft anime cheek blush ovals
+  const drawBlush = (cx: number, cy: number) => {
+    const grad = ctx.createRadialGradient(cx, cy, size * 0.02, cx, cy, size * 0.16);
+    grad.addColorStop(0, palette.blushHex);
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save();
+    ctx.globalAlpha = 0.36;
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    ctx.restore();
+  };
+  drawBlush(size * 0.28, size * 0.56);
+  drawBlush(size * 0.72, size * 0.56);
+
+  // Subtle clean lip tint band
+  ctx.fillStyle = palette.lipHex;
+  ctx.beginPath();
+  ctx.ellipse(size * 0.5, size * 0.72, size * 0.09, size * 0.028, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  return canvas.toDataURL('image/webp', 0.9);
+}
+
+/**
+ * Vision-to-VRM 2D Canvas synthesizer for `mat_eyes`:
+ * Layers iris gradient + dark pupil + crisp anime highlight glint.
+ */
+export function synthesizeAnimeIrisTextureDataUrl(
+  palette: AnimePalette,
+  size = 512,
+): string | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  // Sclera backdrop
+  ctx.fillStyle = '#fbfbfd';
+  ctx.fillRect(0, 0, size, size);
+
+  // Layered iris gradient
+  const grad = ctx.createRadialGradient(cx, cy * 1.08, size * 0.06, cx, cy, size * 0.42);
+  grad.addColorStop(0, palette.irisHighlightHex);
+  grad.addColorStop(0.55, palette.irisPrimaryHex);
+  grad.addColorStop(1, '#1a1c28');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.42, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pupil
+  ctx.fillStyle = '#14151e';
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp anime specular catchlight
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(cx - size * 0.13, cy - size * 0.15, size * 0.075, size * 0.055, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx + size * 0.15, cy + size * 0.14, size * 0.032, 0, Math.PI * 2);
+  ctx.fill();
+
   return canvas.toDataURL('image/webp', 0.9);
 }

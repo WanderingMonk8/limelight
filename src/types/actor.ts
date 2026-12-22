@@ -72,8 +72,10 @@ export interface ActorRig {
   lipSyncMode: 'morph' | 'jaw' | 'none';
   /** True when loaded via `@pixiv/three-vrm` (native MToon outlines & spring-bone physics). */
   isNativeVrm?: boolean;
-  /** Optional per-frame runtime update (e.g., VRM spring bones & expressionManager). */
-  update?(deltaSec: number): void;
+  /** Optional per-frame runtime update (e.g., VRM expressionManager, lookAt, and preset-gated spring bones). */
+  update?(deltaSec: number, enableSpringBones?: boolean): void;
+  /** Optional world-space look-at target (wired to `vrm.lookAt` when available). */
+  setLookAtTarget?(target: THREE.Vector3): void;
   /** Apply normalized RMS lip-sync amplitude in [0, 1]. */
   setLipSync(rms: number): void;
   /** Set a canonical blendshape weight in [0, 1]. */

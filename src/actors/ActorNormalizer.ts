@@ -237,9 +237,33 @@ function attachVrmCapabilities(rig: ActorRig, vrm: VRM): void {
     };
   }
 
-  // Spring-bone physics + VRM internal expression/humanoid sync
-  rig.update = (deltaSec: number) => {
-    vrm.update(deltaSec);
+  // Optional lookAt target helper wired directly to VRM LookAt
+  let lookAtDummy: THREE.Object3D | null = null;
+  if (vrm.lookAt) {
+    lookAtDummy = new THREE.Object3D();
+    lookAtDummy.name = 'limelight_vrm_lookat_target';
+    vrm.lookAt.target = lookAtDummy;
+    rig.setLookAtTarget = (target: THREE.Vector3) => {
+      lookAtDummy?.position.copy(target);
+    };
+  }
+
+  // Preset-gated SpringBone physics + VRM expression/humanoid/lookAt sync
+  rig.update = (deltaSec: number, enableSpringBones = true) => {
+    if (enableSpringBones) {
+      vrm.update(deltaSec);
+    } else {
+      vrm.humanoid?.update();
+      vrm.expressionManager?.update();
+      vrm.lookAt?.update(deltaSec);
+    }
+  };
+
+  // Use VRMUtils.deepDispose for thorough MToon shader/texture/geometry cleanup
+  rig.dispose = () => {
+    rig.root.parent?.remove(rig.root);
+    lookAtDummy = null;
+    VRMUtils.deepDispose(vrm.scene);
   };
 }
 

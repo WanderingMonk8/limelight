@@ -19,6 +19,8 @@ export function computeWetnessMaterialParams(params: WetnessParams): {
   clearcoat: number;
   clearcoatRoughness: number;
   fabricDarkenFactor: number;
+  mtoonRimLift: number;
+  mtoonRimPower: number;
 } {
   const w = Math.max(0, Math.min(1, params.wetness));
   const oilBoost = params.liquidType === 'oil' ? 0.15 : 0;
@@ -28,12 +30,24 @@ export function computeWetnessMaterialParams(params: WetnessParams): {
   const clearcoat = Math.min(1, w * 0.9 + oilBoost + soapBoost);
   const clearcoatRoughness = Math.max(0.05, 0.35 - w * 0.25);
   const fabricDarkenFactor = 1 - w * 0.28;
+  // Crisp anime specular sheen driven via MToon parametric rim lighting
+  const mtoonRimLift = Math.min(1, w * 0.65 + oilBoost * 0.8 + soapBoost * 0.5);
+  const mtoonRimPower = Math.max(1.5, 5.0 - w * 2.8);
 
-  return { roughness, clearcoat, clearcoatRoughness, fabricDarkenFactor };
+  return {
+    roughness,
+    clearcoat,
+    clearcoatRoughness,
+    fabricDarkenFactor,
+    mtoonRimLift,
+    mtoonRimPower,
+  };
 }
 
 /**
  * Applies wetness/soapiness specular response across an actor's mesh materials.
+ * Supports both native `MToonMaterial` (parametric rim sheen without breaking cel-shading)
+ * and standard PBR materials (`roughness` / `clearcoat`).
  */
 export function applyWetnessToActor(actor: ActorRig, params: WetnessParams): void {
   const pbr = computeWetnessMaterialParams(params);
@@ -42,6 +56,27 @@ export function applyWetnessToActor(actor: ActorRig, params: WetnessParams): voi
     if (!mesh.isMesh || !mesh.material) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
+      const maybeMToon = mat as {
+        isMToonMaterial?: boolean;
+        parametricRimLiftFactor?: number;
+        parametricRimFresnelPowerFactor?: number;
+        parametricRimColorFactor?: THREE.Color;
+      };
+      if (maybeMToon.isMToonMaterial) {
+        if (typeof maybeMToon.parametricRimLiftFactor === 'number') {
+          maybeMToon.parametricRimLiftFactor = pbr.mtoonRimLift;
+        }
+        if (typeof maybeMToon.parametricRimFresnelPowerFactor === 'number') {
+          maybeMToon.parametricRimFresnelPowerFactor = pbr.mtoonRimPower;
+        }
+        if (maybeMToon.parametricRimColorFactor && params.wetness > 0.01) {
+          maybeMToon.parametricRimColorFactor.set(
+            params.liquidType === 'oil' ? '#ffe8c2' : '#d8f0ff',
+          );
+        }
+        continue;
+      }
+
       if (mat instanceof THREE.MeshStandardMaterial) {
         mat.roughness = pbr.roughness;
         mat.needsUpdate = true;

@@ -277,8 +277,17 @@ export class ExpressionMixer {
       }
     }
 
-    // Layer 3b: Lip-sync RMS
-    actor?.setLipSync(Math.min(maxWeight, this.lipSyncRms));
+    // Layer 3b: Lip-sync RMS with subtle ih/ou vowel variation
+    const lipWeight = Math.min(maxWeight, this.lipSyncRms);
+    actor?.setLipSync(lipWeight);
+    if (lipWeight > 0.05) {
+      const wave = Math.sin(this.saccadeTimerSec * 7.5);
+      actor?.setBlendshape('mouthStretchLeft', Math.max(0, wave) * lipWeight * 0.22);
+      actor?.setBlendshape('mouthPucker', Math.max(0, -wave) * lipWeight * 0.18);
+    } else {
+      actor?.setBlendshape('mouthStretchLeft', 0);
+      actor?.setBlendshape('mouthPucker', 0);
+    }
 
     this.currentWeights = nextWeights;
     return nextWeights;

@@ -866,7 +866,7 @@ export class LimelightController {
       if (actor) {
         const isSpeaking = this.activeSpeakerId === actor.actorId;
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms);
-        actor.update?.(deltaSec);
+        actor.update?.(deltaSec, this.stage.getPreset().secondaryPhysics);
       }
     }
 
