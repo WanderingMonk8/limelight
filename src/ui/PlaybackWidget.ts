@@ -48,6 +48,8 @@ export class PlaybackWidget {
   readonly root: HTMLDivElement;
   readonly stageHost: HTMLDivElement;
 
+  private readonly dockedParent: HTMLElement;
+  private readonly dockedPlaceholder: HTMLDivElement;
   private readonly callbacks: PlaybackWidgetCallbacks;
   private readonly restOverlay: HTMLDivElement;
   private readonly chaptersEl: HTMLDivElement;
@@ -77,7 +79,22 @@ export class PlaybackWidget {
   private savedAngles: SavedCameraAngle[] = [];
 
   constructor(container: HTMLElement, callbacks: PlaybackWidgetCallbacks) {
+    this.dockedParent = container;
     this.callbacks = callbacks;
+
+    this.dockedPlaceholder = document.createElement('div');
+    this.dockedPlaceholder.className = 'limelight-popout-placeholder';
+    this.dockedPlaceholder.style.cssText =
+      'display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:100%;height:100%;min-height:180px;border-radius:10px;border:1px dashed rgba(255,255,255,0.2);background:rgba(15,19,30,0.45);color:#cbd5e1;font-size:13px;text-align:center;padding:16px;box-sizing:border-box;';
+    const phText = document.createElement('div');
+    phText.textContent = 'Limelight is popped out';
+    const dockBtn = document.createElement('button');
+    dockBtn.type = 'button';
+    dockBtn.className = 'limelight-chip is-active';
+    dockBtn.textContent = 'Dock Back Here';
+    dockBtn.addEventListener('click', () => this.callbacks.onToggleDisplayMode());
+    this.dockedPlaceholder.append(phText, dockBtn);
+    container.appendChild(this.dockedPlaceholder);
 
     this.root = document.createElement('div');
     this.root.className = 'limelight-root';
@@ -268,6 +285,19 @@ export class PlaybackWidget {
     this.root.classList.toggle('is-fullscreen', mode === 'fullscreen');
     this.expandBtn.textContent = mode === 'fullscreen' ? '⤡' : mode === 'floating' ? '⛶' : '⤢';
     this.expandBtn.title = `Display mode: ${mode}`;
+
+    // Reparent to document.body when popped out so drawer transforms/overflow never clip it
+    if (mode === 'docked') {
+      this.dockedPlaceholder.style.display = 'none';
+      if (this.root.parentElement !== this.dockedParent) {
+        this.dockedParent.appendChild(this.root);
+      }
+    } else if (typeof document !== 'undefined') {
+      this.dockedPlaceholder.style.display = 'flex';
+      if (this.root.parentElement !== document.body) {
+        document.body.appendChild(this.root);
+      }
+    }
   }
 
   getDisplayMode(): WidgetDisplayMode {
@@ -481,6 +511,7 @@ export class PlaybackWidget {
 
   dispose(): void {
     this.clearAutoHide();
+    this.dockedPlaceholder.remove();
     this.root.remove();
   }
 }
