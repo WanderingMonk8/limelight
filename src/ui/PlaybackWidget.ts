@@ -1,3 +1,4 @@
+import type { ShadingStyle } from '../stage/toonShading';
 import {
   GRAPHICS_PRESETS,
   type CameraControlMode,
@@ -26,6 +27,7 @@ export interface PlaybackWidgetCallbacks {
   onTogglePrivacy: () => void;
   onSelectGraphicsPreset: (preset: GraphicsPresetId) => void;
   onSelectPlaybackTrigger?: (mode: PlaybackTriggerMode) => void;
+  onSelectShadingStyle?: (style: ShadingStyle) => void;
   onToggleHud: () => void;
   onSelectScene?: (index: number) => void;
 }
@@ -80,6 +82,7 @@ export class PlaybackWidget {
   private displayMode: WidgetDisplayMode = 'docked';
   private activeGraphicsPreset: GraphicsPresetId = 'balanced';
   private activePlaybackTrigger: PlaybackTriggerMode = 'manual';
+  private activeShadingStyle: ShadingStyle = 'pbr';
   private activeCameraPreset: CameraFramingPreset | null = 'medium_two_shot';
   private savedAngles: SavedCameraAngle[] = [];
 
@@ -188,10 +191,10 @@ export class PlaybackWidget {
     this.hud.className = 'limelight-hud is-hidden';
     this.root.appendChild(this.hud);
 
-    // Hidden GLB file picker
+    // Hidden GLB / VRM file picker
     this.fileInput = document.createElement('input');
     this.fileInput.type = 'file';
-    this.fileInput.accept = '.glb,.gltf';
+    this.fileInput.accept = '.glb,.gltf,.vrm';
     this.fileInput.style.display = 'none';
     this.fileInput.addEventListener('change', () => {
       const file = this.fileInput.files?.[0];
@@ -272,7 +275,7 @@ export class PlaybackWidget {
       e.preventDefault();
       this.root.classList.remove('is-dragover');
       const file = e.dataTransfer?.files?.[0];
-      if (file && /\.(glb|gltf)$/i.test(file.name)) {
+      if (file && /\.(glb|gltf|vrm)$/i.test(file.name)) {
         this.callbacks.onUploadGlb(file);
       }
     });
@@ -482,6 +485,11 @@ export class PlaybackWidget {
     if (this.menuOpen) this.renderMenu();
   }
 
+  setShadingStyle(style: ShadingStyle): void {
+    this.activeShadingStyle = style;
+    if (this.menuOpen) this.renderMenu();
+  }
+
   setPrivacyKeepClothed(keepClothed: boolean): void {
     this.keepClothed = keepClothed;
     if (this.menuOpen) this.renderMenu();
@@ -595,7 +603,7 @@ export class PlaybackWidget {
       });
       sceneSec.appendChild(castBtn);
     }
-    const uploadBtn = this.makeMenuItem('Load Custom .glb Actor', false, '📂');
+    const uploadBtn = this.makeMenuItem('Load Custom .glb / .vrm', false, '📂');
     uploadBtn.addEventListener('click', () => {
       this.setMenuOpen(false);
       this.fileInput.click();
@@ -662,6 +670,28 @@ export class PlaybackWidget {
         trigGrid.appendChild(btn);
       }
       gfxSec.appendChild(trigGrid);
+    }
+
+    if (this.callbacks.onSelectShadingStyle) {
+      const shadeTitle = document.createElement('div');
+      shadeTitle.className = 'limelight-menu-title';
+      shadeTitle.style.marginTop = '8px';
+      shadeTitle.textContent = 'Shading Style';
+      gfxSec.appendChild(shadeTitle);
+
+      const shadeGrid = document.createElement('div');
+      shadeGrid.className = 'limelight-menu-grid';
+      const styles: Array<[ShadingStyle, string]> = [
+        ['pbr', 'PBR'],
+        ['toon', 'Anime Toon'],
+      ];
+      for (const [st, label] of styles) {
+        const btn = this.makeMenuItem(label, this.activeShadingStyle === st);
+        btn.style.justifyContent = 'center';
+        btn.addEventListener('click', () => this.callbacks.onSelectShadingStyle?.(st));
+        shadeGrid.appendChild(btn);
+      }
+      gfxSec.appendChild(shadeGrid);
     }
 
     this.menu.appendChild(gfxSec);

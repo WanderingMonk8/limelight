@@ -39,24 +39,42 @@ const BONE_ALIASES: Record<CanonicalBoneName, string[]> = {
 const LIP_SYNC_CHANNELS = ['jawOpen', 'mouthOpen', 'vrm_aa', 'aa', 'viseme_aa', 'Fcl_MTH_A'];
 
 const BLENDSHAPE_ALIASES: Record<string, string> = {
-  // VRM / VRoid
+  // VRM 0.x / VRoid
   fcl_mth_a: 'jawOpen',
+  fcl_mth_i: 'mouthStretchLeft',
+  fcl_mth_u: 'mouthPucker',
+  fcl_mth_e: 'mouthSmileLeft',
+  fcl_mth_o: 'mouthFunnel',
   vrm_aa: 'jawOpen',
   aa: 'jawOpen',
   a: 'jawOpen',
+  ih: 'mouthStretchLeft',
+  ou: 'mouthPucker',
+  ee: 'mouthSmileLeft',
+  oh: 'mouthFunnel',
   mouthopen: 'jawOpen',
   jawopen: 'jawOpen',
   blink: 'eyeBlinkLeft',
   blink_l: 'eyeBlinkLeft',
   blink_r: 'eyeBlinkRight',
+  blinkleft: 'eyeBlinkLeft',
+  blinkright: 'eyeBlinkRight',
   fcl_eye_close_l: 'eyeBlinkLeft',
   fcl_eye_close_r: 'eyeBlinkRight',
-  fcl_eye_close: 'eyeBlinkBoth',
+  fcl_eye_close: 'eyeBlinkLeft',
   joy: 'mouthSmileLeft',
+  happy: 'mouthSmileLeft',
+  fcl_all_joy: 'mouthSmileLeft',
+  fcl_all_fun: 'mouthSmileRight',
   fun: 'mouthSmileRight',
+  relaxed: 'mouthSmileLeft',
   sorrow: 'mouthFrownLeft',
+  sad: 'mouthFrownLeft',
+  fcl_all_sorrow: 'mouthFrownLeft',
   angry: 'browDownLeft',
+  fcl_all_angry: 'browDownLeft',
   surprised: 'browInnerUp',
+  fcl_all_surprised: 'browInnerUp',
 };
 
 const WARDROBE_KEYWORDS: Array<[WardrobeSlot, string[]]> = [

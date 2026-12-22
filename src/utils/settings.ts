@@ -1,3 +1,4 @@
+import type { ShadingStyle } from '../stage/toonShading';
 import type {
   GraphicsPresetId,
   LumiverseStorageAdapter,
@@ -7,6 +8,7 @@ import type {
 export interface LimelightSettings {
   graphicsPreset: GraphicsPresetId;
   playbackTrigger: PlaybackTriggerMode;
+  shadingStyle: ShadingStyle;
   idleUnloadMinutes: number;
   keepClothed: boolean;
 }
@@ -14,6 +16,7 @@ export interface LimelightSettings {
 export const DEFAULT_LIMELIGHT_SETTINGS: LimelightSettings = {
   graphicsPreset: 'balanced',
   playbackTrigger: 'manual',
+  shadingStyle: 'pbr',
   idleUnloadMinutes: 10,
   keepClothed: false,
 };
@@ -32,6 +35,7 @@ export async function loadLimelightSettings(
     return {
       graphicsPreset: saved.graphicsPreset ?? DEFAULT_LIMELIGHT_SETTINGS.graphicsPreset,
       playbackTrigger: saved.playbackTrigger ?? DEFAULT_LIMELIGHT_SETTINGS.playbackTrigger,
+      shadingStyle: saved.shadingStyle === 'toon' ? 'toon' : 'pbr',
       idleUnloadMinutes:
         typeof saved.idleUnloadMinutes === 'number' && Number.isFinite(saved.idleUnloadMinutes)
           ? Math.max(0, saved.idleUnloadMinutes)

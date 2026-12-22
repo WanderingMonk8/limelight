@@ -21,6 +21,7 @@ import { inferAutoCastFromDescription, type AutoCastProfile } from './quickcast/
 import { CameraController } from './stage/CameraController';
 import { IdleUnloadGuard } from './stage/IdleUnloadGuard';
 import { StageRenderer } from './stage/StageRenderer';
+import { applyShadingStyle, type ShadingStyle } from './stage/toonShading';
 import { ConfirmCastModal } from './ui/ConfirmCastModal';
 import type { ActorRig, NormalizeActorOptions } from './types/actor';
 import type { CustomVoicePlaybackSegment } from './types/events';
@@ -238,6 +239,9 @@ export class LimelightController {
       onSelectPlaybackTrigger: (mode) => {
         this.setPlaybackTrigger(mode);
       },
+      onSelectShadingStyle: (style) => {
+        this.setShadingStyle(style);
+      },
       onToggleHud: () => {
         const next = !this.widget.isHudVisible();
         this.widget.setHudVisible(next);
@@ -365,8 +369,27 @@ export class LimelightController {
     this.stage.applyPreset(loaded.graphicsPreset);
     this.widget.setGraphicsPreset(loaded.graphicsPreset);
     this.widget.setPlaybackTrigger(loaded.playbackTrigger);
+    this.widget.setShadingStyle(loaded.shadingStyle);
     this.widget.setPrivacyKeepClothed(loaded.keepClothed);
     this.idleGuard.setTimeoutMs(loaded.idleUnloadMinutes * 60 * 1000);
+    for (const actor of this.actors.values()) {
+      applyShadingStyle(actor.root, loaded.shadingStyle);
+    }
+    this.stage.renderOnce();
+  }
+
+  setShadingStyle(style: ShadingStyle): void {
+    this.settings.shadingStyle = style;
+    this.widget.setShadingStyle(style);
+    for (const actor of this.actors.values()) {
+      applyShadingStyle(actor.root, style);
+    }
+    this.stage.renderOnce();
+    void saveLimelightSettings(this.storage, this.settings);
+  }
+
+  getShadingStyle(): ShadingStyle {
+    return this.settings.shadingStyle;
   }
 
   setPlaybackTrigger(mode: PlaybackTriggerMode): void {
@@ -453,6 +476,7 @@ export class LimelightController {
     }
     this.actors.set(actor.actorId, actor);
     this.stage.actorsRoot.add(actor.root);
+    applyShadingStyle(actor.root, this.settings.shadingStyle);
     if (!this.activeActorId || actor.actorId === 'primary') {
       this.activeActorId = actor.actorId;
       this.poseController.bind(actor);

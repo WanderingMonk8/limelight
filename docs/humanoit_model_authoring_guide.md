@@ -1,8 +1,8 @@
-# AI Agent Guide: Authoring Limelight-Compatible Models in Humanoit
+# AI Agent Guide: Authoring Limelight-Compatible Models (Humanoit & VRoid / VRM)
 
-This runbook instructs an AI agent paired with **Humanoit** (`azakhary/humanoit`) via its local MCP server to author, verify, and export rigged `.glb` models that meet every runtime requirement in **Limelight PRD v1.2** (`limelight_prd_v1_2.md`).
+This runbook instructs an AI agent paired with **Humanoit** (`azakhary/humanoit`) via its local MCP server — or preparing **VRoid Studio (`.vrm`)** anime/VTuber exports — to author, verify, and export rigged models that meet every runtime requirement in **Limelight PRD v1.2** (`limelight_prd_v1_2.md`).
 
-> **Scope Note:** Humanoit is an offline authoring tool. Limelight's runtime stage consumes exported `.glb` models through `ActorNormalizer` (Tier 2) and split Head/Body templates (Tier 1). **Always prioritize clean rigging, naming, material/alpha hygiene, and export licenses over hyper-detail.**
+> **Scope Note:** Humanoit and VRoid Studio are offline authoring tools. Limelight's runtime stage consumes exported `.glb`, `.gltf`, and **`.vrm`** models through `ActorNormalizer` (Tier 2) and split Head/Body templates (Tier 1), and supports switching any actor live between **`PBR`** and **`Anime Toon`** cel-shading. **Always prioritize clean rigging, naming, material/alpha hygiene, and export licenses over hyper-detail.**
 
 ---
 
@@ -42,8 +42,18 @@ Every model destined for Limelight must satisfy the following runtime contracts.
 - **Arms:** `LeftShoulder`, `LeftArm`, `LeftForeArm`, `LeftHand`, `RightShoulder`, `RightArm`, `RightForeArm`, `RightHand`
 - **Legs:** `LeftUpLeg`, `LeftLeg`, `LeftFoot`, `LeftToeBase`, `RightUpLeg`, `RightLeg`, `RightFoot`, `RightToeBase`
 - **Secondary / Physics / Anatomical Bones:** Keep intact — `ActorNormalizer` automatically preserves all unrecognized bones in `rig.secondaryBones`.
-- **Lip-Sync Requirement:** Include either **ARKit 52 facial blendshapes** (preferred, specifically `jawOpen` / `mouthOpen`) **or** a functional **`Jaw` bone** (automatic RMS rotation fallback).
-- **Scale & Grounding:** Limelight scales and grounds the exported `.glb` to `y = 0` at `heightMeters` via `THREE.Box3().setFromObject(model, true)`. Keep the feet flat and symmetrical at the base of the mesh in the neutral pose.
+- **Lip-Sync Requirement:** Include either **ARKit 52 / VRM facial blendshapes** (preferred) **or** a functional **`Jaw` bone** (automatic RMS rotation fallback).
+  - **Supported VRM 0.x / 1.0 aliases:** `Fcl_MTH_A`, `Fcl_MTH_I`, `Fcl_MTH_U`, `Fcl_MTH_E`, `Fcl_MTH_O`, `aa`/`ih`/`ou`/`ee`/`oh`, `vrm_aa`, `Fcl_EYE_Close_L/R`, `blink`/`blinkLeft`/`blinkRight`, `Fcl_ALL_Joy`/`Fun`/`Sorrow`/`Angry`/`Surprised`, `happy`, `sad`, `angry`, `relaxed`, `surprised`.
+- **Scale & Grounding:** Limelight scales and grounds the exported `.glb` / `.vrm` to `y = 0` at `heightMeters` via `THREE.Box3().setFromObject(model, true)`. Keep the feet flat and symmetrical at the base of the mesh in the neutral pose.
+- **T-Pose Relaxation:** Neutral T-pose exports (both Humanoit and VRoid) are automatically relaxed into a natural standing stance with breathing and RMS-reactive speaking gestures by `ProceduralPoseController`.
+
+### 2.2.1 Anime / VTuber Shading (`VRoid .vrm` & `Anime Toon` Mode)
+- Limelight accepts **`.vrm`** files directly via **⋯ → Load Custom .glb / .vrm** or drag-and-drop (no renaming to `.glb` required).
+- Toggle **⋯ → Graphics & Advanced → Shading Style → `Anime Toon`** to non-destructively convert actor materials to **`THREE.MeshToonMaterial`** with a 3-band nearest-neighbor cel-shading gradient map (preserves original VRoid diffuse textures, alpha cutouts, and emissive maps). Switch back to **`PBR`** anytime without reloading the model.
+- When targeting **VRoid Studio** anime/VTuber style:
+  - Keep textures stylized/painted with clean flat colors and minimal baked dark shadows so the 3-band cel ramp handles shading crisply.
+  - Export as `.vrm` (VRM 0.x or 1.0) with standard `J_Bip_*` bones and facial expression blendshapes enabled.
+  - Note: VRoid spring bones are preserved intact in `rig.secondaryBones` (native `@pixiv/three-vrm` physics & MToon outlines are optional future upgrades).
 
 ### 2.3 Two-Tier Mesh Architecture
 

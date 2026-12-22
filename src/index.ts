@@ -1,6 +1,7 @@
 export { LimelightController, type LimelightControllerOptions } from './LimelightController';
 export { setup, activate, type LimelightActivationOptions } from './frontend';
 export { StageRenderer, type StageRendererOptions } from './stage/StageRenderer';
+export { applyShadingStyle, getToonGradientMap, type ShadingStyle } from './stage/toonShading';
 export { CameraController, type CameraControllerOptions } from './stage/CameraController';
 export { disposeObject3D, disposeRenderTarget } from './stage/dispose';
 export { EventBus } from './bridge/EventBus';

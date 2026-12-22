@@ -29,6 +29,7 @@ describe('LimelightSettings & buildFallbackBeatSheet', () => {
     await saveLimelightSettings(storage, {
       graphicsPreset: 'high',
       playbackTrigger: 'auto',
+      shadingStyle: 'toon',
       idleUnloadMinutes: 5,
       keepClothed: true,
     });
@@ -36,6 +37,7 @@ describe('LimelightSettings & buildFallbackBeatSheet', () => {
     const reloaded = await loadLimelightSettings(storage);
     expect(reloaded.graphicsPreset).toBe('high');
     expect(reloaded.playbackTrigger).toBe('auto');
+    expect(reloaded.shadingStyle).toBe('toon');
     expect(reloaded.idleUnloadMinutes).toBe(5);
     expect(reloaded.keepClothed).toBe(true);
   });
