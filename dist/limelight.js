@@ -38654,8 +38654,16 @@ class _I {
       const a = e - o.blinkStartAt;
       let l = 0;
       if (a >= 0 && a < 0.16 && (l = Math.sin(a / 0.16 * Math.PI)), (l > 0.01 || o.lastWeight > 0.01) && (o.lastWeight = l, r.setBlendshape("eyeBlinkLeft", l), r.setBlendshape("eyeBlinkRight", l)), n && r.setLookAtTarget) {
-        const h = t[(i + 1) % t.length].bones.Head;
-        h && (h.getWorldPosition(this.tmpLookAtPos), r.setLookAtTarget(this.tmpLookAtPos));
+        const c = t[(i + 1) % t.length], h = r.bones.Head, d = c.bones.Head;
+        if (h && d) {
+          d.getWorldPosition(this.tmpLookAtPos);
+          const u = r.root.position, f = c.root.position.x - u.x, m = c.root.position.z - u.z, _ = Math.hypot(f, m), g = Math.sin(r.root.rotation.y), p = Math.cos(r.root.rotation.y), v = _ > 0.01 ? (g * f + p * m) / _ : 0;
+          _ >= 0.45 && v > 0.25 ? (this.tmpLookAtPos.y = u.y + r.heightMeters * 0.9, r.setLookAtTarget(this.tmpLookAtPos)) : (this.tmpLookAtPos.set(
+            u.x + g * 1.5,
+            u.y + r.heightMeters * 0.9,
+            u.z + p * 1.5
+          ), r.setLookAtTarget(this.tmpLookAtPos));
+        }
       }
     }
   }
@@ -39358,12 +39366,18 @@ class _I {
         this.currentRms > 0.01 && r.setLipSync(this.currentRms), this.poseController.update(t, l, this.currentRms, e);
       }
       if (this.poseController.getActionPose() === "handshake" && this.actors.size >= 2) {
-        const l = Array.from(this.actors.values()), c = l[0], h = l[1], d = c.bones.Chest ?? c.bones.Spine, u = h.bones.Chest ?? h.bones.Spine;
-        if (d && u) {
-          const f = new A(), m = new A();
-          d.getWorldPosition(f), u.getWorldPosition(m);
-          const _ = f.add(m).multiplyScalar(0.5);
-          _.y -= 0.14 + Math.sin(t * 7.2) * 0.045, Ud.solveRightHandToWorldTarget(c, _, 0.92), Ud.solveRightHandToWorldTarget(h, _, 0.92);
+        const l = Array.from(this.actors.values()), c = l[0], h = l[1], d = h.root.position.x - c.root.position.x, u = h.root.position.z - c.root.position.z, f = Math.hypot(d, u), m = 0.72;
+        if (f > m + 0.02) {
+          const p = Math.min((f - m) * 0.5, 0.95 * e), v = d / f, y = u / f;
+          c.root.position.x += v * p, c.root.position.z += y * p, h.root.position.x -= v * p, h.root.position.z -= y * p;
+        }
+        c.root.rotation.y = Math.atan2(d, u), h.root.rotation.y = Math.atan2(-d, -u);
+        const _ = c.bones.Chest ?? c.bones.Spine, g = h.bones.Chest ?? h.bones.Spine;
+        if (_ && g) {
+          const p = new A(), v = new A();
+          _.getWorldPosition(p), g.getWorldPosition(v);
+          const y = p.add(v).multiplyScalar(0.5);
+          y.y -= 0.12 + Math.sin(t * 7.2) * 0.045, Ud.solveRightHandToWorldTarget(c, y, 1), Ud.solveRightHandToWorldTarget(h, y, 1);
         }
       }
       const o = this.stage.getPreset().secondaryPhysics, a = this.stage.getPreset().id;

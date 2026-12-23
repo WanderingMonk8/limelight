@@ -263,13 +263,33 @@ export class LimelightController {
         actor.setBlendshape('eyeBlinkRight', blinkWeight);
       }
 
-      // Throttled (10 Hz) mutual eye contact via VRM lookAt with zero allocations
+      // Throttled (10 Hz) natural eye-level lookAt (never tilts head backward or tracks behind)
       if (updateLookAtNow && actor.setLookAtTarget) {
         const partner = list[(i + 1) % list.length];
-        const headBone = partner.bones.Head;
-        if (headBone) {
-          headBone.getWorldPosition(this.tmpLookAtPos);
-          actor.setLookAtTarget(this.tmpLookAtPos);
+        const ownHead = actor.bones.Head;
+        const partnerHead = partner.bones.Head;
+        if (ownHead && partnerHead) {
+          partnerHead.getWorldPosition(this.tmpLookAtPos);
+          const ownPos = actor.root.position;
+          const dx = partner.root.position.x - ownPos.x;
+          const dz = partner.root.position.z - ownPos.z;
+          const dist = Math.hypot(dx, dz);
+          const fwdX = Math.sin(actor.root.rotation.y);
+          const fwdZ = Math.cos(actor.root.rotation.y);
+          const dot = dist > 0.01 ? (fwdX * dx + fwdZ * dz) / dist : 0;
+          if (dist >= 0.45 && dot > 0.25) {
+            // Keep Y at the actor's own eye level so she never leans backward to stare up/behind
+            this.tmpLookAtPos.y = ownPos.y + actor.heightMeters * 0.9;
+            actor.setLookAtTarget(this.tmpLookAtPos);
+          } else {
+            // Look straight ahead naturally when partner is too close or off to the side/behind
+            this.tmpLookAtPos.set(
+              ownPos.x + fwdX * 1.5,
+              ownPos.y + actor.heightMeters * 0.9,
+              ownPos.z + fwdZ * 1.5,
+            );
+            actor.setLookAtTarget(this.tmpLookAtPos);
+          }
         }
       }
     }
@@ -1860,11 +1880,29 @@ export class LimelightController {
         }
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
       }
-      // Paired handshake: pull BOTH actors' right palms to the exact midpoint with vertical shake motion
+      // Paired handshake: smoothly close to exact reachable handshake spacing (0.72m)
+      // and pull BOTH actors' right palms to the exact midpoint with vertical shake motion
       if (this.poseController.getActionPose() === 'handshake' && this.actors.size >= 2) {
         const pair = Array.from(this.actors.values());
         const a = pair[0];
         const b = pair[1];
+        const dx = b.root.position.x - a.root.position.x;
+        const dz = b.root.position.z - a.root.position.z;
+        const dist = Math.hypot(dx, dz);
+        const targetDist = 0.72;
+        if (dist > targetDist + 0.02) {
+          const move = Math.min((dist - targetDist) * 0.5, 0.95 * deltaSec);
+          const nx = dx / dist;
+          const nz = dz / dist;
+          a.root.position.x += nx * move;
+          a.root.position.z += nz * move;
+          b.root.position.x -= nx * move;
+          b.root.position.z -= nz * move;
+        }
+        // Keep both facing each other directly during the handshake
+        a.root.rotation.y = Math.atan2(dx, dz);
+        b.root.rotation.y = Math.atan2(-dx, -dz);
+
         const chestA = a.bones.Chest ?? a.bones.Spine;
         const chestB = b.bones.Chest ?? b.bones.Spine;
         if (chestA && chestB) {
@@ -1873,9 +1911,9 @@ export class LimelightController {
           chestA.getWorldPosition(pA);
           chestB.getWorldPosition(pB);
           const meet = pA.add(pB).multiplyScalar(0.5);
-          meet.y -= 0.14 + Math.sin(elapsedSec * 7.2) * 0.045;
-          ProceduralPoseController.solveRightHandToWorldTarget(a, meet, 0.92);
-          ProceduralPoseController.solveRightHandToWorldTarget(b, meet, 0.92);
+          meet.y -= 0.12 + Math.sin(elapsedSec * 7.2) * 0.045;
+          ProceduralPoseController.solveRightHandToWorldTarget(a, meet, 1.0);
+          ProceduralPoseController.solveRightHandToWorldTarget(b, meet, 1.0);
         }
       }
       const presetSpring = this.stage.getPreset().secondaryPhysics;
