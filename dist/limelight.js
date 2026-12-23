@@ -38042,6 +38042,9 @@ class mI {
     O(this, "playbackElapsedMs", 0);
     O(this, "pendingDialogueSegmentIndices", []);
     O(this, "waitingForDialogueSegment", !1);
+    O(this, "waitingForVoicePlan", !1);
+    O(this, "voicePlanWaitTimer", null);
+    O(this, "customVoiceDetected", !1);
     O(this, "unsubVoiceModeQuery", null);
     O(this, "keepClothed", !1);
     O(this, "playbackWakeHeld", !1);
@@ -38158,23 +38161,26 @@ class mI {
         this.waitingForDialogueSegment = !1, this.currentStageState && this.stateStore.set(this.currentStageState), this.setPlaybackStatus("ended");
       }
     }), this.voiceBridge = new PR(this.bus, {
+      onCastUpdated: () => {
+        this.customVoiceDetected = !0;
+      },
       onPlaybackPlan: (a) => {
-        if (this.playbackMessageId = a.messageId, this.pendingDialogueSegmentIndices = a.segments.filter((h) => !h.isNarrator).map((h) => h.index), !this.cutsceneRunner.getSheet()) {
+        if (this.customVoiceDetected = !0, this.voicePlanWaitTimer !== null && (globalThis.clearTimeout(this.voicePlanWaitTimer), this.voicePlanWaitTimer = null), this.playbackMessageId = a.messageId, this.pendingDialogueSegmentIndices = a.segments.filter((h) => !h.isNarrator).map((h) => h.index), !this.cutsceneRunner.getSheet()) {
           const h = a.segments.reduce((d, u) => d + Math.max(400, u.estimatedDurationMs), 0);
           this.playbackDurationMs = h, this.playbackElapsedMs = 0;
         }
+        this.waitingForVoicePlan && (this.waitingForVoicePlan = !1, this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0));
         const l = this.cutsceneRunner.getSheet(), c = !!(l != null && l.scenes.some((h) => h.beats.some((d) => d.kind === "dialogue")));
-        if (this.playbackStatus === "playing" && this.pendingDialogueSegmentIndices.length > 0)
-          if (c) {
-            if (this.waitingForDialogueSegment) {
-              const h = this.pendingDialogueSegmentIndices.shift();
-              this.waitingForDialogueSegment = !1, this.voiceBridge.playSegment(a.messageId, h);
-            }
-          } else {
+        if (this.pendingDialogueSegmentIndices.length > 0) {
+          if (this.playbackStatus !== "playing" || !c) {
             for (const h of this.pendingDialogueSegmentIndices)
               this.voiceBridge.playSegment(a.messageId, h);
             this.pendingDialogueSegmentIndices = [], this.waitingForDialogueSegment = !1;
+          } else if (this.waitingForDialogueSegment) {
+            const h = this.pendingDialogueSegmentIndices.shift();
+            this.waitingForDialogueSegment = !1, this.voiceBridge.playSegment(a.messageId, h);
           }
+        }
       },
       onSegmentStart: (a) => {
         this.activeSpeakerId = a.speaker, this.cutsceneRunner.updateDialogueDuration(a.index, a.durationMs), a.emotion && this.expressionMixer.setBaseEmotion(a.emotion);
@@ -38205,7 +38211,7 @@ class mI {
     ), this.hydrateSettings(), this.hydrateStoredCast(), this.hydrateStoredReferences(), (o = e.context) != null && o.listLlmConnections && Promise.resolve(e.context.listLlmConnections()).then((a) => {
       this.setAvailableLlmConnections(a);
     }), this.unsubVoiceModeQuery = this.bus.on("limelight:voice-mode-query", () => {
-      this.emitVoiceMode();
+      this.customVoiceDetected = !0, this.emitVoiceMode();
     }), this.bus.emit("limelight:stage-ready", { preset: this.stage.getPreset().id });
   }
   emitVoiceMode(e) {
@@ -38233,7 +38239,7 @@ class mI {
     var i, r;
     const t = (e == null ? void 0 : e.trim()) || "default";
     if (t === this.chatId) return;
-    (i = this.createModal) == null || i.dispose(), this.createModal = null, (r = this.castModal) == null || r.dispose(), this.castModal = null, this.cutsceneRunner.stop(), this.voiceBridge.stopSimulation(), this.pairedInteraction.stop();
+    (i = this.createModal) == null || i.dispose(), this.createModal = null, (r = this.castModal) == null || r.dispose(), this.castModal = null, this.clearVoicePlanWait(), this.cutsceneRunner.stop(), this.voiceBridge.stopSimulation(), this.pairedInteraction.stop();
     for (const o of this.actors.values())
       this.stage.actorsRoot.remove(o.root), o.dispose();
     this.actors.clear(), this.castProfiles.clear(), this.lastCastProfile = null, this.activeActorId = null, this.hasStarterPlaceholder = !1, this.userActorId = null, this.pendingMessage = null, this.referenceGallery.clearMemory(), this.chatId = t, this.locationRegistry = new xg(this.chatId, this.storage), await this.locationRegistry.hydrate();
@@ -38515,26 +38521,32 @@ class mI {
     const n = await xR(e, t);
     return this.registerActor(n), this.cameraController.applyFraming("medium_two_shot", n, null, !0, !0), n;
   }
+  clearVoicePlanWait() {
+    this.voicePlanWaitTimer !== null && (globalThis.clearTimeout(this.voicePlanWaitTimer), this.voicePlanWaitTimer = null), this.waitingForVoicePlan = !1;
+  }
   /**
    * Plays a directed multi-scene beat sheet, optionally paired with simulated `custom_voice` segments.
-   * In live mode (`triggerVoice !== false`), Limelight drives `custom_voice` in dialogue-only mode
-   * (`skipNarrator: true`, `manualSegmentAdvance: true`) and releases each dialogue segment on its beat.
+   * In live mode (`triggerVoice !== false`) when `custom_voice` is detected, waits for
+   * `custom_voice:playback-plan` before starting the cutscene so action beats and speech stay synced
+   * (even when TTS synthesis takes 10–25 seconds).
    */
   playBeatSheet(e, t, n = {}) {
-    this.playbackMessageId = e.messageId, this.pendingDialogueSegmentIndices = [], this.waitingForDialogueSegment = !1;
+    this.clearVoicePlanWait(), this.playbackMessageId = e.messageId, this.pendingDialogueSegmentIndices = [], this.waitingForDialogueSegment = !1;
     const i = this.stateStore.get(e.messageId, e.swipeId);
     this.currentStageState = this.stateStore.createOrClone(e.messageId, e.swipeId, i), this.cutsceneRunner.load(e), this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios()), this.widget.setChapters(
       e.scenes.map((r) => r.title),
       0
-    ), this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0), t && t.length > 0 ? this.voiceBridge.simulatePlayback(e.messageId, t) : n.triggerVoice !== !1 && this.voiceBridge.playMessage(e.messageId, {
+    ), t && t.length > 0 ? (this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0), this.voiceBridge.simulatePlayback(e.messageId, t)) : n.triggerVoice !== !1 ? (this.setPlaybackStatus("playing"), this.customVoiceDetected ? (this.waitingForVoicePlan = !0, this.voicePlanWaitTimer = globalThis.setTimeout(() => {
+      this.waitingForVoicePlan && (this.waitingForVoicePlan = !1, this.voicePlanWaitTimer = null, this.cutsceneRunner.start(0));
+    }, 25e3)) : this.cutsceneRunner.start(0), this.voiceBridge.playMessage(e.messageId, {
       skipNarrator: !0,
       manualSegmentAdvance: !0
-    });
+    })) : (this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0));
   }
   togglePlayPause() {
     var e;
     if (this.playbackStatus === "playing")
-      this.cutsceneRunner.pause(), this.voiceBridge.stopSimulation(), this.currentRms = 0, this.expressionMixer.setLipSyncRms(0), (e = this.getActiveActor()) == null || e.setLipSync(0), this.setPlaybackStatus("paused");
+      this.clearVoicePlanWait(), this.cutsceneRunner.pause(), this.voiceBridge.stopSimulation(), this.currentRms = 0, this.expressionMixer.setLipSyncRms(0), (e = this.getActiveActor()) == null || e.setLipSync(0), this.setPlaybackStatus("paused");
     else if (this.pendingMessage) {
       const t = this.pendingMessage;
       this.directMessageOrFallback(t).then((n) => {
@@ -38850,7 +38862,7 @@ class mI {
   }
   dispose() {
     var e, t, n;
-    this.emitVoiceMode(!1), (e = this.unsubVoiceModeQuery) == null || e.call(this), this.unsubVoiceModeQuery = null, (t = this.createModal) == null || t.dispose(), (n = this.castModal) == null || n.dispose(), this.referenceOverlay.dispose(), this.referenceGallery.revokeObjectUrls(), this.idleGuard.dispose(), this.pairedInteraction.stop(), this.cutsceneRunner.dispose(), this.voiceBridge.dispose(), this.mountedRoom && (this.mountedRoom.dispose(), this.mountedRoom = null);
+    this.clearVoicePlanWait(), this.emitVoiceMode(!1), (e = this.unsubVoiceModeQuery) == null || e.call(this), this.unsubVoiceModeQuery = null, (t = this.createModal) == null || t.dispose(), (n = this.castModal) == null || n.dispose(), this.referenceOverlay.dispose(), this.referenceGallery.revokeObjectUrls(), this.idleGuard.dispose(), this.pairedInteraction.stop(), this.cutsceneRunner.dispose(), this.voiceBridge.dispose(), this.mountedRoom && (this.mountedRoom.dispose(), this.mountedRoom = null);
     for (const i of this.actors.values())
       i.dispose();
     this.actors.clear(), this.cameraController.dispose(), this.stage.dispose(), this.widget.dispose(), this.bus.dispose();

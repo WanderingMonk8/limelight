@@ -170,6 +170,9 @@ export class LimelightController {
   private playbackElapsedMs = 0;
   private pendingDialogueSegmentIndices: number[] = [];
   private waitingForDialogueSegment = false;
+  private waitingForVoicePlan = false;
+  private voicePlanWaitTimer: number | null = null;
+  private customVoiceDetected = false;
   private unsubVoiceModeQuery: (() => void) | null = null;
   private keepClothed = false;
   private playbackWakeHeld = false;
@@ -344,7 +347,15 @@ export class LimelightController {
     });
 
     this.voiceBridge = new CustomVoiceBridge(this.bus, {
+      onCastUpdated: () => {
+        this.customVoiceDetected = true;
+      },
       onPlaybackPlan: (plan) => {
+        this.customVoiceDetected = true;
+        if (this.voicePlanWaitTimer !== null) {
+          globalThis.clearTimeout(this.voicePlanWaitTimer);
+          this.voicePlanWaitTimer = null;
+        }
         this.playbackMessageId = plan.messageId;
         this.pendingDialogueSegmentIndices = plan.segments
           .filter((s) => !s.isNarrator)
@@ -354,15 +365,21 @@ export class LimelightController {
           this.playbackDurationMs = total;
           this.playbackElapsedMs = 0;
         }
+        // Start the held cutscene now that TTS audio is synthesized and ready to play
+        if (this.waitingForVoicePlan) {
+          this.waitingForVoicePlan = false;
+          this.setPlaybackStatus('playing');
+          this.cutsceneRunner.start(0);
+        }
         // If we already entered a dialogue beat before the plan arrived, release it now.
         // Also, if the active beat sheet has zero dialogue beats (e.g. text unavailable),
-        // release all dialogue segments so custom_voice still speaks cleanly instead of hanging.
+        // or playback already ended, release all dialogue segments so custom_voice never hangs.
         const activeSheet = this.cutsceneRunner.getSheet();
         const sheetHasDialogue = Boolean(
           activeSheet?.scenes.some((s) => s.beats.some((b) => b.kind === 'dialogue')),
         );
-        if (this.playbackStatus === 'playing' && this.pendingDialogueSegmentIndices.length > 0) {
-          if (!sheetHasDialogue) {
+        if (this.pendingDialogueSegmentIndices.length > 0) {
+          if (this.playbackStatus !== 'playing' || !sheetHasDialogue) {
             for (const idx of this.pendingDialogueSegmentIndices) {
               this.voiceBridge.playSegment(plan.messageId, idx);
             }
@@ -431,6 +448,7 @@ export class LimelightController {
       });
     }
     this.unsubVoiceModeQuery = this.bus.on('limelight:voice-mode-query', () => {
+      this.customVoiceDetected = true;
       this.emitVoiceMode();
     });
     this.bus.emit('limelight:stage-ready', { preset: this.stage.getPreset().id });
@@ -470,6 +488,7 @@ export class LimelightController {
     this.createModal = null;
     this.castModal?.dispose();
     this.castModal = null;
+    this.clearVoicePlanWait();
     this.cutsceneRunner.stop();
     this.voiceBridge.stopSimulation();
     this.pairedInteraction.stop();
@@ -941,16 +960,26 @@ export class LimelightController {
     return rig;
   }
 
+  private clearVoicePlanWait(): void {
+    if (this.voicePlanWaitTimer !== null) {
+      globalThis.clearTimeout(this.voicePlanWaitTimer);
+      this.voicePlanWaitTimer = null;
+    }
+    this.waitingForVoicePlan = false;
+  }
+
   /**
    * Plays a directed multi-scene beat sheet, optionally paired with simulated `custom_voice` segments.
-   * In live mode (`triggerVoice !== false`), Limelight drives `custom_voice` in dialogue-only mode
-   * (`skipNarrator: true`, `manualSegmentAdvance: true`) and releases each dialogue segment on its beat.
+   * In live mode (`triggerVoice !== false`) when `custom_voice` is detected, waits for
+   * `custom_voice:playback-plan` before starting the cutscene so action beats and speech stay synced
+   * (even when TTS synthesis takes 10–25 seconds).
    */
   playBeatSheet(
     sheet: DirectorBeatSheet,
     demoSegments?: CustomVoicePlaybackSegment[],
     options: { triggerVoice?: boolean } = {},
   ): void {
+    this.clearVoicePlanWait();
     this.playbackMessageId = sheet.messageId;
     this.pendingDialogueSegmentIndices = [];
     this.waitingForDialogueSegment = false;
@@ -964,21 +993,38 @@ export class LimelightController {
       0,
     );
 
-    this.setPlaybackStatus('playing');
-    this.cutsceneRunner.start(0);
-
     if (demoSegments && demoSegments.length > 0) {
+      this.setPlaybackStatus('playing');
+      this.cutsceneRunner.start(0);
       this.voiceBridge.simulatePlayback(sheet.messageId, demoSegments);
     } else if (options.triggerVoice !== false) {
+      this.setPlaybackStatus('playing');
+      if (this.customVoiceDetected) {
+        // Hold starting the visual timeline until custom_voice finishes synthesizing its plan
+        this.waitingForVoicePlan = true;
+        this.voicePlanWaitTimer = globalThis.setTimeout(() => {
+          if (this.waitingForVoicePlan) {
+            this.waitingForVoicePlan = false;
+            this.voicePlanWaitTimer = null;
+            this.cutsceneRunner.start(0);
+          }
+        }, 25000) as unknown as number;
+      } else {
+        this.cutsceneRunner.start(0);
+      }
       this.voiceBridge.playMessage(sheet.messageId, {
         skipNarrator: true,
         manualSegmentAdvance: true,
       });
+    } else {
+      this.setPlaybackStatus('playing');
+      this.cutsceneRunner.start(0);
     }
   }
 
   togglePlayPause(): void {
     if (this.playbackStatus === 'playing') {
+      this.clearVoicePlanWait();
       this.cutsceneRunner.pause();
       this.voiceBridge.stopSimulation();
       this.currentRms = 0;
@@ -1492,6 +1538,7 @@ export class LimelightController {
   }
 
   dispose(): void {
+    this.clearVoicePlanWait();
     this.emitVoiceMode(false);
     this.unsubVoiceModeQuery?.();
     this.unsubVoiceModeQuery = null;
