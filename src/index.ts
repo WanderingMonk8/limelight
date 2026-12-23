@@ -15,6 +15,10 @@ export {
 } from './actors/ActorNormalizer';
 export { createPlaceholderActor, type PlaceholderActorOptions } from './actors/ProceduralPlaceholderActor';
 export {
+  applyBodyProportionsToActor,
+  resetBodyProportions,
+} from './actors/BodyProportions';
+export {
   BODY_MORPH_KEYS,
   BODY_PRESETS,
   bakeBodyMorphsOnCPU,

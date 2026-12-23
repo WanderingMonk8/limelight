@@ -1,5 +1,6 @@
 import limelightCss from './ui/styles.css?inline';
 import { loadAndNormalizeGLB } from './actors/ActorNormalizer';
+import { applyBodyProportionsToActor } from './actors/BodyProportions';
 import { createPlaceholderActor } from './actors/ProceduralPlaceholderActor';
 import { ExpressionMixer } from './animation/ExpressionMixer';
 import { ProceduralPoseController } from './animation/ProceduralPoseController';
@@ -667,6 +668,11 @@ export class LimelightController {
         onConfirm: (profile) => {
           this.lastCastProfile = profile;
           this.castProfiles.set(profile.actorId, structuredClone(profile));
+          const active = this.actors.get(profile.actorId) ?? this.getActiveActor();
+          if (active) {
+            applyBodyProportionsToActor(active, profile.bodyMorphs, profile.heightMeters);
+            if (profile.palette) applyPaletteToActor(active, profile.palette);
+          }
           void this.storage.set(`cast:${profile.actorId}`, profile);
           this.stage.renderOnce();
         },
@@ -723,8 +729,7 @@ export class LimelightController {
             active.setWardrobeSlotVisible('bottom', dressed);
             active.setWardrobeSlotVisible('outerwear', dressed);
             active.setWardrobeSlotVisible('underwear', true);
-            const scale = profile.heightMeters / Math.max(0.1, active.heightMeters);
-            active.root.scale.setScalar(scale);
+            applyBodyProportionsToActor(active, profile.bodyMorphs, profile.heightMeters);
             if (profile.palette) {
               applyPaletteToActor(active, profile.palette);
             }
