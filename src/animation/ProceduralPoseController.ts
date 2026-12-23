@@ -252,16 +252,31 @@ export class ProceduralPoseController {
   private lastElapsedSec = 0;
   private anchorRootZ = 0;
   private anchorRootY = 0;
+  private anchorRootX = 0;
   private persistentStepZ = 0;
+  private persistentStepX = 0;
   private currentStepZ = 0;
+  private currentStepX = 0;
   private currentLeanZ = 0;
   private walkPhase = 0;
+  private stepTargetWorld: { x: number; z: number; minDist: number } | null = null;
 
-  setAnchorRootZ(z: number): void {
+  setAnchorRootZ(z: number, x?: number): void {
     this.anchorRootZ = z;
+    if (x !== undefined) this.anchorRootX = x;
     this.persistentStepZ = 0;
+    this.persistentStepX = 0;
     this.currentStepZ = 0;
+    this.currentStepX = 0;
     this.currentLeanZ = 0;
+  }
+
+  /**
+   * Optional partner world position for 2-character scenes so `step_forward` walks
+   * directly toward the other character instead of blindly toward the camera (+Z).
+   */
+  setStepTargetPosition(target: { x: number; z: number } | null, minDist = 0.56): void {
+    this.stepTargetWorld = target ? { x: target.x, z: target.z, minDist } : null;
   }
 
   getStepZOffset(): number {
@@ -292,9 +307,37 @@ export class ProceduralPoseController {
     // Persist forward/backward progress when taking a real step so the next pose doesn't slide back
     const def = ACTION_POSES[pose];
     if (pose === 'step_forward' && prev !== 'step_forward') {
-      this.persistentStepZ = Math.min(1.1, this.persistentStepZ + (def.stepZ ?? 0.55));
+      const dist = def.stepZ ?? 0.55;
+      if (this.stepTargetWorld && this.boundActor) {
+        const curX = this.anchorRootX + this.persistentStepX;
+        const curZ = this.anchorRootZ + this.persistentStepZ;
+        const dx = this.stepTargetWorld.x - curX;
+        const dz = this.stepTargetWorld.z - curZ;
+        const curDist = Math.hypot(dx, dz);
+        const maxMove = Math.max(0, curDist - this.stepTargetWorld.minDist);
+        const move = Math.min(dist, maxMove);
+        if (curDist > 0.01 && move > 0.01) {
+          this.persistentStepX += (dx / curDist) * move;
+          this.persistentStepZ += (dz / curDist) * move;
+        }
+      } else {
+        this.persistentStepZ = Math.min(1.1, this.persistentStepZ + dist);
+      }
     } else if (pose === 'step_back' && prev !== 'step_back') {
-      this.persistentStepZ = Math.max(-0.8, this.persistentStepZ + (def.stepZ ?? -0.45));
+      const dist = Math.abs(def.stepZ ?? -0.45);
+      if (this.stepTargetWorld && this.boundActor) {
+        const curX = this.anchorRootX + this.persistentStepX;
+        const curZ = this.anchorRootZ + this.persistentStepZ;
+        const dx = curX - this.stepTargetWorld.x;
+        const dz = curZ - this.stepTargetWorld.z;
+        const curDist = Math.hypot(dx, dz);
+        if (curDist > 0.01) {
+          this.persistentStepX += (dx / curDist) * dist;
+          this.persistentStepZ += (dz / curDist) * dist;
+        }
+      } else {
+        this.persistentStepZ = Math.max(-0.8, this.persistentStepZ - dist);
+      }
     }
   }
 
@@ -312,9 +355,12 @@ export class ProceduralPoseController {
     this.currentQuats.clear();
     this.fingerCurlState.clear();
     this.boundActor = actor;
+    this.anchorRootX = actor.root.position.x;
     this.anchorRootZ = actor.root.position.z;
     this.anchorRootY = actor.root.position.y;
+    this.persistentStepX = 0;
     this.persistentStepZ = 0;
+    this.currentStepX = 0;
     this.currentStepZ = 0;
     this.currentLeanZ = 0;
     this.walkPhase = 0;
@@ -444,31 +490,37 @@ export class ProceduralPoseController {
     const pose = ACTION_POSES[this.currentAction];
     const actionT = Math.max(0, elapsedSec - this.actionStartedAt);
 
-    // Persistent forward/backward step Z using steady walk speed (~0.62 m/s) so legs finish a clear stride
-    const remainingStep = this.persistentStepZ - this.currentStepZ;
+    // Persistent forward/backward XZ step using steady walk speed (~0.62 m/s) so legs finish a clear stride
+    const remX = this.persistentStepX - this.currentStepX;
+    const remZ = this.persistentStepZ - this.currentStepZ;
+    const remainingDist = Math.hypot(remX, remZ);
     const maxStepDelta = 0.62 * dt;
-    if (Math.abs(remainingStep) <= maxStepDelta) {
+    if (remainingDist <= maxStepDelta) {
+      this.currentStepX = this.persistentStepX;
       this.currentStepZ = this.persistentStepZ;
-    } else {
-      this.currentStepZ += Math.sign(remainingStep) * maxStepDelta;
+    } else if (remainingDist > 0.0001) {
+      this.currentStepX += (remX / remainingDist) * maxStepDelta;
+      this.currentStepZ += (remZ / remainingDist) * maxStepDelta;
     }
     const targetLeanZ = pose.persistentStep ? 0 : (pose.stepZ ?? 0) * (this.actionTargetBlend > 0 ? 1 : 0);
     this.currentLeanZ += (targetLeanZ - this.currentLeanZ) * stepAlpha;
     if (
+      Math.abs(this.currentStepX) > 0.002 ||
       Math.abs(this.currentStepZ) > 0.002 ||
       Math.abs(this.currentLeanZ) > 0.002 ||
       pose.stepZ !== undefined
     ) {
-      actor.root.position.z = this.anchorRootZ + this.currentStepZ + this.currentLeanZ;
+      actor.root.position.x = this.anchorRootX + this.currentStepX;
+      actor.root.position.z = this.anchorRootZ + this.currentStepZ + (this.stepTargetWorld ? 0 : this.currentLeanZ);
     }
 
     // Clear, natural two-step walk cycle (thigh swing, knee bend, hip bob, pelvis twist, arm swing)
-    const isStepping = Math.abs(remainingStep) > 0.015;
-    const stepDir = remainingStep >= 0 ? 1 : -1;
+    const isStepping = remainingDist > 0.015;
+    const stepDir = this.currentAction === 'step_back' ? -1 : 1;
     if (isStepping) {
       this.walkPhase += dt * 8.2 * stepDir;
     }
-    const walkAmp = isStepping ? Math.min(1, Math.abs(remainingStep) / 0.12) : 0;
+    const walkAmp = isStepping ? Math.min(1, remainingDist / 0.12) : 0;
     const stepSin = Math.sin(this.walkPhase) * walkAmp;
     const leftThighRx = -stepSin * 0.52;
     const rightThighRx = stepSin * 0.52;

@@ -187,8 +187,52 @@ export class LimelightController {
   private castModal: ConfirmCastModal | null = null;
   private createModal: CharacterCreateModal | null = null;
   private readonly castProfiles = new Map<string, AutoCastProfile>();
+  private readonly blinkStates = new Map<string, { nextBlinkAt: number; blinkStartAt: number }>();
   private lastCastProfile: AutoCastProfile | null = null;
   private readonly debugLogs: string[] = [];
+
+  private resetAllLipSync(): void {
+    this.currentRms = 0;
+    this.expressionMixer.setLipSyncRms(0);
+    for (const actor of this.actors.values()) {
+      actor.setLipSync(0);
+    }
+  }
+
+  private updateAllActorsBlinkingAndLookAt(elapsedSec: number): void {
+    const list = Array.from(this.actors.values());
+    for (let i = 0; i < list.length; i += 1) {
+      const actor = list[i];
+      // Independent natural blinking per character (every 2.6–5.4s, 150ms curve)
+      let state = this.blinkStates.get(actor.actorId);
+      if (!state) {
+        state = { nextBlinkAt: elapsedSec + 1.2 + Math.random() * 2.8, blinkStartAt: -10 };
+        this.blinkStates.set(actor.actorId, state);
+      }
+      if (elapsedSec >= state.nextBlinkAt) {
+        state.blinkStartAt = elapsedSec;
+        state.nextBlinkAt = elapsedSec + 2.6 + Math.random() * 2.8;
+      }
+      const blinkAge = elapsedSec - state.blinkStartAt;
+      let blinkWeight = 0;
+      if (blinkAge >= 0 && blinkAge < 0.15) {
+        blinkWeight = Math.sin((blinkAge / 0.15) * Math.PI);
+      }
+      actor.setBlendshape('eyeBlinkLeft', blinkWeight);
+      actor.setBlendshape('eyeBlinkRight', blinkWeight);
+
+      // Mutual eye contact via VRM lookAt in multi-character scenes
+      if (list.length >= 2 && actor.setLookAtTarget) {
+        const partner = list[(i + 1) % list.length];
+        const headBone = partner.bones.Head;
+        if (headBone) {
+          const targetPos = headBone.position.clone();
+          headBone.getWorldPosition(targetPos);
+          actor.setLookAtTarget(targetPos);
+        }
+      }
+    }
+  }
 
   private logAction(category: string, message: string): void {
     const ts = new Date().toISOString().slice(11, 23);
@@ -352,9 +396,7 @@ export class LimelightController {
         }
       },
       onComplete: () => {
-        this.currentRms = 0;
-        this.expressionMixer.setLipSyncRms(0);
-        this.getActiveActor()?.setLipSync(0);
+        this.resetAllLipSync();
         this.widget.setFadeBlack(false);
         // Release any remaining gated dialogue segments so custom_voice never hangs
         if (this.playbackMessageId && this.pendingDialogueSegmentIndices.length > 0) {
@@ -502,13 +544,13 @@ export class LimelightController {
       onAudioFrame: (frame) => {
         this.currentRms = frame.rms;
         this.expressionMixer.setLipSyncRms(frame.rms);
-        const actor = this.actors.get(frame.speaker) ?? this.getActiveActor();
-        actor?.setLipSync(frame.rms);
+        const speakerRig = this.actors.get(frame.speaker) ?? this.getActiveActor();
+        for (const actor of this.actors.values()) {
+          actor.setLipSync(actor === speakerRig ? frame.rms : 0);
+        }
       },
       onPlaybackEnd: () => {
-        this.currentRms = 0;
-        this.expressionMixer.setLipSyncRms(0);
-        this.getActiveActor()?.setLipSync(0);
+        this.resetAllLipSync();
         if (!this.cutsceneRunner.getSheet()) {
           this.setPlaybackStatus('ended');
         }
@@ -1154,9 +1196,7 @@ export class LimelightController {
       this.clearVoicePlanWait();
       this.cutsceneRunner.pause();
       this.voiceBridge.stopSimulation();
-      this.currentRms = 0;
-      this.expressionMixer.setLipSyncRms(0);
-      this.getActiveActor()?.setLipSync(0);
+      this.resetAllLipSync();
       this.setPlaybackStatus('paused');
     } else if (this.pendingMessage) {
       const msg = this.pendingMessage;
@@ -1469,25 +1509,52 @@ export class LimelightController {
   }
 
   private enterBeat(beat: SceneDirective['beats'][number]): void {
+    // Resolve active speaker FIRST so poseController, lip-sync, and camera all target the same actor
+    const preferredActorId =
+      (beat.kind === 'dialogue' && beat.speaker && this.actors.has(beat.speaker) && beat.speaker) ||
+      (beat.camera?.targetActorId && this.actors.has(beat.camera.targetActorId) && beat.camera.targetActorId) ||
+      this.activeActorId;
+    if (preferredActorId) {
+      const targetRig = this.actors.get(preferredActorId);
+      if (targetRig) {
+        if (this.activeActorId !== preferredActorId) {
+          this.resetAllLipSync();
+        }
+        this.activeActorId = targetRig.actorId;
+        this.poseController.ensureBound(targetRig);
+        // Set partner world position so step_forward walks toward the other character
+        const other = Array.from(this.actors.values()).find((a) => a !== targetRig) ?? null;
+        this.poseController.setStepTargetPosition(
+          other ? { x: other.root.position.x, z: other.root.position.z } : null,
+          0.56,
+        );
+      }
+    }
+
     if (beat.camera) {
       const target =
-        (beat.camera.targetActorId && this.actors.get(beat.camera.targetActorId)) ||
-        this.getActiveActor();
+        (preferredActorId && this.actors.get(preferredActorId)) || this.getActiveActor();
       const secondary =
-        (beat.camera.secondaryActorId && this.actors.get(beat.camera.secondaryActorId)) || null;
+        (beat.camera.secondaryActorId && this.actors.get(beat.camera.secondaryActorId)) ||
+        Array.from(this.actors.values()).find((a) => a !== target) ||
+        null;
+      this.logAction(
+        'cam',
+        `framing=${beat.camera.framing} target=${target?.actorId ?? 'none'} secondary=${secondary?.actorId ?? 'none'}`,
+      );
       this.cameraController.applyAutoShot(beat.camera.framing, beat.camera.motion, target, secondary, true);
     }
 
-    // Apply actor anchors & sustained base emotion
+    // Apply actor anchors (preserve multi-character facing angles!) & sustained base emotion
     for (const actorState of beat.actors) {
       const rig = this.actors.get(actorState.actorId);
-      if (rig && actorState.anchor && this.mountedRoom) {
+      if (rig && actorState.anchor && this.mountedRoom && this.actors.size === 1) {
         const anchor = this.mountedRoom.getAnchor(actorState.anchor);
         if (anchor) {
           rig.root.position.copy(anchor.position);
           rig.root.rotation.y = anchor.rotationY;
           if (rig === this.getActiveActor()) {
-            this.poseController.setAnchorRootZ(anchor.position.z);
+            this.poseController.setAnchorRootZ(anchor.position.z, anchor.position.x);
           }
         }
       }
@@ -1683,6 +1750,7 @@ export class LimelightController {
       const actor = this.getActiveActor();
       this.expressionMixer.update(deltaSec, actor);
       this.pairedInteraction.update(deltaSec);
+      this.updateAllActorsBlinkingAndLookAt(elapsedSec);
 
       // Natural relaxed stance, breathing, head idle, beat actions, and RMS-reactive speaking gestures
       if (actor) {
@@ -1690,7 +1758,9 @@ export class LimelightController {
         const isSpeaking =
           this.activeSpeakerId === actor.actorId || this.currentRms > 0.04;
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
-        actor.update?.(deltaSec, this.stage.getPreset().secondaryPhysics);
+      }
+      for (const rig of this.actors.values()) {
+        rig.update?.(deltaSec, this.stage.getPreset().secondaryPhysics);
       }
     }
 
