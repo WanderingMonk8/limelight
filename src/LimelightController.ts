@@ -386,6 +386,7 @@ export class LimelightController {
 
     void this.hydrateSettings();
     void this.hydrateStoredCast();
+    void this.hydrateStoredReferences();
     if (options.context?.listLlmConnections) {
       void Promise.resolve(options.context.listLlmConnections()).then((list) => {
         this.setAvailableLlmConnections(list);
@@ -458,6 +459,17 @@ export class LimelightController {
       true,
     );
     this.stage.renderOnce();
+  }
+
+  private async hydrateStoredReferences(): Promise<void> {
+    const refs = await this.modelStore.listReferences();
+    for (const ref of refs) {
+      this.referenceGallery.addReference(ref.actorId, {
+        url: ref.dataUrl,
+        label: ref.label,
+        isObjectUrl: false,
+      });
+    }
   }
 
   private async hydrateSettings(): Promise<void> {
@@ -637,6 +649,7 @@ export class LimelightController {
     this.actors.delete(actorId);
     this.castProfiles.delete(actorId);
     void this.modelStore.deleteCharacter(actorId);
+    void this.modelStore.deleteReferencesForActor(actorId);
     if (this.userActorId === actorId) {
       this.userActorId = null;
     }
@@ -962,14 +975,35 @@ export class LimelightController {
         onGetReferences: (actorId) => this.referenceGallery.list(actorId),
         onAddReference: (actorId, file) => {
           const url = URL.createObjectURL(file);
-          return this.referenceGallery.addReference(actorId, {
+          const entry = this.referenceGallery.addReference(actorId, {
             url,
             label: file.name,
             isObjectUrl: true,
           });
+          // Persist reference image in IndexedDB as a Data URL so it survives refreshes & reinstalls
+          if (typeof FileReader !== 'undefined') {
+            const reader = new FileReader();
+            reader.onload = () => {
+              if (typeof reader.result === 'string') {
+                void this.modelStore.saveReference({
+                  id: entry.id,
+                  actorId,
+                  assetId: entry.assetId,
+                  label: entry.label,
+                  source: 'upload',
+                  isPrimary: entry.isPrimary,
+                  dataUrl: reader.result,
+                  createdAt: entry.createdAt,
+                });
+              }
+            };
+            reader.readAsDataURL(file);
+          }
+          return entry;
         },
         onRemoveReference: (actorId, refId) => {
           this.referenceGallery.removeReference(actorId, refId);
+          void this.modelStore.deleteReference(refId);
         },
         onToggleOverlay: (entry, visible) => {
           if (entry) {

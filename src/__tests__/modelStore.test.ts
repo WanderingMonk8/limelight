@@ -49,4 +49,44 @@ describe('ModelStore (persistent cast & model binaries)', () => {
     expect(await store.listCharacters()).toHaveLength(1);
     expect(await store.getBinary('user')).toBeNull();
   });
+
+  it('persists and deletes per-character reference images', async () => {
+    const store = new ModelStore();
+    await store.saveReference({
+      id: 'ref_1',
+      actorId: 'aria',
+      assetId: 'limelight_ref_aria_1',
+      label: 'front.png',
+      source: 'upload',
+      isPrimary: true,
+      dataUrl: 'data:image/png;base64,AAA',
+      createdAt: Date.now(),
+    });
+    await store.saveReference({
+      id: 'ref_2',
+      actorId: 'aria',
+      assetId: 'limelight_ref_aria_2',
+      label: 'side.png',
+      source: 'upload',
+      isPrimary: false,
+      dataUrl: 'data:image/png;base64,BBB',
+      createdAt: Date.now(),
+    });
+    await store.saveReference({
+      id: 'ref_3',
+      actorId: 'user',
+      assetId: 'limelight_ref_user_1',
+      label: 'user.png',
+      source: 'upload',
+      isPrimary: true,
+      dataUrl: 'data:image/png;base64,CCC',
+      createdAt: Date.now(),
+    });
+
+    expect(await store.listReferences()).toHaveLength(3);
+    await store.deleteReferencesForActor('aria');
+    const remaining = await store.listReferences();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].actorId).toBe('user');
+  });
 });

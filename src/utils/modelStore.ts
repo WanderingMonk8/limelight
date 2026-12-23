@@ -15,10 +15,22 @@ export interface StoredCharacterMeta {
   updatedAt: number;
 }
 
+export interface StoredReferenceMeta {
+  id: string;
+  actorId: string;
+  assetId: string;
+  label: string;
+  source: 'card_avatar' | 'persona_avatar' | 'upload';
+  isPrimary: boolean;
+  dataUrl: string;
+  createdAt: number;
+}
+
 const DB_NAME = 'limelight_models_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_META = 'roster';
 const STORE_BIN = 'binaries';
+const STORE_REFS = 'references';
 
 function hasIndexedDb(): boolean {
   return typeof indexedDB !== 'undefined';
@@ -35,6 +47,9 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_BIN)) {
         db.createObjectStore(STORE_BIN);
       }
+      if (!db.objectStoreNames.contains(STORE_REFS)) {
+        db.createObjectStore(STORE_REFS, { keyPath: 'id' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error('Failed to open IndexedDB'));
@@ -44,6 +59,7 @@ function openDb(): Promise<IDBDatabase> {
 export class ModelStore {
   private readonly memMeta = new Map<string, StoredCharacterMeta>();
   private readonly memBin = new Map<string, ArrayBuffer>();
+  private readonly memRefs = new Map<string, StoredReferenceMeta>();
 
   async listCharacters(): Promise<StoredCharacterMeta[]> {
     if (!hasIndexedDb()) {
@@ -131,6 +147,68 @@ export class ModelStore {
       const nextIsUser = entry.actorId === actorId;
       if (entry.isUser !== nextIsUser) {
         await this.saveCharacter({ ...entry, isUser: nextIsUser });
+      }
+    }
+  }
+
+  async listReferences(): Promise<StoredReferenceMeta[]> {
+    if (!hasIndexedDb()) {
+      return Array.from(this.memRefs.values()).map((r) => ({ ...r }));
+    }
+    try {
+      const db = await openDb();
+      return await new Promise<StoredReferenceMeta[]>((resolve, reject) => {
+        const tx = db.transaction(STORE_REFS, 'readonly');
+        const req = tx.objectStore(STORE_REFS).getAll();
+        req.onsuccess = () => resolve((req.result as StoredReferenceMeta[]) ?? []);
+        req.onerror = () => reject(req.error ?? new Error('Failed to list references'));
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async saveReference(meta: StoredReferenceMeta): Promise<void> {
+    if (!hasIndexedDb()) {
+      this.memRefs.set(meta.id, { ...meta });
+      return;
+    }
+    try {
+      const db = await openDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_REFS, 'readwrite');
+        tx.objectStore(STORE_REFS).put({ ...meta });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to save reference'));
+      });
+    } catch {
+      // Ignore storage errors cleanly
+    }
+  }
+
+  async deleteReference(refId: string): Promise<void> {
+    if (!hasIndexedDb()) {
+      this.memRefs.delete(refId);
+      return;
+    }
+    try {
+      const db = await openDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_REFS, 'readwrite');
+        tx.objectStore(STORE_REFS).delete(refId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to delete reference'));
+      });
+    } catch {
+      // Ignore storage errors cleanly
+    }
+  }
+
+  async deleteReferencesForActor(actorId: string): Promise<void> {
+    const all = await this.listReferences();
+    for (const ref of all) {
+      if (ref.actorId === actorId) {
+        await this.deleteReference(ref.id);
       }
     }
   }
