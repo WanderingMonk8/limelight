@@ -37882,6 +37882,7 @@ class fI {
     O(this, "activeLocationId", null);
     O(this, "currentStageState", null);
     O(this, "activeActorId", null);
+    O(this, "hasStarterPlaceholder", !1);
     O(this, "chatId");
     O(this, "userActorId", null);
     O(this, "activeSpeakerId", null);
@@ -38024,7 +38025,7 @@ class fI {
       displayName: "Aria (Placeholder)",
       heightMeters: 1.7
     });
-    this.registerActor(t), this.enterScene(jd.scenes[0], 0), this.cameraController.applyFraming("medium_two_shot", t, null, !1, !0), this.stage.renderOnce(), this.widget.setChapters(
+    this.registerActor(t), this.hasStarterPlaceholder = !0, this.enterScene(jd.scenes[0], 0), this.cameraController.applyFraming("medium_two_shot", t, null, !1, !0), this.stage.renderOnce(), this.widget.setChapters(
       jd.scenes.map((a) => a.title),
       0
     ), this.widget.setGraphicsPreset(this.stage.getPreset().id), this.widget.setCameraState(
@@ -38056,7 +38057,7 @@ class fI {
     (i = this.createModal) == null || i.dispose(), this.createModal = null, (r = this.castModal) == null || r.dispose(), this.castModal = null, this.cutsceneRunner.stop(), this.voiceBridge.stopSimulation(), this.pairedInteraction.stop();
     for (const o of this.actors.values())
       this.stage.actorsRoot.remove(o.root), o.dispose();
-    this.actors.clear(), this.castProfiles.clear(), this.lastCastProfile = null, this.activeActorId = null, this.userActorId = null, this.pendingMessage = null, this.referenceGallery.clearMemory(), this.chatId = t, this.locationRegistry = new xg(this.chatId, this.storage), await this.locationRegistry.hydrate();
+    this.actors.clear(), this.castProfiles.clear(), this.lastCastProfile = null, this.activeActorId = null, this.hasStarterPlaceholder = !1, this.userActorId = null, this.pendingMessage = null, this.referenceGallery.clearMemory(), this.chatId = t, this.locationRegistry = new xg(this.chatId, this.storage), await this.locationRegistry.hydrate();
     const n = await this.hydrateStoredCast();
     if (await this.hydrateStoredReferences(), !n) {
       const o = Ll({
@@ -38064,42 +38065,45 @@ class fI {
         displayName: "Aria (Placeholder)",
         heightMeters: 1.7
       });
-      this.registerActor(o), this.cameraController.applyFraming("medium_two_shot", o, null, !1, !0);
+      this.registerActor(o), this.hasStarterPlaceholder = !0, this.cameraController.applyFraming("medium_two_shot", o, null, !1, !0);
     }
     this.stage.renderOnce();
   }
   setUserCharacter(e) {
     this.actors.has(e) && (this.userActorId = e, this.modelStore.setUserCharacter(e, this.chatId));
   }
+  removeStarterPlaceholder() {
+    const e = this.actors.get("primary");
+    e && this.hasStarterPlaceholder && (this.stage.actorsRoot.remove(e.root), e.dispose(), this.actors.delete("primary"), this.activeActorId === "primary" && (this.activeActorId = null)), this.hasStarterPlaceholder = !1;
+  }
   async hydrateStoredCast() {
     const e = this.chatId, t = await this.modelStore.listCharacters(e);
     if (e !== this.chatId || t.length === 0) return !1;
-    const n = this.actors.get("primary");
-    n && n.source === "placeholder" && (this.stage.actorsRoot.remove(n.root), n.dispose(), this.actors.delete("primary"));
-    for (const i of t) {
+    this.removeStarterPlaceholder();
+    for (const n of t) {
       if (e !== this.chatId) return !1;
-      if (i.isUser && (this.userActorId = i.actorId), i.hasBinary) {
-        const r = await this.modelStore.getBinary(i.actorId, e);
-        if (r && e === this.chatId)
+      if (n.isUser && (this.userActorId = n.actorId), n.hasBinary) {
+        const i = await this.modelStore.getBinary(n.actorId, e);
+        if (i && e === this.chatId)
           try {
-            const o = await this.loadActorFromGLB(r, {
-              actorId: i.actorId,
-              displayName: i.displayName,
-              heightMeters: i.heightMeters
+            const r = await this.loadActorFromGLB(i, {
+              actorId: n.actorId,
+              displayName: n.displayName,
+              heightMeters: n.heightMeters
             });
-            this.activeActorId = o.actorId;
+            this.activeActorId = r.actorId;
             continue;
           } catch {
           }
       }
       if (e === this.chatId) {
-        const r = Ll({
-          actorId: i.actorId,
-          displayName: i.displayName,
-          heightMeters: i.heightMeters,
-          outfitColor: i.outfitColor
+        const i = Ll({
+          actorId: n.actorId,
+          displayName: n.displayName,
+          heightMeters: n.heightMeters,
+          outfitColor: n.outfitColor
         });
-        this.registerActor(r);
+        this.registerActor(i);
       }
     }
     return this.arrangeCastPositions(), this.cameraController.applyFraming(
@@ -38207,6 +38211,7 @@ class fI {
     });
   }
   registerActor(e) {
+    this.hasStarterPlaceholder && this.removeStarterPlaceholder();
     const t = this.actors.get(e.actorId);
     t && (this.stage.actorsRoot.remove(t.root), t.dispose()), this.actors.set(e.actorId, e), this.stage.actorsRoot.add(e.root), e.isNativeVrm || Yd(e.root, this.settings.shadingStyle), (!this.activeActorId || e.actorId === "primary") && (this.activeActorId = e.actorId, this.poseController.bind(e)), this.arrangeCastPositions(), this.stage.renderOnce(), this.bus.emit("limelight:actor-loaded", {
       actorId: e.actorId,
@@ -38245,7 +38250,7 @@ class fI {
   }
   openCharacterCreateModal(e = null) {
     this.createModal && (this.createModal.dispose(), this.createModal = null);
-    const t = Array.from(this.actors.values()).map((n) => ({
+    const t = Array.from(this.actors.values()).filter((n) => !(this.hasStarterPlaceholder && n.actorId === "primary")).map((n) => ({
       actorId: n.actorId,
       displayName: n.displayName
     }));

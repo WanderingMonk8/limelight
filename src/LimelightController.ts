@@ -158,6 +158,7 @@ export class LimelightController {
   private currentStageState: StageStateSnapshot | null = null;
 
   private activeActorId: string | null = null;
+  private hasStarterPlaceholder = false;
   private chatId: string;
   private userActorId: string | null = null;
   private activeSpeakerId: string | null = null;
@@ -370,6 +371,7 @@ export class LimelightController {
       heightMeters: 1.7,
     });
     this.registerActor(starter);
+    this.hasStarterPlaceholder = true;
     this.enterScene(DEMO_BEAT_SHEET.scenes[0], 0);
     this.cameraController.applyFraming('medium_two_shot', starter, null, false, true);
     this.stage.renderOnce();
@@ -435,6 +437,7 @@ export class LimelightController {
     this.castProfiles.clear();
     this.lastCastProfile = null;
     this.activeActorId = null;
+    this.hasStarterPlaceholder = false;
     this.userActorId = null;
     this.pendingMessage = null;
     this.referenceGallery.clearMemory();
@@ -454,6 +457,7 @@ export class LimelightController {
         heightMeters: 1.7,
       });
       this.registerActor(starter);
+      this.hasStarterPlaceholder = true;
       this.cameraController.applyFraming('medium_two_shot', starter, null, false, true);
     }
 
@@ -466,18 +470,26 @@ export class LimelightController {
     void this.modelStore.setUserCharacter(actorId, this.chatId);
   }
 
+  private removeStarterPlaceholder(): void {
+    const starterPlaceholder = this.actors.get('primary');
+    if (starterPlaceholder && this.hasStarterPlaceholder) {
+      this.stage.actorsRoot.remove(starterPlaceholder.root);
+      starterPlaceholder.dispose();
+      this.actors.delete('primary');
+      if (this.activeActorId === 'primary') {
+        this.activeActorId = null;
+      }
+    }
+    this.hasStarterPlaceholder = false;
+  }
+
   private async hydrateStoredCast(): Promise<boolean> {
     const targetChatId = this.chatId;
     const saved = await this.modelStore.listCharacters(targetChatId);
     if (targetChatId !== this.chatId || saved.length === 0) return false;
 
     // Remove the temporary starter placeholder once persisted cast members load
-    const starterPlaceholder = this.actors.get('primary');
-    if (starterPlaceholder && starterPlaceholder.source === 'placeholder') {
-      this.stage.actorsRoot.remove(starterPlaceholder.root);
-      starterPlaceholder.dispose();
-      this.actors.delete('primary');
-    }
+    this.removeStarterPlaceholder();
 
     for (const meta of saved) {
       if (targetChatId !== this.chatId) return false;
@@ -682,6 +694,9 @@ export class LimelightController {
   }
 
   registerActor(actor: ActorRig): void {
+    if (this.hasStarterPlaceholder) {
+      this.removeStarterPlaceholder();
+    }
     const existing = this.actors.get(actor.actorId);
     if (existing) {
       this.stage.actorsRoot.remove(existing.root);
@@ -757,10 +772,12 @@ export class LimelightController {
       this.createModal.dispose();
       this.createModal = null;
     }
-    const existingCast = Array.from(this.actors.values()).map((a) => ({
-      actorId: a.actorId,
-      displayName: a.displayName,
-    }));
+    const existingCast = Array.from(this.actors.values())
+      .filter((a) => !(this.hasStarterPlaceholder && a.actorId === 'primary'))
+      .map((a) => ({
+        actorId: a.actorId,
+        displayName: a.displayName,
+      }));
 
     this.createModal = new CharacterCreateModal(this.widget.root, {
       file,
