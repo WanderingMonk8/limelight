@@ -38186,7 +38186,7 @@ class fI {
       t.scenes[0] && (this.enterScene(t.scenes[0], 0), t.scenes[0].beats[0] && this.enterBeat(t.scenes[0].beats[0])), this.stage.renderOnce(), this.takeSnapshot(!1);
       return;
     }
-    this.playBeatSheet(t);
+    this.playBeatSheet(t, void 0, { triggerVoice: !1 });
   }
   async directMessageOrFallback(e) {
     if (this.decisionLlm)
@@ -38338,16 +38338,18 @@ class fI {
   }
   /**
    * Plays a directed multi-scene beat sheet, optionally paired with simulated `custom_voice` segments.
+   * When `triggerVoice` is false (e.g., auto-play on incoming messages), Limelight does not emit
+   * `custom_voice:play-message` so it never interrupts or toggles off `custom_voice`'s own auto-play.
    */
-  playBeatSheet(e, t) {
+  playBeatSheet(e, t, n = {}) {
     this.playbackMessageId = e.messageId;
-    const n = this.stateStore.get(e.messageId, e.swipeId);
-    this.currentStageState = this.stateStore.createOrClone(e.messageId, e.swipeId, n), this.cutsceneRunner.load(e), this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios()), this.widget.setChapters(
-      e.scenes.map((i) => i.title),
+    const i = this.stateStore.get(e.messageId, e.swipeId);
+    this.currentStageState = this.stateStore.createOrClone(e.messageId, e.swipeId, i), this.cutsceneRunner.load(e), this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios()), this.widget.setChapters(
+      e.scenes.map((r) => r.title),
       0
-    ), this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0), t && t.length > 0 ? this.voiceBridge.simulatePlayback(e.messageId, t) : this.voiceBridge.playMessage(e.messageId, {
-      skipNarrator: !0,
-      manualSegmentAdvance: !0
+    ), this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0), t && t.length > 0 ? this.voiceBridge.simulatePlayback(e.messageId, t) : n.triggerVoice !== !1 && this.voiceBridge.playMessage(e.messageId, {
+      skipNarrator: !1,
+      manualSegmentAdvance: !1
     });
   }
   togglePlayPause() {
@@ -38357,7 +38359,7 @@ class fI {
     else if (this.pendingMessage) {
       const t = this.pendingMessage;
       this.directMessageOrFallback(t).then((n) => {
-        this.playBeatSheet(n);
+        this.playBeatSheet(n, void 0, { triggerVoice: !0 });
       });
     } else
       this.playBeatSheet(structuredClone(jd), [

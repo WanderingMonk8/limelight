@@ -660,7 +660,7 @@ export class LimelightController {
       return;
     }
 
-    this.playBeatSheet(sheet);
+    this.playBeatSheet(sheet, undefined, { triggerVoice: false });
   }
 
   private async directMessageOrFallback(msg: {
@@ -895,8 +895,14 @@ export class LimelightController {
 
   /**
    * Plays a directed multi-scene beat sheet, optionally paired with simulated `custom_voice` segments.
+   * When `triggerVoice` is false (e.g., auto-play on incoming messages), Limelight does not emit
+   * `custom_voice:play-message` so it never interrupts or toggles off `custom_voice`'s own auto-play.
    */
-  playBeatSheet(sheet: DirectorBeatSheet, demoSegments?: CustomVoicePlaybackSegment[]): void {
+  playBeatSheet(
+    sheet: DirectorBeatSheet,
+    demoSegments?: CustomVoicePlaybackSegment[],
+    options: { triggerVoice?: boolean } = {},
+  ): void {
     this.playbackMessageId = sheet.messageId;
     const prev = this.stateStore.get(sheet.messageId, sheet.swipeId);
     this.currentStageState = this.stateStore.createOrClone(sheet.messageId, sheet.swipeId, prev);
@@ -913,10 +919,10 @@ export class LimelightController {
 
     if (demoSegments && demoSegments.length > 0) {
       this.voiceBridge.simulatePlayback(sheet.messageId, demoSegments);
-    } else {
+    } else if (options.triggerVoice !== false) {
       this.voiceBridge.playMessage(sheet.messageId, {
-        skipNarrator: true,
-        manualSegmentAdvance: true,
+        skipNarrator: false,
+        manualSegmentAdvance: false,
       });
     }
   }
@@ -932,7 +938,7 @@ export class LimelightController {
     } else if (this.pendingMessage) {
       const msg = this.pendingMessage;
       void this.directMessageOrFallback(msg).then((sheet) => {
-        this.playBeatSheet(sheet);
+        this.playBeatSheet(sheet, undefined, { triggerVoice: true });
       });
     } else {
       this.playBeatSheet(structuredClone(DEMO_BEAT_SHEET), [
