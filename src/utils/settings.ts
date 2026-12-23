@@ -9,6 +9,8 @@ export interface LimelightSettings {
   graphicsPreset: GraphicsPresetId;
   playbackTrigger: PlaybackTriggerMode;
   shadingStyle: ShadingStyle;
+  messageLlmConnectionId: string;
+  imageLlmConnectionId: string;
   idleUnloadMinutes: number;
   keepClothed: boolean;
 }
@@ -17,6 +19,8 @@ export const DEFAULT_LIMELIGHT_SETTINGS: LimelightSettings = {
   graphicsPreset: 'balanced',
   playbackTrigger: 'manual',
   shadingStyle: 'pbr',
+  messageLlmConnectionId: '',
+  imageLlmConnectionId: '',
   idleUnloadMinutes: 10,
   keepClothed: false,
 };
@@ -36,6 +40,10 @@ export async function loadLimelightSettings(
       graphicsPreset: saved.graphicsPreset ?? DEFAULT_LIMELIGHT_SETTINGS.graphicsPreset,
       playbackTrigger: saved.playbackTrigger ?? DEFAULT_LIMELIGHT_SETTINGS.playbackTrigger,
       shadingStyle: saved.shadingStyle === 'toon' ? 'toon' : 'pbr',
+      messageLlmConnectionId:
+        typeof saved.messageLlmConnectionId === 'string' ? saved.messageLlmConnectionId : '',
+      imageLlmConnectionId:
+        typeof saved.imageLlmConnectionId === 'string' ? saved.imageLlmConnectionId : '',
       idleUnloadMinutes:
         typeof saved.idleUnloadMinutes === 'number' && Number.isFinite(saved.idleUnloadMinutes)
           ? Math.max(0, saved.idleUnloadMinutes)

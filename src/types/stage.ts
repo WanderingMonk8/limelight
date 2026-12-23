@@ -135,8 +135,15 @@ export interface LumiverseTtsLike {
   stop?(): void;
 }
 
+export interface LlmConnectionOption {
+  id: string;
+  label: string;
+  supportsVision?: boolean;
+}
+
 export interface LumiverseSpindleContext {
   events: LumiverseEventBusLike;
   storage?: LumiverseStorageAdapter;
   tts?: LumiverseTtsLike;
+  listLlmConnections?: () => Promise<LlmConnectionOption[]> | LlmConnectionOption[];
 }

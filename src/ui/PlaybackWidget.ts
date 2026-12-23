@@ -4,6 +4,7 @@ import {
   type CameraControlMode,
   type CameraFramingPreset,
   type GraphicsPresetId,
+  type LlmConnectionOption,
   type PlaybackTriggerMode,
   type SavedCameraAngle,
   type StagePerformanceStats,
@@ -28,6 +29,8 @@ export interface PlaybackWidgetCallbacks {
   onSelectGraphicsPreset: (preset: GraphicsPresetId) => void;
   onSelectPlaybackTrigger?: (mode: PlaybackTriggerMode) => void;
   onSelectShadingStyle?: (style: ShadingStyle) => void;
+  onSelectMessageLlm?: (connectionId: string) => void;
+  onSelectImageLlm?: (connectionId: string) => void;
   onToggleHud: () => void;
   onSelectScene?: (index: number) => void;
 }
@@ -83,6 +86,9 @@ export class PlaybackWidget {
   private activeGraphicsPreset: GraphicsPresetId = 'balanced';
   private activePlaybackTrigger: PlaybackTriggerMode = 'manual';
   private activeShadingStyle: ShadingStyle = 'pbr';
+  private llmConnections: LlmConnectionOption[] = [];
+  private activeMessageLlmId = '';
+  private activeImageLlmId = '';
   private activeCameraPreset: CameraFramingPreset | null = 'medium_two_shot';
   private savedAngles: SavedCameraAngle[] = [];
 
@@ -490,6 +496,20 @@ export class PlaybackWidget {
     if (this.menuOpen) this.renderMenu();
   }
 
+  setLlmConnections(
+    options: LlmConnectionOption[],
+    selected?: { messageLlmConnectionId?: string; imageLlmConnectionId?: string },
+  ): void {
+    this.llmConnections = [...options];
+    if (selected?.messageLlmConnectionId !== undefined) {
+      this.activeMessageLlmId = selected.messageLlmConnectionId;
+    }
+    if (selected?.imageLlmConnectionId !== undefined) {
+      this.activeImageLlmId = selected.imageLlmConnectionId;
+    }
+    if (this.menuOpen) this.renderMenu();
+  }
+
   setPrivacyKeepClothed(keepClothed: boolean): void {
     this.keepClothed = keepClothed;
     if (this.menuOpen) this.renderMenu();
@@ -692,6 +712,72 @@ export class PlaybackWidget {
         shadeGrid.appendChild(btn);
       }
       gfxSec.appendChild(shadeGrid);
+    }
+
+    if (this.callbacks.onSelectMessageLlm || this.callbacks.onSelectImageLlm) {
+      const llmSec = this.makeMenuSection('LLM Connections');
+      const makeConnSelect = (
+        label: string,
+        selectedId: string,
+        visionOnlyHint: boolean,
+        onChange: (id: string) => void,
+      ) => {
+        const wrap = document.createElement('label');
+        wrap.style.cssText = 'display:block;margin-bottom:6px;';
+        const txt = document.createElement('span');
+        txt.style.cssText = 'display:block;font-size:10px;color:#9aa6be;margin-bottom:2px;';
+        txt.textContent = label;
+        const sel = document.createElement('select');
+        sel.style.cssText =
+          'width:100%;padding:5px 6px;border-radius:6px;border:1px solid rgba(255,255,255,0.14);background:#0f1320;color:#eef1f7;font-size:11px;';
+        sel.addEventListener('click', (e) => e.stopPropagation());
+        sel.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = 'Host Default (Auto)';
+        defOpt.selected = selectedId === '';
+        sel.appendChild(defOpt);
+
+        for (const conn of this.llmConnections) {
+          const o = document.createElement('option');
+          o.value = conn.id;
+          const badge = visionOnlyHint && conn.supportsVision ? ' [Vision]' : '';
+          o.textContent = `${conn.label}${badge}`;
+          o.selected = conn.id === selectedId;
+          sel.appendChild(o);
+        }
+
+        if (selectedId && !this.llmConnections.some((c) => c.id === selectedId)) {
+          const custom = document.createElement('option');
+          custom.value = selectedId;
+          custom.textContent = selectedId;
+          custom.selected = true;
+          sel.appendChild(custom);
+        }
+
+        sel.addEventListener('change', () => onChange(sel.value));
+        wrap.append(txt, sel);
+        return wrap;
+      };
+
+      if (this.callbacks.onSelectMessageLlm) {
+        llmSec.appendChild(
+          makeConnSelect('Message Parsing LLM', this.activeMessageLlmId, false, (id) => {
+            this.activeMessageLlmId = id;
+            this.callbacks.onSelectMessageLlm?.(id);
+          }),
+        );
+      }
+      if (this.callbacks.onSelectImageLlm) {
+        llmSec.appendChild(
+          makeConnSelect('Image / Reference LLM', this.activeImageLlmId, true, (id) => {
+            this.activeImageLlmId = id;
+            this.callbacks.onSelectImageLlm?.(id);
+          }),
+        );
+      }
+      this.menu.appendChild(llmSec);
     }
 
     this.menu.appendChild(gfxSec);

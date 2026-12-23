@@ -30,6 +30,8 @@ describe('LimelightSettings & buildFallbackBeatSheet', () => {
       graphicsPreset: 'high',
       playbackTrigger: 'auto',
       shadingStyle: 'toon',
+      messageLlmConnectionId: 'conn-fast-text',
+      imageLlmConnectionId: 'conn-vision-pro',
       idleUnloadMinutes: 5,
       keepClothed: true,
     });
@@ -38,6 +40,8 @@ describe('LimelightSettings & buildFallbackBeatSheet', () => {
     expect(reloaded.graphicsPreset).toBe('high');
     expect(reloaded.playbackTrigger).toBe('auto');
     expect(reloaded.shadingStyle).toBe('toon');
+    expect(reloaded.messageLlmConnectionId).toBe('conn-fast-text');
+    expect(reloaded.imageLlmConnectionId).toBe('conn-vision-pro');
     expect(reloaded.idleUnloadMinutes).toBe(5);
     expect(reloaded.keepClothed).toBe(true);
   });

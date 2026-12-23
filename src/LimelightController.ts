@@ -31,6 +31,7 @@ import type { ActorRig, NormalizeActorOptions } from './types/actor';
 import type { CustomVoicePlaybackSegment } from './types/events';
 import type {
   GraphicsPresetId,
+  LlmConnectionOption,
   LumiverseSpindleContext,
   LumiverseStorageAdapter,
   PlaybackTriggerMode,
@@ -162,6 +163,7 @@ export class LimelightController {
   private keepClothed = false;
   private playbackWakeHeld = false;
   private settings: LimelightSettings = { ...DEFAULT_LIMELIGHT_SETTINGS };
+  private availableLlmConnections: LlmConnectionOption[] = [];
   private decisionLlm: DecisionLlmFn | null = null;
   private pendingMessage: { messageId: string; swipeId?: string; text: string; castNames?: string[] } | null = null;
   private castModal: ConfirmCastModal | null = null;
@@ -248,6 +250,12 @@ export class LimelightController {
       },
       onSelectShadingStyle: (style) => {
         this.setShadingStyle(style);
+      },
+      onSelectMessageLlm: (id) => {
+        this.setMessageLlmConnection(id);
+      },
+      onSelectImageLlm: (id) => {
+        this.setImageLlmConnection(id);
       },
       onToggleHud: () => {
         const next = !this.widget.isHudVisible();
@@ -370,6 +378,11 @@ export class LimelightController {
     );
 
     void this.hydrateSettings();
+    if (options.context?.listLlmConnections) {
+      void Promise.resolve(options.context.listLlmConnections()).then((list) => {
+        this.setAvailableLlmConnections(list);
+      });
+    }
     this.bus.emit('limelight:stage-ready', { preset: this.stage.getPreset().id });
   }
 
@@ -381,6 +394,10 @@ export class LimelightController {
     this.widget.setGraphicsPreset(loaded.graphicsPreset);
     this.widget.setPlaybackTrigger(loaded.playbackTrigger);
     this.widget.setShadingStyle(loaded.shadingStyle);
+    this.widget.setLlmConnections(this.availableLlmConnections, {
+      messageLlmConnectionId: loaded.messageLlmConnectionId,
+      imageLlmConnectionId: loaded.imageLlmConnectionId,
+    });
     this.widget.setPrivacyKeepClothed(loaded.keepClothed);
     this.idleGuard.setTimeoutMs(loaded.idleUnloadMinutes * 60 * 1000);
     for (const actor of this.actors.values()) {
@@ -401,6 +418,40 @@ export class LimelightController {
 
   getShadingStyle(): ShadingStyle {
     return this.settings.shadingStyle;
+  }
+
+  setAvailableLlmConnections(options: LlmConnectionOption[]): void {
+    this.availableLlmConnections = [...options];
+    this.widget.setLlmConnections(this.availableLlmConnections, {
+      messageLlmConnectionId: this.settings.messageLlmConnectionId,
+      imageLlmConnectionId: this.settings.imageLlmConnectionId,
+    });
+  }
+
+  setMessageLlmConnection(connectionId: string): void {
+    this.settings.messageLlmConnectionId = connectionId;
+    this.widget.setLlmConnections(this.availableLlmConnections, {
+      messageLlmConnectionId: connectionId,
+    });
+    void saveLimelightSettings(this.storage, this.settings);
+  }
+
+  setImageLlmConnection(connectionId: string): void {
+    this.settings.imageLlmConnectionId = connectionId;
+    this.widget.setLlmConnections(this.availableLlmConnections, {
+      imageLlmConnectionId: connectionId,
+    });
+    void saveLimelightSettings(this.storage, this.settings);
+  }
+
+  getSelectedLlmConnections(): {
+    messageLlmConnectionId: string;
+    imageLlmConnectionId: string;
+  } {
+    return {
+      messageLlmConnectionId: this.settings.messageLlmConnectionId,
+      imageLlmConnectionId: this.settings.imageLlmConnectionId,
+    };
   }
 
   setPlaybackTrigger(mode: PlaybackTriggerMode): void {
