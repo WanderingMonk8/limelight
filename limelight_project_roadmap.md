@@ -164,3 +164,12 @@
 * **Multi-Stage Sequential Undressing Morphs:** Add `bunch` → `lift` → `off` shape-key chains to hero garments for close-up undressing shots.
 * **Expanded Asset Packs:** Add `neutral_base.glb`, full 20–25 garment wardrobe, additional 3D room templates (`office_desk`, `bar_lounge`, outdoor patios), and expanded paired interaction library.
 * **Cross-Chat Location Library:** Allow exporting and reusing saved `LocationManifest` blueprints across different chats with the same character card.
+
+---
+
+## Hybrid Motion Engine Milestones (`v0.4.0+`)
+
+- [x] **Step 1 — PRD & Roadmap Alignment:** Document the 3-layer hybrid motion architecture (`@pixiv/three-vrm-animation` + thin procedural micro-life + pluggable `MotionProvider`).
+- [ ] **Step 2 — `MotionPlayer` & `.vrma` Library:** Install `@pixiv/three-vrm-animation`, build per-actor `THREE.AnimationMixer` crossfader, IndexedDB `.vrma` clip cache, and drag-and-drop `.vrma` import.
+- [ ] **Step 3 — `MotionProvider` & Optional Text-to-Motion Sidecar:** Implement `LibraryMotionProvider` and `SidecarTextToMotionProvider` (`POST /generate` returning `.vrma`, compatible with local `kimodo.cpp` / Hunyuan / Uthana adapters) running in parallel with `custom_voice` TTS.
+- [ ] **Step 4 — Live Library Expansion:** Curate starter Mixamo-to-`.vrma` pack (idle, walk, wave, handshake, hug, sit, talk, shrug, nod, shake head, think, lean in).

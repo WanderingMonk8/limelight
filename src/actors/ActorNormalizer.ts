@@ -206,6 +206,7 @@ const CANONICAL_TO_VRM_EXPRESSION: Record<string, string> = {
 
 function attachVrmCapabilities(rig: ActorRig, vrm: VRM): void {
   rig.isNativeVrm = true;
+  rig.vrm = vrm;
 
   // Bind normalized humanoid bones directly from VRM metadata
   if (vrm.humanoid) {

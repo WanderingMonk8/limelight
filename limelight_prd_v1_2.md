@@ -233,3 +233,18 @@ To prevent the 3D asset pipeline from blocking software delivery, v1.0 targets a
    * Ship the lean v1.0 VRM base templates (split Head/Body meshes), CPU-baked `bodyMorphs`, modular MToon tintable wardrobe (with clip + timed occlusion-dissolve undressing), **Vision-to-VRM Assembler** (palette extraction + 2D Canvas anime skin/blush/lip/iris synthesis), **Confirm Cast** MToon turntable modal, and async AI backdrops.
 4. **Phase 4 — Physical Contact, MToon Water/Wetness & Mobile Polish:**
    * Build `PairedInteractionController` (synchronized `PairAnchor` clips, **Procedural Posture Adaptation**, 2-Bone IK, proximity-driven corrective morphs), MToon-aware `WaterAndWetnessSystem`, preset-gated SpringBones, Privacy toggle, VRAM auto-unload guard, and mobile profiling.
+
+---
+
+## v1.4 Addendum — Hybrid Motion Architecture (VRMA + Optional Text-to-Motion)
+
+To avoid hand-coding endless procedural Euler poses for open-ended roleplay, Limelight adopts a **3-layer hybrid motion architecture** built on `@pixiv/three-vrm-animation`:
+
+1. **Primary Motion Layer (`MotionPlayer` + `THREE.AnimationMixer`):**
+   * Plays standard **`.vrma` (VRM Animation)** motion-capture clips across any compliant VRM rig via `VRMAnimationLoaderPlugin` and `createVRMAnimationClip(vrmAnimation, vrm)`, with smooth crossfading (`fadeOut`/`fadeIn`) and clean looping.
+   * Supports bundled/user-imported `.vrma` clips cached locally in IndexedDB, keyed by canonical action name (e.g., `idle`, `walk`, `wave`, `handshake`, `hug`, `sit`, `shrug`, `nod`, `think`, `lean_in`, etc.).
+2. **Micro-Life & Integrity Layer (`ProceduralPoseController`):**
+   * Retained strictly for continuous life layered over clips (breathing, blinking, lip-sync, eye `lookAt`, subtle talking gestures), fallback poses when no `.vrma` clip exists yet for an action, torso self-collision checks, and full-body anatomical joint limits.
+3. **Pluggable `MotionProvider` Interface:**
+   * **`LibraryMotionProvider` (default):** Zero-latency offline lookup from bundled/imported `.vrma` clips (including Mixamo FBX → `.vrma` retargeted packs).
+   * **`SidecarTextToMotionProvider` (optional):** Calls a local or remote text-to-motion endpoint (e.g., `kimodo.cpp` / NVIDIA Kimodo, Tencent Hunyuan Motion 1.0, or Uthana API) **in parallel with `custom_voice` TTS synthesis** when an action isn't in the local library, caching returned `.vrma` binaries in IndexedDB for instant replay.

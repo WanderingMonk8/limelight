@@ -4,6 +4,8 @@ import { loadAndNormalizeGLB } from './actors/ActorNormalizer';
 import { applyBodyProportionsToActor } from './actors/BodyProportions';
 import { createPlaceholderActor } from './actors/ProceduralPlaceholderActor';
 import { ExpressionMixer } from './animation/ExpressionMixer';
+import { MotionPlayer } from './animation/MotionPlayer';
+import { HybridMotionProvider } from './animation/MotionProvider';
 import {
   ProceduralPoseController,
   inferActionSequenceFromBeat,
@@ -145,6 +147,8 @@ export class LimelightController {
   readonly stateStore: StageStateStore;
   locationRegistry: LocationRegistry;
   readonly expressionMixer: ExpressionMixer;
+  readonly motionPlayer: MotionPlayer;
+  readonly motionProvider: HybridMotionProvider;
   readonly poseController: ProceduralPoseController;
   readonly cutsceneRunner: CutsceneRunner;
   readonly pairedInteraction: PairedInteractionController;
@@ -340,6 +344,8 @@ export class LimelightController {
     this.stateStore = new StageStateStore(this.storage);
     this.locationRegistry = new LocationRegistry(this.chatId, this.storage);
     this.expressionMixer = new ExpressionMixer();
+    this.motionPlayer = new MotionPlayer();
+    this.motionProvider = new HybridMotionProvider();
     this.poseController = new ProceduralPoseController();
     this.pairedInteraction = new PairedInteractionController();
     this.wardrobeManager = new WardrobeManager();
@@ -697,6 +703,7 @@ export class LimelightController {
     void this.hydrateSettings();
     void this.hydrateStoredCast();
     void this.hydrateStoredReferences();
+    void this.hydrateMotionLibrary();
     if (options.context?.listLlmConnections) {
       void Promise.resolve(options.context.listLlmConnections()).then((list) => {
         this.setAvailableLlmConnections(list);
@@ -867,6 +874,70 @@ export class LimelightController {
         label: ref.label,
         isObjectUrl: false,
       });
+    }
+  }
+
+  private async hydrateMotionLibrary(): Promise<void> {
+    const keys = await this.motionProvider.library.listSavedKeys();
+    for (const key of keys) {
+      const buf = await this.motionProvider.library.resolveClip({ actionName: key, prompt: key });
+      if (buf) {
+        try {
+          await this.motionPlayer.loadAndRegister(key, buf);
+        } catch {
+          // Skip invalid or corrupted clip
+        }
+      }
+    }
+  }
+
+  /**
+   * Imports a `.vrma` motion-capture clip into the persistent IndexedDB library
+   * and registers it immediately under `actionName` (e.g. `wave`, `walk`, `hug`).
+   */
+  async importVrmaClip(actionName: string, file: File): Promise<void> {
+    const key = actionName.trim().toLowerCase();
+    const buf = await file.arrayBuffer();
+    await this.motionProvider.library.saveClip(key, buf);
+    await this.motionPlayer.loadAndRegister(key, buf.slice(0));
+    this.logAction('motion', `imported .vrma clip "${key}" (${buf.byteLength} bytes)`);
+  }
+
+  /** Configures an optional local/remote text-to-motion sidecar endpoint (Kimodo / Hunyuan / Uthana). */
+  setMotionSidecarEndpoint(url: string): void {
+    this.motionProvider.sidecar.setEndpoint(url);
+  }
+
+  private async prefetchMissingMotionsForSheet(sheet: DirectorBeatSheet): Promise<void> {
+    if (!this.motionProvider.sidecar.getEndpoint()) return;
+    const seen = new Set<string>();
+    const jobs: Array<Promise<void>> = [];
+    for (const scene of sheet.scenes) {
+      for (const beat of scene.beats) {
+        const actions = inferActionSequenceFromBeat(beat.text ?? '', beat.actors[0]?.emotion);
+        for (const action of actions) {
+          if (action === 'neutral' || seen.has(action) || this.motionPlayer.hasClip(action)) continue;
+          seen.add(action);
+          jobs.push(
+            this.motionProvider
+              .resolveClip({
+                actionName: action,
+                prompt: beat.text || action,
+                durationSec: Math.max(1.5, beat.durationMs / 1000),
+              })
+              .then(async (buf) => {
+                if (buf) {
+                  await this.motionPlayer.loadAndRegister(action, buf);
+                  this.logAction('motion', `sidecar generated .vrma for "${action}"`);
+                }
+              })
+              .catch(() => undefined),
+          );
+        }
+      }
+    }
+    if (jobs.length > 0) {
+      await Promise.allSettled(jobs);
     }
   }
 
@@ -1056,6 +1127,7 @@ export class LimelightController {
     this.stage.actorsRoot.remove(existing.root);
     existing.dispose();
     this.actors.delete(actorId);
+    this.motionPlayer.removeActor(actorId);
     this.castProfiles.delete(actorId);
     void this.modelStore.deleteCharacter(actorId, this.chatId);
     void this.modelStore.deleteReferencesForActor(actorId, this.chatId);
@@ -1303,6 +1375,8 @@ export class LimelightController {
         manualSegmentAdvance: true,
         preferSavedAudio: true,
       });
+      // Generate any missing `.vrma` clips in parallel with `custom_voice` TTS synthesis
+      void this.prefetchMissingMotionsForSheet(sheet);
     } else {
       this.setPlaybackStatus('playing');
       this.cutsceneRunner.start(0);
@@ -1801,14 +1875,23 @@ export class LimelightController {
       'beat',
       `kind=${beat.kind} actions=[${actions.join(' -> ')}] emotion=${beatEmotion ?? 'none'} dur=${beat.durationMs}ms text=${JSON.stringify((beat.text ?? '').slice(0, 90))}`,
     );
-    this.poseController.setActionPose(actions[0]);
+    const activeRig = this.getActiveActor();
+    const playedVrma = activeRig ? this.motionPlayer.play(activeRig, actions[0]) : false;
+    if (playedVrma) {
+      this.logAction('motion', `playing .vrma "${actions[0]}" on ${activeRig?.actorId}`);
+    } else {
+      this.poseController.setActionPose(actions[0]);
+    }
     if (actions.length > 1) {
       const sliceMs = Math.max(450, Math.floor(Math.max(900, beat.durationMs) / actions.length));
       for (let i = 1; i < actions.length; i += 1) {
         const nextPose = actions[i];
         this.cutsceneRunner.scheduleCue(i * sliceMs, () => {
           this.logAction('pose', `sequence step ${i + 1}/${actions.length} -> ${nextPose}`);
-          this.poseController.setActionPose(nextPose);
+          const rig = this.getActiveActor();
+          if (!(rig && this.motionPlayer.play(rig, nextPose))) {
+            this.poseController.setActionPose(nextPose);
+          }
         });
       }
     }
@@ -1871,11 +1954,13 @@ export class LimelightController {
       this.cutsceneRunner.tickProgress();
 
       const actor = this.getActiveActor();
+      this.motionPlayer.update(deltaSec);
       this.expressionMixer.update(deltaSec, actor);
       this.pairedInteraction.update(deltaSec);
       this.updateAllActorsBlinkingAndLookAt(elapsedSec);
 
       // Natural relaxed stance, breathing, head idle, beat actions, and RMS-reactive speaking gestures
+      // (skipped when a `.vrma` mocap clip is driving the actor's full-body bones)
       if (actor) {
         this.poseController.ensureBound(actor);
         const isSpeaking =
@@ -1883,7 +1968,9 @@ export class LimelightController {
         if (this.currentRms > 0.01) {
           actor.setLipSync(this.currentRms);
         }
-        this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
+        if (!this.motionPlayer.isPlayingClip(actor.actorId)) {
+          this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
+        }
       }
       // Paired handshake: clean canonical forward-reach arm angles (guaranteed zero backward twist
       // or shoulder dislocation on any VRM) with synchronized up/down shake oscillation.
@@ -1994,6 +2081,7 @@ export class LimelightController {
     this.referenceGallery.revokeObjectUrls();
     this.idleGuard.dispose();
     this.pairedInteraction.stop();
+    this.motionPlayer.dispose();
     this.cutsceneRunner.dispose();
     this.voiceBridge.dispose();
     if (this.mountedRoom) {

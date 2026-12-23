@@ -77,6 +77,8 @@ export interface ActorRig {
   lipSyncMode: 'morph' | 'jaw' | 'none';
   /** True when loaded via `@pixiv/three-vrm` (native MToon outlines & spring-bone physics). */
   isNativeVrm?: boolean;
+  /** Optional underlying `@pixiv/three-vrm` instance (used by `MotionPlayer` for `.vrma` clips). */
+  vrm?: unknown;
   /** Optional per-frame runtime update (e.g., VRM expressionManager, lookAt, and preset-gated spring bones). */
   update?(deltaSec: number, enableSpringBones?: boolean): void;
   /** Optional world-space look-at target (wired to `vrm.lookAt` when available). */
