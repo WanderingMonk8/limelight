@@ -71,17 +71,18 @@ interface PoseOffsets {
   rightForeArm?: [number, number, number];
   /** Forward Z offset in meters relative to the actor's anchor position. */
   stepZ?: number;
+  /** If true, adds a persistent forward step instead of sliding back on the next pose. */
+  persistentStep?: boolean;
 }
 
 const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
-  neutral: { stepZ: 0 },
+  neutral: {},
   step_forward: {
-    spine: [0.08, 0, 0],
-    chest: [0.06, 0, 0],
-    head: [-0.06, 0, 0],
-    leftArm: [0.16, 0, 0.08],
-    rightArm: [-0.16, 0, -0.08],
+    spine: [0.07, 0, 0],
+    chest: [0.05, 0, 0],
+    head: [-0.05, 0, 0],
     stepZ: 0.42,
+    persistentStep: true,
   },
   wave: {
     rightArm: [-1.2, 0.25, -0.95],
@@ -231,14 +232,20 @@ export class ProceduralPoseController {
   private actionStartedAt = 0;
   private lastElapsedSec = 0;
   private anchorRootZ = 0;
+  private persistentStepZ = 0;
   private currentStepZ = 0;
+  private currentLeanZ = 0;
+  private walkPhase = 0;
 
   setAnchorRootZ(z: number): void {
     this.anchorRootZ = z;
+    this.persistentStepZ = 0;
+    this.currentStepZ = 0;
+    this.currentLeanZ = 0;
   }
 
   getStepZOffset(): number {
-    return this.currentStepZ;
+    return this.currentStepZ + this.currentLeanZ;
   }
 
   getBoundActor(): ActorRig | null {
@@ -258,9 +265,15 @@ export class ProceduralPoseController {
   }
 
   setActionPose(pose: ProceduralActionPose): void {
+    const prev = this.currentAction;
     this.currentAction = pose;
     this.actionTargetBlend = pose === 'neutral' ? 0 : 1;
     this.actionStartedAt = this.lastElapsedSec;
+    // Persist forward progress when taking a real step so the next pose doesn't slide backward
+    const def = ACTION_POSES[pose];
+    if (pose === 'step_forward' && prev !== 'step_forward') {
+      this.persistentStepZ = Math.min(0.9, this.persistentStepZ + (def.stepZ ?? 0.42));
+    }
   }
 
   getActionPose(): ProceduralActionPose {
@@ -277,7 +290,10 @@ export class ProceduralPoseController {
     this.currentQuats.clear();
     this.boundActor = actor;
     this.anchorRootZ = actor.root.position.z;
+    this.persistentStepZ = 0;
     this.currentStepZ = 0;
+    this.currentLeanZ = 0;
+    this.walkPhase = 0;
 
     // Record exact bind/rest local quaternions so updates never drift
     for (const [name, bone] of Object.entries(actor.bones) as Array<
@@ -404,12 +420,31 @@ export class ProceduralPoseController {
     const pose = ACTION_POSES[this.currentAction];
     const actionT = Math.max(0, elapsedSec - this.actionStartedAt);
 
-    // Smooth forward stepping / leaning root Z offset (never drifts away from anchor)
-    const targetStepZ = (pose.stepZ ?? 0) * (this.actionTargetBlend > 0 ? 1 : 0);
-    this.currentStepZ += (targetStepZ - this.currentStepZ) * stepAlpha;
-    if (pose.stepZ !== undefined || Math.abs(this.currentStepZ) > 0.002) {
-      actor.root.position.z = this.anchorRootZ + this.currentStepZ;
+    // Persistent forward step Z + temporary lean Z (so stepping never slides backward on the next pose)
+    const remainingStep = this.persistentStepZ - this.currentStepZ;
+    this.currentStepZ += remainingStep * stepAlpha;
+    const targetLeanZ = pose.persistentStep ? 0 : (pose.stepZ ?? 0) * (this.actionTargetBlend > 0 ? 1 : 0);
+    this.currentLeanZ += (targetLeanZ - this.currentLeanZ) * stepAlpha;
+    if (
+      Math.abs(this.currentStepZ) > 0.002 ||
+      Math.abs(this.currentLeanZ) > 0.002 ||
+      pose.stepZ !== undefined
+    ) {
+      actor.root.position.z = this.anchorRootZ + this.currentStepZ + this.currentLeanZ;
     }
+
+    // Real stepping/walking leg & arm swing while actively translating forward
+    const isStepping = Math.abs(remainingStep) > 0.025;
+    if (isStepping) {
+      this.walkPhase += dt * 7.5;
+    }
+    const walkAmp = isStepping ? Math.min(1, Math.abs(remainingStep) / 0.14) : 0;
+    const stepSin = Math.sin(this.walkPhase) * walkAmp;
+    const leftThighRx = -stepSin * 0.34;
+    const rightThighRx = stepSin * 0.34;
+    const leftKneeRx = Math.max(0, stepSin) * 0.42;
+    const rightKneeRx = Math.max(0, -stepSin) * 0.42;
+    const stepArmSwing = stepSin * 0.24;
 
     const breathe = Math.sin(elapsedSec * 1.85);
     const sway = Math.sin(elapsedSec * 0.7);
@@ -469,23 +504,28 @@ export class ProceduralPoseController {
       0,
     );
 
-    // Natural relaxed arms + expressive talking gestures + action poses
+    // Natural relaxed arms + expressive talking gestures + walking swing + action poses
     const leftGesture = talkGain * Math.sin(elapsedSec * 2.6) * 0.16;
     const rightGesture = talkGain * Math.cos(elapsedSec * 2.2 + 0.7) * 0.15;
     applySmoothedEuler(
       'LeftArm',
-      -leftGesture * 0.75,
+      -leftGesture * 0.75 + stepArmSwing,
       0,
       breathe * 0.02 + leftGesture * 0.35,
       pose.leftArm,
     );
     applySmoothedEuler(
       'RightArm',
-      -rightGesture * 0.75,
+      -rightGesture * 0.75 - stepArmSwing,
       0,
       -breathe * 0.02 - rightGesture * 0.35,
       pose.rightArm,
     );
+    // Natural alternating leg stride while stepping forward (smoothly settles back to standing)
+    applySmoothedEuler('LeftUpLeg', leftThighRx, 0, 0);
+    applySmoothedEuler('RightUpLeg', rightThighRx, 0, 0);
+    applySmoothedEuler('LeftLeg', leftKneeRx, 0, 0);
+    applySmoothedEuler('RightLeg', rightKneeRx, 0, 0);
     applySmoothedEuler(
       'LeftForeArm',
       -talkGain * 0.22 - Math.abs(leftGesture) * 0.45,
