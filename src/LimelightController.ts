@@ -365,6 +365,76 @@ export class LimelightController {
           this.playbackDurationMs = total;
           this.playbackElapsedMs = 0;
         }
+        // If the active beat sheet has zero dialogue beats (e.g. REST message fetch returned empty),
+        // rebuild a properly paced dialogue-with-action-pauses beat sheet directly from `plan.segments`
+        // so speeches NEVER play back-to-back with 0ms gaps.
+        const activeSheet = this.cutsceneRunner.getSheet();
+        const sheetHasDialogue = Boolean(
+          activeSheet?.scenes.some((s) => s.beats.some((b) => b.kind === 'dialogue')),
+        );
+        const dialogueSegments = plan.segments.filter((s) => !s.isNarrator);
+        if (!sheetHasDialogue && dialogueSegments.length > 0) {
+          const primaryId = this.activeActorId ?? 'primary';
+          const rebuiltBeats: SceneDirective['beats'] = [];
+          dialogueSegments.forEach((seg, idx) => {
+            if (idx > 0) {
+              rebuiltBeats.push({
+                beatId: `plan_pause_${idx}`,
+                kind: 'narration',
+                text: 'She pauses, gathering her thoughts before speaking again.',
+                durationMs: 1350,
+                camera: {
+                  framing: idx % 2 === 1 ? 'wide' : 'medium_two_shot',
+                  motion: 'slow_dolly_in',
+                  targetActorId: primaryId,
+                },
+                actors: [{ actorId: primaryId }],
+                micros: [],
+                propsPatch: [],
+                undress: [],
+              });
+            }
+            rebuiltBeats.push({
+              beatId: `plan_dlg_${idx}`,
+              kind: 'dialogue',
+              segmentIndex: seg.index,
+              speaker: primaryId,
+              text: seg.text,
+              durationMs: Math.max(800, seg.estimatedDurationMs),
+              camera: {
+                framing: idx % 2 === 0 ? 'medium_two_shot' : 'closeup',
+                motion: 'slow_orbit',
+                targetActorId: primaryId,
+              },
+              actors: [{ actorId: primaryId, emotion: 'warm_smile' }],
+              micros: [],
+              propsPatch: [],
+              undress: [],
+            });
+          });
+          const pacedSheet: DirectorBeatSheet = {
+            messageId: plan.messageId,
+            swipeId: activeSheet?.swipeId ?? '0',
+            scenes: [
+              {
+                sceneId: `scene_${plan.messageId}`,
+                title: 'Scene',
+                locationMode: this.activeLocationId ? 'continue' : 'revisit',
+                locationId: this.activeLocationId ?? 'loc_apartment',
+                templateId: 'apartment_living',
+                lighting: 'warm_lamp',
+                beats: rebuiltBeats,
+              },
+            ],
+          };
+          this.cutsceneRunner.load(pacedSheet);
+          this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios());
+          this.waitingForVoicePlan = false;
+          this.waitingForDialogueSegment = false;
+          this.setPlaybackStatus('playing');
+          this.cutsceneRunner.start(0);
+          return;
+        }
         // Start the held cutscene now that TTS audio is synthesized and ready to play
         if (this.waitingForVoicePlan) {
           this.waitingForVoicePlan = false;
@@ -372,14 +442,8 @@ export class LimelightController {
           this.cutsceneRunner.start(0);
         }
         // If we already entered a dialogue beat before the plan arrived, release it now.
-        // Also, if the active beat sheet has zero dialogue beats (e.g. text unavailable),
-        // or playback already ended, release all dialogue segments so custom_voice never hangs.
-        const activeSheet = this.cutsceneRunner.getSheet();
-        const sheetHasDialogue = Boolean(
-          activeSheet?.scenes.some((s) => s.beats.some((b) => b.kind === 'dialogue')),
-        );
         if (this.pendingDialogueSegmentIndices.length > 0) {
-          if (this.playbackStatus !== 'playing' || !sheetHasDialogue) {
+          if (this.playbackStatus !== 'playing') {
             for (const idx of this.pendingDialogueSegmentIndices) {
               this.voiceBridge.playSegment(plan.messageId, idx);
             }
@@ -1008,7 +1072,7 @@ export class LimelightController {
             this.voicePlanWaitTimer = null;
             this.cutsceneRunner.start(0);
           }
-        }, 25000) as unknown as number;
+        }, 45000) as unknown as number;
       } else {
         this.cutsceneRunner.start(0);
       }

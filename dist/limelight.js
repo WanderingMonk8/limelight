@@ -38166,20 +38166,72 @@ class mI {
         this.customVoiceDetected = !0;
       },
       onPlaybackPlan: (a) => {
-        if (this.customVoiceDetected = !0, this.voicePlanWaitTimer !== null && (globalThis.clearTimeout(this.voicePlanWaitTimer), this.voicePlanWaitTimer = null), this.playbackMessageId = a.messageId, this.pendingDialogueSegmentIndices = a.segments.filter((h) => !h.isNarrator).map((h) => h.index), !this.cutsceneRunner.getSheet()) {
-          const h = a.segments.reduce((d, u) => d + Math.max(400, u.estimatedDurationMs), 0);
-          this.playbackDurationMs = h, this.playbackElapsedMs = 0;
+        if (this.customVoiceDetected = !0, this.voicePlanWaitTimer !== null && (globalThis.clearTimeout(this.voicePlanWaitTimer), this.voicePlanWaitTimer = null), this.playbackMessageId = a.messageId, this.pendingDialogueSegmentIndices = a.segments.filter((d) => !d.isNarrator).map((d) => d.index), !this.cutsceneRunner.getSheet()) {
+          const d = a.segments.reduce((u, f) => u + Math.max(400, f.estimatedDurationMs), 0);
+          this.playbackDurationMs = d, this.playbackElapsedMs = 0;
         }
-        this.waitingForVoicePlan && (this.waitingForVoicePlan = !1, this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0));
-        const l = this.cutsceneRunner.getSheet(), c = !!(l != null && l.scenes.some((h) => h.beats.some((d) => d.kind === "dialogue")));
-        if (this.pendingDialogueSegmentIndices.length > 0) {
-          if (this.playbackStatus !== "playing" || !c) {
-            for (const h of this.pendingDialogueSegmentIndices)
-              this.voiceBridge.playSegment(a.messageId, h);
+        const l = this.cutsceneRunner.getSheet(), c = !!(l != null && l.scenes.some((d) => d.beats.some((u) => u.kind === "dialogue"))), h = a.segments.filter((d) => !d.isNarrator);
+        if (!c && h.length > 0) {
+          const d = this.activeActorId ?? "primary", u = [];
+          h.forEach((m, _) => {
+            _ > 0 && u.push({
+              beatId: `plan_pause_${_}`,
+              kind: "narration",
+              text: "She pauses, gathering her thoughts before speaking again.",
+              durationMs: 1350,
+              camera: {
+                framing: _ % 2 === 1 ? "wide" : "medium_two_shot",
+                motion: "slow_dolly_in",
+                targetActorId: d
+              },
+              actors: [{ actorId: d }],
+              micros: [],
+              propsPatch: [],
+              undress: []
+            }), u.push({
+              beatId: `plan_dlg_${_}`,
+              kind: "dialogue",
+              segmentIndex: m.index,
+              speaker: d,
+              text: m.text,
+              durationMs: Math.max(800, m.estimatedDurationMs),
+              camera: {
+                framing: _ % 2 === 0 ? "medium_two_shot" : "closeup",
+                motion: "slow_orbit",
+                targetActorId: d
+              },
+              actors: [{ actorId: d, emotion: "warm_smile" }],
+              micros: [],
+              propsPatch: [],
+              undress: []
+            });
+          });
+          const f = {
+            messageId: a.messageId,
+            swipeId: (l == null ? void 0 : l.swipeId) ?? "0",
+            scenes: [
+              {
+                sceneId: `scene_${a.messageId}`,
+                title: "Scene",
+                locationMode: this.activeLocationId ? "continue" : "revisit",
+                locationId: this.activeLocationId ?? "loc_apartment",
+                templateId: "apartment_living",
+                lighting: "warm_lamp",
+                beats: u
+              }
+            ]
+          };
+          this.cutsceneRunner.load(f), this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios()), this.waitingForVoicePlan = !1, this.waitingForDialogueSegment = !1, this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0);
+          return;
+        }
+        if (this.waitingForVoicePlan && (this.waitingForVoicePlan = !1, this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0)), this.pendingDialogueSegmentIndices.length > 0) {
+          if (this.playbackStatus !== "playing") {
+            for (const d of this.pendingDialogueSegmentIndices)
+              this.voiceBridge.playSegment(a.messageId, d);
             this.pendingDialogueSegmentIndices = [], this.waitingForDialogueSegment = !1;
           } else if (this.waitingForDialogueSegment) {
-            const h = this.pendingDialogueSegmentIndices.shift();
-            this.waitingForDialogueSegment = !1, this.voiceBridge.playSegment(a.messageId, h);
+            const d = this.pendingDialogueSegmentIndices.shift();
+            this.waitingForDialogueSegment = !1, this.voiceBridge.playSegment(a.messageId, d);
           }
         }
       },
@@ -38539,7 +38591,7 @@ class mI {
       0
     ), t && t.length > 0 ? (this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0), this.voiceBridge.simulatePlayback(e.messageId, t)) : n.triggerVoice !== !1 ? (this.setPlaybackStatus("playing"), this.customVoiceDetected ? (this.waitingForVoicePlan = !0, this.voicePlanWaitTimer = globalThis.setTimeout(() => {
       this.waitingForVoicePlan && (this.waitingForVoicePlan = !1, this.voicePlanWaitTimer = null, this.cutsceneRunner.start(0));
-    }, 25e3)) : this.cutsceneRunner.start(0), this.voiceBridge.playMessage(e.messageId, {
+    }, 45e3)) : this.cutsceneRunner.start(0), this.voiceBridge.playMessage(e.messageId, {
       skipNarrator: !0,
       manualSegmentAdvance: !0,
       preferSavedAudio: !0
