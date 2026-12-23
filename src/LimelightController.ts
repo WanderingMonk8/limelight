@@ -1933,6 +1933,8 @@ export class LimelightController {
       // Keep actors from walking through each other or clipping into room walls/furniture
       this.enforceActorBoundsAndSeparation();
       for (const rig of this.actors.values()) {
+        // Mandatory last-step self-collision rule: no action or IK solver may push arms through torso
+        ProceduralPoseController.enforceTorsoSelfCollision(rig);
         // Keep secondary spring-bone physics only on the active actor under `balanced` to avoid CPU spikes
         const enableSprings = presetSpring && (presetId === 'high' || presetId === 'ultra' || rig === actor);
         rig.update?.(deltaSec, enableSprings);

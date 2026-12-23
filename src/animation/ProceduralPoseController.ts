@@ -815,6 +815,129 @@ export class ProceduralPoseController {
   }
 
   /**
+   * Mandatory post-pose / post-IK self-collision constraint for BOTH arms (`Left` and `Right`).
+   * Guarantees neither elbow nor wrist/palm can ever clip inside the actor's own torso
+   * cylinder — regardless of whether the pose came from `ProceduralPoseController`,
+   * `applySelfContactArmIK`, `handshake`, or `PairedInteractionController`.
+   */
+  static enforceTorsoSelfCollision(actor: ActorRig): void {
+    const chest = actor.bones.Chest ?? actor.bones.Spine;
+    const hips = actor.bones.Hips;
+    if (!chest) return;
+
+    actor.root.updateMatrixWorld(true);
+    const scale = Math.max(0.7, Math.min(1.4, actor.heightMeters / 1.7));
+    const torsoRadius = 0.165 * scale;
+    const elbowRadius = 0.15 * scale;
+
+    const chestPos = new THREE.Vector3();
+    chest.getWorldPosition(chestPos);
+    const hipsPos = new THREE.Vector3();
+    if (hips) {
+      hips.getWorldPosition(hipsPos);
+    } else {
+      hipsPos.copy(chestPos).setY(chestPos.y - 0.35 * scale);
+    }
+    const minY = hipsPos.y - 0.06 * scale;
+    const maxY = chestPos.y + 0.18 * scale;
+
+    const fwdX = Math.sin(actor.root.rotation.y);
+    const fwdZ = Math.cos(actor.root.rotation.y);
+    const leftX = Math.cos(actor.root.rotation.y);
+    const leftZ = -Math.sin(actor.root.rotation.y);
+
+    const jointPos = new THREE.Vector3();
+    const effPos = new THREE.Vector3();
+    const torsoPt = new THREE.Vector3();
+    const target = new THREE.Vector3();
+    const toEff = new THREE.Vector3();
+    const toTarget = new THREE.Vector3();
+    const parentWorldQ = new THREE.Quaternion();
+    const boneWorldQ = new THREE.Quaternion();
+    const deltaQ = new THREE.Quaternion();
+
+    const aimToward = (joint: THREE.Bone, eff: THREE.Bone, dest: THREE.Vector3, weight = 0.9) => {
+      if (!joint.parent) return;
+      joint.getWorldPosition(jointPos);
+      eff.getWorldPosition(effPos);
+      toEff.subVectors(effPos, jointPos);
+      toTarget.subVectors(dest, jointPos);
+      if (toEff.lengthSq() < 1e-6 || toTarget.lengthSq() < 1e-6) return;
+      toEff.normalize();
+      toTarget.normalize();
+      deltaQ.setFromUnitVectors(toEff, toTarget);
+      const partial = new THREE.Quaternion().slerp(deltaQ, weight);
+      joint.parent.getWorldQuaternion(parentWorldQ);
+      joint.getWorldQuaternion(boneWorldQ);
+      joint.quaternion.copy(parentWorldQ.invert().multiply(partial.multiply(boneWorldQ)));
+      joint.updateMatrixWorld(true);
+    };
+
+    const enforceSide = (
+      upper: THREE.Bone | undefined,
+      lower: THREE.Bone | undefined,
+      hand: THREE.Bone | undefined,
+      sideSign: number, // +1 for Left, -1 for Right
+    ) => {
+      if (!upper || !lower) return;
+
+      // 1) Guard elbow (`lower`) against torso capsule
+      lower.getWorldPosition(effPos);
+      if (effPos.y >= minY && effPos.y <= maxY) {
+        const t = Math.max(0, Math.min(1, (effPos.y - hipsPos.y) / Math.max(0.05, chestPos.y - hipsPos.y)));
+        torsoPt.lerpVectors(hipsPos, chestPos, t);
+        const dx = effPos.x - torsoPt.x;
+        const dz = effPos.z - torsoPt.z;
+        const d = Math.hypot(dx, dz);
+        if (d < elbowRadius) {
+          const pushX = d > 0.01 ? dx / d : sideSign * leftX * 0.7 + fwdX * 0.7;
+          const pushZ = d > 0.01 ? dz / d : sideSign * leftZ * 0.7 + fwdZ * 0.7;
+          target.set(
+            torsoPt.x + pushX * (elbowRadius + 0.02),
+            effPos.y,
+            torsoPt.z + pushZ * (elbowRadius + 0.02),
+          );
+          aimToward(upper, lower, target, 0.95);
+        }
+      }
+
+      // 2) Guard wrist/palm (`hand`) against torso capsule
+      if (hand) {
+        hand.getWorldPosition(effPos);
+        if (effPos.y >= minY && effPos.y <= maxY) {
+          const t = Math.max(0, Math.min(1, (effPos.y - hipsPos.y) / Math.max(0.05, chestPos.y - hipsPos.y)));
+          torsoPt.lerpVectors(hipsPos, chestPos, t);
+          const dx = effPos.x - torsoPt.x;
+          const dz = effPos.z - torsoPt.z;
+          const d = Math.hypot(dx, dz);
+          if (d < torsoRadius) {
+            // Bias pushed-out wrist forward (+Z) and slightly to the arm's own side so it wraps cleanly outside
+            let pushX = dx;
+            let pushZ = dz;
+            if (d < 0.015) {
+              pushX = fwdX * 0.85 + sideSign * leftX * 0.5;
+              pushZ = fwdZ * 0.85 + sideSign * leftZ * 0.5;
+            } else {
+              pushX = (dx / d) * 0.7 + fwdX * 0.3;
+              pushZ = (dz / d) * 0.7 + fwdZ * 0.3;
+            }
+            const plen = Math.hypot(pushX, pushZ) || 1;
+            target.set(
+              torsoPt.x + (pushX / plen) * (torsoRadius + 0.025),
+              effPos.y,
+              torsoPt.z + (pushZ / plen) * (torsoRadius + 0.025),
+            );
+            aimToward(lower, hand, target, 0.95);
+          }
+        }
+      }
+    };
+
+    enforceSide(actor.bones.LeftArm, actor.bones.LeftForeArm, actor.bones.LeftHand, 1);
+    enforceSide(actor.bones.RightArm, actor.bones.RightForeArm, actor.bones.RightHand, -1);
+  }
+
+  /**
    * World-space CCD IK solver pulling the right palm (`RightHand`) directly onto
    * the actor's chest (`shy_chest`) or chin (`think`), automatically adapting to
    * any VRM height, shoulder width, chest size, or arm length.
