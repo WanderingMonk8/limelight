@@ -46,6 +46,7 @@ import {
   saveLimelightSettings,
   type LimelightSettings,
 } from './utils/settings';
+import { ModelStore } from './utils/modelStore';
 import { LocalStorageAdapter } from './utils/storage';
 
 export interface LimelightControllerOptions {
@@ -136,6 +137,7 @@ export class LimelightController {
   readonly bus: EventBus;
   readonly voiceBridge: CustomVoiceBridge;
   readonly storage: LumiverseStorageAdapter;
+  readonly modelStore: ModelStore;
   readonly stateStore: StageStateStore;
   readonly locationRegistry: LocationRegistry;
   readonly expressionMixer: ExpressionMixer;
@@ -156,6 +158,7 @@ export class LimelightController {
   private currentStageState: StageStateSnapshot | null = null;
 
   private activeActorId: string | null = null;
+  private userActorId: string | null = null;
   private activeSpeakerId: string | null = null;
   private currentRms = 0;
 
@@ -190,6 +193,7 @@ export class LimelightController {
 
     this.bus = new EventBus(options.context?.events);
     this.storage = options.context?.storage ?? new LocalStorageAdapter();
+    this.modelStore = new ModelStore();
     this.stateStore = new StageStateStore(this.storage);
     this.locationRegistry = new LocationRegistry(options.chatId ?? 'default', this.storage);
     this.expressionMixer = new ExpressionMixer();
@@ -381,12 +385,79 @@ export class LimelightController {
     );
 
     void this.hydrateSettings();
+    void this.hydrateStoredCast();
     if (options.context?.listLlmConnections) {
       void Promise.resolve(options.context.listLlmConnections()).then((list) => {
         this.setAvailableLlmConnections(list);
       });
     }
     this.bus.emit('limelight:stage-ready', { preset: this.stage.getPreset().id });
+  }
+
+  getUserCharacterId(): string | null {
+    return this.userActorId;
+  }
+
+  getUserCharacter(): ActorRig | null {
+    return this.userActorId ? this.actors.get(this.userActorId) ?? null : null;
+  }
+
+  setUserCharacter(actorId: string): void {
+    if (!this.actors.has(actorId)) return;
+    this.userActorId = actorId;
+    void this.modelStore.setUserCharacter(actorId);
+  }
+
+  private async hydrateStoredCast(): Promise<void> {
+    const saved = await this.modelStore.listCharacters();
+    if (saved.length === 0) return;
+
+    // Remove the temporary starter placeholder once persisted cast members load
+    const starterPlaceholder = this.actors.get('primary');
+    if (starterPlaceholder && starterPlaceholder.source === 'placeholder') {
+      this.stage.actorsRoot.remove(starterPlaceholder.root);
+      starterPlaceholder.dispose();
+      this.actors.delete('primary');
+    }
+
+    for (const meta of saved) {
+      if (meta.isUser) {
+        this.userActorId = meta.actorId;
+      }
+      if (meta.hasBinary) {
+        const buffer = await this.modelStore.getBinary(meta.actorId);
+        if (buffer) {
+          try {
+            const rig = await this.loadActorFromGLB(buffer, {
+              actorId: meta.actorId,
+              displayName: meta.displayName,
+              heightMeters: meta.heightMeters,
+            });
+            this.activeActorId = rig.actorId;
+            continue;
+          } catch {
+            // Fall through cleanly to placeholder if binary is corrupted
+          }
+        }
+      }
+      const placeholder = createPlaceholderActor({
+        actorId: meta.actorId,
+        displayName: meta.displayName,
+        heightMeters: meta.heightMeters,
+        outfitColor: meta.outfitColor,
+      });
+      this.registerActor(placeholder);
+    }
+
+    this.arrangeCastPositions();
+    this.cameraController.applyFraming(
+      this.actors.size > 1 ? 'wide' : 'medium_two_shot',
+      this.getActiveActor(),
+      this.getSecondaryActor(),
+      false,
+      true,
+    );
+    this.stage.renderOnce();
   }
 
   private async hydrateSettings(): Promise<void> {
@@ -565,6 +636,10 @@ export class LimelightController {
     existing.dispose();
     this.actors.delete(actorId);
     this.castProfiles.delete(actorId);
+    void this.modelStore.deleteCharacter(actorId);
+    if (this.userActorId === actorId) {
+      this.userActorId = null;
+    }
     if (this.activeActorId === actorId) {
       const next = this.actors.keys().next().value ?? null;
       this.activeActorId = next;
@@ -618,11 +693,30 @@ export class LimelightController {
       onSubmit: (res) => {
         this.createModal = null;
         if (res.file) {
-          void this.loadActorFromGLB(res.file, {
-            actorId: res.actorId,
-            displayName: res.displayName,
-            heightMeters: res.heightMeters,
-          }).then((rig) => {
+          const uploadedFile = res.file;
+          void uploadedFile.arrayBuffer().then(async (buffer) => {
+            const rig = await this.loadActorFromGLB(buffer.slice(0), {
+              actorId: res.actorId,
+              displayName: res.displayName,
+              heightMeters: res.heightMeters,
+            });
+            if (res.isUser) {
+              this.userActorId = rig.actorId;
+              await this.modelStore.setUserCharacter(rig.actorId);
+            }
+            await this.modelStore.saveCharacter(
+              {
+                actorId: rig.actorId,
+                displayName: rig.displayName,
+                heightMeters: res.heightMeters,
+                isUser: res.isUser || this.userActorId === rig.actorId,
+                source: 'custom_glb',
+                fileName: uploadedFile.name,
+                hasBinary: true,
+                updatedAt: Date.now(),
+              },
+              buffer,
+            );
             this.activeActorId = rig.actorId;
             this.poseController.bind(rig);
             this.cameraController.applyFraming(
@@ -644,6 +738,20 @@ export class LimelightController {
             outfitColor: color,
           });
           this.registerActor(placeholder);
+          if (res.isUser) {
+            this.userActorId = placeholder.actorId;
+            void this.modelStore.setUserCharacter(placeholder.actorId);
+          }
+          void this.modelStore.saveCharacter({
+            actorId: placeholder.actorId,
+            displayName: res.displayName,
+            heightMeters: res.heightMeters,
+            isUser: res.isUser || this.userActorId === placeholder.actorId,
+            source: 'placeholder',
+            hasBinary: false,
+            outfitColor: color,
+            updatedAt: Date.now(),
+          });
           this.activeActorId = placeholder.actorId;
           this.poseController.bind(placeholder);
           this.cameraController.applyFraming(
@@ -815,6 +923,7 @@ export class LimelightController {
     const castMembers = Array.from(this.actors.values()).map((a) => ({
       actorId: a.actorId,
       label: a.displayName,
+      isUser: a.actorId === this.userActorId,
     }));
 
     this.castModal = new ConfirmCastModal(
@@ -846,6 +955,9 @@ export class LimelightController {
         },
         onDeleteCharacter: (actorId) => {
           this.removeActor(actorId);
+        },
+        onSetUserCharacter: (actorId) => {
+          this.setUserCharacter(actorId);
         },
         onGetReferences: (actorId) => this.referenceGallery.list(actorId),
         onAddReference: (actorId, file) => {

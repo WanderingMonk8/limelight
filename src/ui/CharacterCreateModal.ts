@@ -8,6 +8,7 @@ export interface CharacterCreateResult {
   actorId: string;
   displayName: string;
   heightMeters: number;
+  isUser: boolean;
   file: File | null;
 }
 
@@ -154,7 +155,7 @@ export class CharacterCreateModal {
     }
 
     const hLabel = document.createElement('label');
-    hLabel.style.cssText = 'display:block;margin-bottom:12px;';
+    hLabel.style.cssText = 'display:block;margin-bottom:10px;';
     const ht = document.createElement('span');
     ht.style.cssText = 'display:block;color:#9aa6be;margin-bottom:3px;';
     ht.textContent = 'Height (meters)';
@@ -167,6 +168,16 @@ export class CharacterCreateModal {
       'width:100%;box-sizing:border-box;padding:7px 9px;border-radius:7px;border:1px solid rgba(255,255,255,0.16);background:#0f1320;color:#eef1f7;font-size:12px;';
     hLabel.append(ht, heightInput);
     card.appendChild(hLabel);
+
+    const userRow = document.createElement('label');
+    userRow.style.cssText =
+      'display:flex;align-items:center;gap:8px;margin-bottom:12px;color:#d6dceb;font-size:11px;cursor:pointer;';
+    const userCheckbox = document.createElement('input');
+    userCheckbox.type = 'checkbox';
+    const userText = document.createElement('span');
+    userText.textContent = 'Designate as User Character (persona)';
+    userRow.append(userCheckbox, userText);
+    card.appendChild(userRow);
 
     const actions = document.createElement('div');
     actions.style.cssText = 'display:flex;gap:8px;';
@@ -188,17 +199,22 @@ export class CharacterCreateModal {
           actorId: chosen.actorId,
           displayName: chosen.displayName,
           heightMeters,
+          isUser: userCheckbox.checked,
           file: this.options.file ?? null,
         });
       } else {
         const displayName = nameInput.value.trim() || `Character ${this.options.existingCast.length + 1}`;
-        const actorId = slugifyActorId(displayName, existingIds);
+        const actorId =
+          userCheckbox.checked && !existingIds.has('user')
+            ? 'user'
+            : slugifyActorId(displayName, existingIds);
         this.dispose();
         this.options.onSubmit({
           mode: 'create',
           actorId,
           displayName,
           heightMeters,
+          isUser: userCheckbox.checked,
           file: this.options.file ?? null,
         });
       }

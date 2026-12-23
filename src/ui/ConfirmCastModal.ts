@@ -13,6 +13,7 @@ export interface DetectedWardrobeSlotInfo {
 export interface CastMemberOption {
   actorId: string;
   label: string;
+  isUser?: boolean;
 }
 
 export interface ConfirmCastModalCallbacks {
@@ -22,6 +23,7 @@ export interface ConfirmCastModalCallbacks {
   onSelectCastMember?: (actorId: string) => AutoCastProfile;
   onCreateCharacter?: () => void;
   onDeleteCharacter?: (actorId: string) => void;
+  onSetUserCharacter?: (actorId: string) => void;
   onGetReferences?: (actorId: string) => ReferenceImageEntry[];
   onAddReference?: (actorId: string, file: File) => ReferenceImageEntry;
   onRemoveReference?: (actorId: string, refId: string) => void;
@@ -114,10 +116,12 @@ export class ConfirmCastModal {
         const active = member.actorId === this.profile.actorId;
         const tab = document.createElement('button');
         tab.type = 'button';
-        tab.textContent = member.label;
+        tab.textContent = member.isUser ? `★ ${member.label} (User)` : member.label;
         tab.style.cssText = `padding:4px 9px;border-radius:999px;border:1px solid ${
-          active ? 'rgba(130,168,255,0.6)' : 'rgba(255,255,255,0.14)'
-        };background:${active ? 'rgba(82,122,224,0.45)' : 'rgba(255,255,255,0.05)'};color:#eef1f7;font-size:11px;cursor:pointer;`;
+          active ? 'rgba(130,168,255,0.6)' : member.isUser ? 'rgba(250,204,21,0.45)' : 'rgba(255,255,255,0.14)'
+        };background:${active ? 'rgba(82,122,224,0.45)' : 'rgba(255,255,255,0.05)'};color:${
+          member.isUser ? '#fde68a' : '#eef1f7'
+        };font-size:11px;cursor:pointer;`;
         tab.addEventListener('click', () => {
           if (!this.callbacks.onSelectCastMember) return;
           this.profile = structuredClone(this.callbacks.onSelectCastMember(member.actorId));
@@ -159,6 +163,28 @@ export class ConfirmCastModal {
       }
 
       card.appendChild(strip);
+
+      if (this.callbacks.onSetUserCharacter) {
+        const currentMember = this.castMembers.find((m) => m.actorId === this.profile.actorId);
+        const isCurrentUser = Boolean(currentMember?.isUser);
+        const userBtn = document.createElement('button');
+        userBtn.type = 'button';
+        userBtn.textContent = isCurrentUser ? '★ Designated User Character' : '☆ Set as User Character';
+        userBtn.style.cssText = `width:100%;margin-bottom:8px;padding:5px 8px;border-radius:7px;border:1px solid ${
+          isCurrentUser ? 'rgba(250,204,21,0.5)' : 'rgba(255,255,255,0.14)'
+        };background:${isCurrentUser ? 'rgba(250,204,21,0.14)' : 'rgba(255,255,255,0.04)'};color:${
+          isCurrentUser ? '#fde68a' : '#d6dceb'
+        };font-size:11px;font-weight:600;cursor:pointer;`;
+        userBtn.addEventListener('click', () => {
+          this.castMembers = this.castMembers.map((m) => ({
+            ...m,
+            isUser: m.actorId === this.profile.actorId,
+          }));
+          this.callbacks.onSetUserCharacter?.(this.profile.actorId);
+          this.render();
+        });
+        card.appendChild(userBtn);
+      }
     }
 
     // Per-character Reference Gallery & Overlay toggle

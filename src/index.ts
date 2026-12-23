@@ -147,6 +147,7 @@ export {
 } from './effects/WaterAndWetnessSystem';
 export { IdleUnloadGuard } from './stage/IdleUnloadGuard';
 export { PlaybackWidget, type PlaybackWidgetCallbacks } from './ui/PlaybackWidget';
+export { ModelStore, type StoredCharacterMeta } from './utils/modelStore';
 export { LocalStorageAdapter } from './utils/storage';
 export {
   DEFAULT_LIMELIGHT_SETTINGS,
