@@ -37915,7 +37915,7 @@ class uI {
       onUploadGlb: (o) => {
         this.openCharacterCreateModal(o);
       },
-      onSnapshot: () => this.takeSnapshot(),
+      onSnapshot: () => this.takeSnapshot(!0),
       onTogglePrivacy: () => this.togglePrivacy(),
       onSelectGraphicsPreset: (o) => {
         this.stage.applyPreset(o), this.widget.setGraphicsPreset(o), this.settings.graphicsPreset = o, Yr(this.storage, this.settings);
@@ -38125,7 +38125,7 @@ class uI {
       return;
     const t = await this.directMessageOrFallback(e);
     if (this.settings.playbackTrigger === "snapshot") {
-      t.scenes[0] && (this.enterScene(t.scenes[0], 0), t.scenes[0].beats[0] && this.enterBeat(t.scenes[0].beats[0])), this.stage.renderOnce(), this.takeSnapshot();
+      t.scenes[0] && (this.enterScene(t.scenes[0], 0), t.scenes[0].beats[0] && this.enterBeat(t.scenes[0].beats[0])), this.stage.renderOnce(), this.takeSnapshot(!1);
       return;
     }
     this.playBeatSheet(t);
@@ -38461,13 +38461,13 @@ class uI {
       e.setWardrobeSlotVisible("underwear", !0), this.keepClothed && (e.setWardrobeSlotVisible("top", !0), e.setWardrobeSlotVisible("bottom", !0));
     this.stage.renderOnce(), this.settings.keepClothed = this.keepClothed, Yr(this.storage, this.settings), this.bus.emit("limelight:privacy-toggled", { keepClothed: this.keepClothed });
   }
-  takeSnapshot() {
-    const e = this.stage.captureSnapshot();
-    if (this.bus.emit("limelight:snapshot-taken", e), typeof document < "u") {
-      const t = document.createElement("a");
-      t.href = e.dataUrl, t.download = `limelight-${Date.now()}.png`, t.click();
+  takeSnapshot(e = !1) {
+    const t = this.stage.captureSnapshot();
+    if (this.bus.emit("limelight:snapshot-taken", t), e && typeof document < "u") {
+      const n = document.createElement("a");
+      n.href = t.dataUrl, n.download = `limelight-${Date.now()}.png`, n.click();
     }
-    return e;
+    return t;
   }
   enterScene(e, t) {
     const n = this.locationRegistry.resolve({

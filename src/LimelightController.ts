@@ -244,7 +244,7 @@ export class LimelightController {
       onUploadGlb: (file) => {
         this.openCharacterCreateModal(file);
       },
-      onSnapshot: () => this.takeSnapshot(),
+      onSnapshot: () => this.takeSnapshot(true),
       onTogglePrivacy: () => this.togglePrivacy(),
       onSelectGraphicsPreset: (preset) => {
         this.stage.applyPreset(preset);
@@ -579,7 +579,8 @@ export class LimelightController {
         if (sheet.scenes[0].beats[0]) this.enterBeat(sheet.scenes[0].beats[0]);
       }
       this.stage.renderOnce();
-      this.takeSnapshot();
+      // Hold still frame in viewport only — never auto-download a PNG file
+      this.takeSnapshot(false);
       return;
     }
 
@@ -1094,11 +1095,11 @@ export class LimelightController {
     this.bus.emit('limelight:privacy-toggled', { keepClothed: this.keepClothed });
   }
 
-  takeSnapshot(): { dataUrl: string; width: number; height: number } {
+  takeSnapshot(download = false): { dataUrl: string; width: number; height: number } {
     const snap = this.stage.captureSnapshot();
     this.bus.emit('limelight:snapshot-taken', snap);
 
-    if (typeof document !== 'undefined') {
+    if (download && typeof document !== 'undefined') {
       const a = document.createElement('a');
       a.href = snap.dataUrl;
       a.download = `limelight-${Date.now()}.png`;
