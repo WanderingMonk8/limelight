@@ -355,6 +355,7 @@ export class LimelightController {
         this.currentRms = 0;
         this.expressionMixer.setLipSyncRms(0);
         this.getActiveActor()?.setLipSync(0);
+        this.widget.setFadeBlack(false);
         // Release any remaining gated dialogue segments so custom_voice never hangs
         if (this.playbackMessageId && this.pendingDialogueSegmentIndices.length > 0) {
           for (const idx of this.pendingDialogueSegmentIndices) {
@@ -457,8 +458,10 @@ export class LimelightController {
           };
           this.cutsceneRunner.load(pacedSheet);
           this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios());
+          this.widget.setFadeBlack(false);
           this.waitingForVoicePlan = false;
           this.waitingForDialogueSegment = false;
+          this.voicePlanReceivedForMessage = plan.messageId;
           this.setPlaybackStatus('playing');
           this.cutsceneRunner.start(0);
           return;
@@ -807,6 +810,7 @@ export class LimelightController {
     castNames?: string[];
   }): Promise<void> {
     if (!msg.messageId) return;
+    this.logAction('msg', `incoming id=${msg.messageId} trigger=${this.settings.playbackTrigger} textLen=${msg.text.length}`);
     this.pendingMessage = msg;
     this.playbackMessageId = msg.messageId;
 
@@ -1099,19 +1103,20 @@ export class LimelightController {
       this.voiceBridge.simulatePlayback(sheet.messageId, demoSegments);
     } else if (options.triggerVoice !== false) {
       this.setPlaybackStatus('playing');
-      if (this.customVoiceDetected || this.settings.playbackTrigger === 'auto') {
+      if (this.customVoiceDetected) {
         // Hold starting the visual timeline until custom_voice finishes synthesizing its plan
         this.logAction('voice', `holding cutscene start until playback-plan arrives for msg=${sheet.messageId}`);
         this.waitingForVoicePlan = true;
         this.voicePlanWaitTimer = globalThis.setTimeout(() => {
           if (this.waitingForVoicePlan) {
-            this.logAction('voice', `playback-plan timeout (60s); starting visual cutscene for msg=${sheet.messageId}`);
+            this.logAction('voice', `playback-plan timeout (35s); starting visual cutscene for msg=${sheet.messageId}`);
             this.waitingForVoicePlan = false;
             this.voicePlanWaitTimer = null;
             this.cutsceneRunner.start(0);
           }
-        }, 60000) as unknown as number;
+        }, 35000) as unknown as number;
       } else {
+        this.logAction('voice', `starting cutscene immediately for msg=${sheet.messageId}`);
         this.cutsceneRunner.start(0);
       }
       this.voiceBridge.playMessage(sheet.messageId, {
@@ -1623,6 +1628,9 @@ export class LimelightController {
       this.playbackWakeHeld = false;
       this.stage.sleep();
       this.idleGuard.arm();
+    }
+    if (status !== 'playing') {
+      this.widget.setFadeBlack(false);
     }
 
     const sheet = this.cutsceneRunner.getSheet();
