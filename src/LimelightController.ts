@@ -1103,7 +1103,7 @@ export class LimelightController {
       this.voiceBridge.simulatePlayback(sheet.messageId, demoSegments);
     } else if (options.triggerVoice !== false) {
       this.setPlaybackStatus('playing');
-      if (this.customVoiceDetected) {
+      if (this.customVoiceDetected || this.settings.playbackTrigger === 'auto') {
         // Hold starting the visual timeline until custom_voice finishes synthesizing its plan
         this.logAction('voice', `holding cutscene start until playback-plan arrives for msg=${sheet.messageId}`);
         this.waitingForVoicePlan = true;

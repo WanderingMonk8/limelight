@@ -85,15 +85,18 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
     persistentStep: true,
   },
   wave: {
-    rightArm: [-1.2, 0.25, -0.95],
-    rightForeArm: [-0.95, 0.2, 0.35],
+    // Raise right upper arm outward & up, bend right elbow forward/up
+    rightArm: [-0.55, 0.15, -1.05],
+    rightForeArm: [0, 1.15, -0.35],
     head: [-0.04, -0.1, 0.08],
     chest: [0, -0.08, 0.04],
   },
   shy_chest: {
-    rightArm: [-0.82, 0.55, 0.48],
-    rightForeArm: [-1.65, -0.5, -0.25],
-    leftArm: [-0.16, 0, 0.14],
+    // Bring right upper arm forward & across torso, bend elbow sharply inward to chest
+    rightArm: [-0.72, 0.45, 0.32],
+    rightForeArm: [0, 1.75, 0.45],
+    leftArm: [-0.15, 0, 0.12],
+    leftForeArm: [0, -0.35, 0],
     head: [0.14, -0.12, 0.08],
     chest: [0.08, -0.06, 0],
   },
@@ -103,10 +106,11 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
     spine: [0, 0.08, 0],
   },
   shrug: {
-    leftArm: [-0.28, 0, 0.42],
-    rightArm: [-0.28, 0, -0.42],
-    leftForeArm: [-1.05, 0.4, 0.18],
-    rightForeArm: [-1.05, -0.4, -0.18],
+    // Raise arms slightly out, bend both elbows forward/outward with palms up
+    leftArm: [-0.25, 0, 0.42],
+    rightArm: [-0.25, 0, -0.42],
+    leftForeArm: [0, -1.15, 0.2],
+    rightForeArm: [0, 1.15, -0.2],
     head: [0.08, 0, 0.14],
   },
   nod: {
@@ -117,22 +121,23 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
     head: [0, 0.32, 0],
   },
   think: {
-    rightArm: [-0.78, 0.35, 0.26],
-    rightForeArm: [-1.6, -0.3, 0.14],
-    leftArm: [-0.28, 0, -0.18],
-    leftForeArm: [-0.9, 0.4, 0],
+    // Right elbow bent up toward chin; left arm lightly bent across torso
+    rightArm: [-0.82, 0.3, 0.2],
+    rightForeArm: [0, 1.85, 0.55],
+    leftArm: [-0.28, -0.18, -0.12],
+    leftForeArm: [0, -1.25, 0],
     head: [-0.08, -0.14, 0.1],
   },
   cross_arms: {
-    leftArm: [-0.45, -0.35, -0.18],
-    rightArm: [-0.48, 0.35, 0.18],
-    leftForeArm: [-1.25, -0.45, 0],
-    rightForeArm: [-1.25, 0.45, 0],
+    leftArm: [-0.52, -0.35, -0.12],
+    rightArm: [-0.54, 0.35, 0.12],
+    leftForeArm: [0, -1.55, -0.15],
+    rightForeArm: [0, 1.55, 0.15],
     chest: [-0.04, 0, 0],
   },
   reach_out: {
     rightArm: [-0.95, 0.12, -0.12],
-    rightForeArm: [-0.28, 0, 0],
+    rightForeArm: [0, 0.32, 0],
     chest: [0.14, -0.06, 0],
     spine: [0.1, 0, 0],
     head: [-0.08, 0, 0],
@@ -142,8 +147,10 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
     spine: [0.22, 0, 0],
     chest: [0.18, 0, 0],
     head: [-0.24, 0.04, 0.04],
-    leftArm: [-0.22, 0, 0.1],
-    rightArm: [-0.22, 0, -0.1],
+    leftArm: [-0.2, 0, 0.1],
+    rightArm: [-0.2, 0, -0.1],
+    leftForeArm: [0, -0.45, 0],
+    rightForeArm: [0, 0.45, 0],
     stepZ: 0.22,
   },
   slump_sad: {
@@ -152,14 +159,16 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
     head: [0.24, -0.06, 0.06],
     leftArm: [0.08, 0, 0.08],
     rightArm: [0.08, 0, -0.08],
+    leftForeArm: [0, -0.25, 0],
+    rightForeArm: [0, 0.25, 0],
   },
   tense_angry: {
     chest: [-0.06, 0, 0],
     head: [0.08, 0, -0.04],
     leftArm: [-0.18, 0, 0.18],
     rightArm: [-0.18, 0, -0.18],
-    leftForeArm: [-0.75, 0, 0],
-    rightForeArm: [-0.75, 0, 0],
+    leftForeArm: [0, -0.85, 0],
+    rightForeArm: [0, 0.85, 0],
   },
 };
 
@@ -526,17 +535,18 @@ export class ProceduralPoseController {
     applySmoothedEuler('RightUpLeg', rightThighRx, 0, 0);
     applySmoothedEuler('LeftLeg', leftKneeRx, 0, 0);
     applySmoothedEuler('RightLeg', rightKneeRx, 0, 0);
+    // Elbow hinge bend on Y-axis (left negative Y, right positive Y bends forward in VRM space)
     applySmoothedEuler(
       'LeftForeArm',
-      -talkGain * 0.22 - Math.abs(leftGesture) * 0.45,
       0,
+      -talkGain * 0.28 - Math.abs(leftGesture) * 0.55,
       0,
       pose.leftForeArm,
     );
     applySmoothedEuler(
       'RightForeArm',
-      -talkGain * 0.2 - Math.abs(rightGesture) * 0.45,
       0,
+      talkGain * 0.26 + Math.abs(rightGesture) * 0.55,
       0,
       pose.rightForeArm,
       0,

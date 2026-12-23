@@ -30419,15 +30419,18 @@ const ig = {
     persistentStep: !0
   },
   wave: {
-    rightArm: [-1.2, 0.25, -0.95],
-    rightForeArm: [-0.95, 0.2, 0.35],
+    // Raise right upper arm outward & up, bend right elbow forward/up
+    rightArm: [-0.55, 0.15, -1.05],
+    rightForeArm: [0, 1.15, -0.35],
     head: [-0.04, -0.1, 0.08],
     chest: [0, -0.08, 0.04]
   },
   shy_chest: {
-    rightArm: [-0.82, 0.55, 0.48],
-    rightForeArm: [-1.65, -0.5, -0.25],
-    leftArm: [-0.16, 0, 0.14],
+    // Bring right upper arm forward & across torso, bend elbow sharply inward to chest
+    rightArm: [-0.72, 0.45, 0.32],
+    rightForeArm: [0, 1.75, 0.45],
+    leftArm: [-0.15, 0, 0.12],
+    leftForeArm: [0, -0.35, 0],
     head: [0.14, -0.12, 0.08],
     chest: [0.08, -0.06, 0]
   },
@@ -30437,10 +30440,11 @@ const ig = {
     spine: [0, 0.08, 0]
   },
   shrug: {
-    leftArm: [-0.28, 0, 0.42],
-    rightArm: [-0.28, 0, -0.42],
-    leftForeArm: [-1.05, 0.4, 0.18],
-    rightForeArm: [-1.05, -0.4, -0.18],
+    // Raise arms slightly out, bend both elbows forward/outward with palms up
+    leftArm: [-0.25, 0, 0.42],
+    rightArm: [-0.25, 0, -0.42],
+    leftForeArm: [0, -1.15, 0.2],
+    rightForeArm: [0, 1.15, -0.2],
     head: [0.08, 0, 0.14]
   },
   nod: {
@@ -30451,22 +30455,23 @@ const ig = {
     head: [0, 0.32, 0]
   },
   think: {
-    rightArm: [-0.78, 0.35, 0.26],
-    rightForeArm: [-1.6, -0.3, 0.14],
-    leftArm: [-0.28, 0, -0.18],
-    leftForeArm: [-0.9, 0.4, 0],
+    // Right elbow bent up toward chin; left arm lightly bent across torso
+    rightArm: [-0.82, 0.3, 0.2],
+    rightForeArm: [0, 1.85, 0.55],
+    leftArm: [-0.28, -0.18, -0.12],
+    leftForeArm: [0, -1.25, 0],
     head: [-0.08, -0.14, 0.1]
   },
   cross_arms: {
-    leftArm: [-0.45, -0.35, -0.18],
-    rightArm: [-0.48, 0.35, 0.18],
-    leftForeArm: [-1.25, -0.45, 0],
-    rightForeArm: [-1.25, 0.45, 0],
+    leftArm: [-0.52, -0.35, -0.12],
+    rightArm: [-0.54, 0.35, 0.12],
+    leftForeArm: [0, -1.55, -0.15],
+    rightForeArm: [0, 1.55, 0.15],
     chest: [-0.04, 0, 0]
   },
   reach_out: {
     rightArm: [-0.95, 0.12, -0.12],
-    rightForeArm: [-0.28, 0, 0],
+    rightForeArm: [0, 0.32, 0],
     chest: [0.14, -0.06, 0],
     spine: [0.1, 0, 0],
     head: [-0.08, 0, 0],
@@ -30476,8 +30481,10 @@ const ig = {
     spine: [0.22, 0, 0],
     chest: [0.18, 0, 0],
     head: [-0.24, 0.04, 0.04],
-    leftArm: [-0.22, 0, 0.1],
-    rightArm: [-0.22, 0, -0.1],
+    leftArm: [-0.2, 0, 0.1],
+    rightArm: [-0.2, 0, -0.1],
+    leftForeArm: [0, -0.45, 0],
+    rightForeArm: [0, 0.45, 0],
     stepZ: 0.22
   },
   slump_sad: {
@@ -30485,15 +30492,17 @@ const ig = {
     chest: [0.16, 0, 0],
     head: [0.24, -0.06, 0.06],
     leftArm: [0.08, 0, 0.08],
-    rightArm: [0.08, 0, -0.08]
+    rightArm: [0.08, 0, -0.08],
+    leftForeArm: [0, -0.25, 0],
+    rightForeArm: [0, 0.25, 0]
   },
   tense_angry: {
     chest: [-0.06, 0, 0],
     head: [0.08, 0, -0.04],
     leftArm: [-0.18, 0, 0.18],
     rightArm: [-0.18, 0, -0.18],
-    leftForeArm: [-0.75, 0, 0],
-    rightForeArm: [-0.75, 0, 0]
+    leftForeArm: [0, -0.85, 0],
+    rightForeArm: [0, 0.85, 0]
   }
 }, sg = [
   { pose: "step_forward", regex: /\b(step\w*\s+(?:closer|forward)|walk\w*\s+(?:closer|forward|over)|mov\w*\s+closer|approach\w*)\b/i },
@@ -30690,14 +30699,14 @@ class LR {
       c.rightArm
     ), U("LeftUpLeg", g, 0, 0), U("RightUpLeg", p, 0, 0), U("LeftLeg", x, 0, 0), U("RightLeg", y, 0, 0), U(
       "LeftForeArm",
-      -w * 0.22 - Math.abs(B) * 0.45,
       0,
+      -w * 0.28 - Math.abs(B) * 0.55,
       0,
       c.leftForeArm
     ), U(
       "RightForeArm",
-      -w * 0.2 - Math.abs(Y) * 0.45,
       0,
+      w * 0.26 + Math.abs(Y) * 0.55,
       0,
       c.rightForeArm,
       0,
@@ -38685,7 +38694,7 @@ class _I {
     this.currentStageState = this.stateStore.createOrClone(e.messageId, e.swipeId, i), this.cutsceneRunner.load(e), this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios()), this.widget.setChapters(
       e.scenes.map((r) => r.title),
       0
-    ), t && t.length > 0 ? (this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0), this.voiceBridge.simulatePlayback(e.messageId, t)) : n.triggerVoice !== !1 ? (this.setPlaybackStatus("playing"), this.customVoiceDetected ? (this.logAction("voice", `holding cutscene start until playback-plan arrives for msg=${e.messageId}`), this.waitingForVoicePlan = !0, this.voicePlanWaitTimer = globalThis.setTimeout(() => {
+    ), t && t.length > 0 ? (this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0), this.voiceBridge.simulatePlayback(e.messageId, t)) : n.triggerVoice !== !1 ? (this.setPlaybackStatus("playing"), this.customVoiceDetected || this.settings.playbackTrigger === "auto" ? (this.logAction("voice", `holding cutscene start until playback-plan arrives for msg=${e.messageId}`), this.waitingForVoicePlan = !0, this.voicePlanWaitTimer = globalThis.setTimeout(() => {
       this.waitingForVoicePlan && (this.logAction("voice", `playback-plan timeout (35s); starting visual cutscene for msg=${e.messageId}`), this.waitingForVoicePlan = !1, this.voicePlanWaitTimer = null, this.cutsceneRunner.start(0));
     }, 35e3)) : (this.logAction("voice", `starting cutscene immediately for msg=${e.messageId}`), this.cutsceneRunner.start(0)), this.voiceBridge.playMessage(e.messageId, {
       skipNarrator: !0,
