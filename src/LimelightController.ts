@@ -860,6 +860,10 @@ export class LimelightController {
       messageText: msg.text,
       previousLocationId: this.activeLocationId,
       primaryActorId: this.activeActorId ?? 'primary',
+      castActors: Array.from(this.actors.values()).map((a) => ({
+        actorId: a.actorId,
+        displayName: a.displayName,
+      })),
     });
   }
 
@@ -925,15 +929,30 @@ export class LimelightController {
     if (list.length === 0) return;
     if (list.length === 1) {
       list[0].root.position.x = 0;
+      list[0].root.position.z = 0;
       list[0].root.rotation.y = 0;
       return;
     }
-    const spacing = 0.9;
-    const startX = -((list.length - 1) * spacing) / 2;
+    if (list.length === 2) {
+      // Natural open conversation staging: facing each other (~62° inward) while staying readable to camera
+      list[0].root.position.x = -0.62;
+      list[0].root.position.z = 0;
+      list[0].root.rotation.y = 1.08;
+      list[1].root.position.x = 0.62;
+      list[1].root.position.z = 0;
+      list[1].root.rotation.y = -1.08;
+      return;
+    }
+    // 3+ actors arranged in a gentle semicircle facing the center of the group
+    const radius = Math.max(0.95, list.length * 0.34);
     list.forEach((rig, idx) => {
-      rig.root.position.x = startX + idx * spacing;
-      // Gently angle outer actors toward center/camera
-      rig.root.rotation.y = (idx - (list.length - 1) / 2) * -0.14;
+      const t = list.length === 1 ? 0 : idx / (list.length - 1);
+      const angle = (t - 0.5) * Math.PI * 0.72;
+      const x = Math.sin(angle) * radius;
+      const z = (1 - Math.cos(angle)) * radius * 0.45;
+      rig.root.position.x = x;
+      rig.root.position.z = z;
+      rig.root.rotation.y = Math.atan2(-x, -z);
     });
   }
 
@@ -1572,6 +1591,17 @@ export class LimelightController {
 
     if (beat.kind === 'dialogue' && beat.speaker) {
       this.activeSpeakerId = beat.speaker;
+      const speakerRig = this.actors.get(beat.speaker);
+      if (speakerRig) {
+        this.activeActorId = speakerRig.actorId;
+        this.poseController.ensureBound(speakerRig);
+      }
+    } else if (beat.camera?.targetActorId && this.actors.has(beat.camera.targetActorId)) {
+      const targetRig = this.actors.get(beat.camera.targetActorId);
+      if (targetRig) {
+        this.activeActorId = targetRig.actorId;
+        this.poseController.ensureBound(targetRig);
+      }
     }
 
     // Drive ordered multi-action sequence from the beat text & emotion

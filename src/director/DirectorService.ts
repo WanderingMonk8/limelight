@@ -109,28 +109,77 @@ export function buildFallbackBeatSheet(params: {
   messageText: string;
   previousLocationId?: string | null;
   primaryActorId?: string;
+  castActors?: Array<{ actorId: string; displayName: string }>;
 }): DirectorBeatSheet {
   const primary = params.primaryActorId ?? 'primary';
+  const cast = params.castActors && params.castActors.length > 0 ? params.castActors : [];
   const locId = params.previousLocationId ?? 'loc_apartment';
   const text = params.messageText.trim();
   const quoteRegex = /["“]([^"”]+)["”]/g;
+
+  const resolveSpeaker = (precedingText: string, prevSpeaker: string | null): string => {
+    if (cast.length === 0) return primary;
+    if (cast.length === 1) return cast[0].actorId;
+
+    // Look for the most recently mentioned character name in the preceding narration/action
+    const lower = precedingText.toLowerCase();
+    let bestActorId: string | null = null;
+    let bestPos = -1;
+    for (const actor of cast) {
+      const firstToken = actor.displayName.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+      const candidates = [actor.displayName.toLowerCase(), firstToken, actor.actorId.toLowerCase()].filter(
+        (c) => c.length >= 2,
+      );
+      for (const name of candidates) {
+        const idx = lower.lastIndexOf(name);
+        if (idx > bestPos) {
+          bestPos = idx;
+          bestActorId = actor.actorId;
+        }
+      }
+    }
+    if (bestActorId) return bestActorId;
+
+    // Otherwise alternate speakers cleanly in multi-character conversations
+    if (prevSpeaker) {
+      const currentIdx = cast.findIndex((c) => c.actorId === prevSpeaker);
+      if (currentIdx >= 0) {
+        return cast[(currentIdx + 1) % cast.length].actorId;
+      }
+    }
+    return cast[0].actorId;
+  };
+
+  const getSecondaryFor = (actorId: string): string | undefined => {
+    const other = cast.find((c) => c.actorId !== actorId);
+    return other?.actorId;
+  };
 
   const beats: DirectorBeatSheet['scenes'][number]['beats'] = [];
   let cursor = 0;
   let beatNum = 1;
   let segIdx = 0;
+  let lastSpeaker: string | null = null;
   let match: RegExpExecArray | null;
 
   while ((match = quoteRegex.exec(text)) !== null) {
     const narration = text.slice(cursor, match.index).trim();
+    const speaker = resolveSpeaker(narration, lastSpeaker);
+    const secondary = getSecondaryFor(speaker);
+
     if (narration) {
       beats.push({
         beatId: `b${beatNum++}`,
         kind: 'narration',
         text: narration,
         durationMs: Math.max(900, Math.min(3200, narration.length * 30)),
-        camera: { framing: 'wide', motion: 'slow_dolly_in', targetActorId: primary },
-        actors: [{ actorId: primary }],
+        camera: {
+          framing: 'wide',
+          motion: 'slow_dolly_in',
+          targetActorId: speaker,
+          ...(secondary ? { secondaryActorId: secondary } : {}),
+        },
+        actors: [{ actorId: speaker }],
         micros: [],
         propsPatch: [],
         undress: [],
@@ -138,15 +187,21 @@ export function buildFallbackBeatSheet(params: {
     }
     const dialogue = match[1].trim();
     if (dialogue) {
+      lastSpeaker = speaker;
       beats.push({
         beatId: `b${beatNum++}`,
         kind: 'dialogue',
         segmentIndex: segIdx++,
-        speaker: primary,
+        speaker,
         text: dialogue,
         durationMs: Math.max(1100, dialogue.length * 55),
-        camera: { framing: segIdx % 2 === 1 ? 'medium_two_shot' : 'closeup', motion: 'slow_orbit', targetActorId: primary },
-        actors: [{ actorId: primary, emotion: 'warm_smile' }],
+        camera: {
+          framing: segIdx % 2 === 1 ? 'medium_two_shot' : 'closeup',
+          motion: 'slow_orbit',
+          targetActorId: speaker,
+          ...(secondary ? { secondaryActorId: secondary } : {}),
+        },
+        actors: [{ actorId: speaker, emotion: 'warm_smile' }],
         micros: [],
         propsPatch: [],
         undress: [],
@@ -157,13 +212,20 @@ export function buildFallbackBeatSheet(params: {
 
   const tail = text.slice(cursor).trim();
   if (tail || beats.length === 0) {
+    const tailSpeaker = resolveSpeaker(tail || text, lastSpeaker);
+    const tailSecondary = getSecondaryFor(tailSpeaker);
     beats.push({
       beatId: `b${beatNum++}`,
       kind: 'narration',
       text: tail || text || 'The scene settles quietly.',
       durationMs: Math.max(1200, Math.min(3500, (tail || text).length * 30)),
-      camera: { framing: 'medium_two_shot', motion: 'none', targetActorId: primary },
-      actors: [{ actorId: primary }],
+      camera: {
+        framing: 'medium_two_shot',
+        motion: 'none',
+        targetActorId: tailSpeaker,
+        ...(tailSecondary ? { secondaryActorId: tailSecondary } : {}),
+      },
+      actors: [{ actorId: tailSpeaker }],
       micros: [],
       propsPatch: [],
       undress: [],
