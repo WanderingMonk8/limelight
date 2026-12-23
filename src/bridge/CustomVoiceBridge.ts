@@ -92,13 +92,14 @@ export class CustomVoiceBridge {
 
   playMessage(
     messageId: string,
-    options: { skipNarrator?: boolean; manualSegmentAdvance?: boolean } = {},
+    options: { skipNarrator?: boolean; manualSegmentAdvance?: boolean; preferSavedAudio?: boolean } = {},
   ): void {
     this.activeMessageId = messageId;
     this.bus.emit('custom_voice:play-message', {
       messageId,
       skipNarrator: options.skipNarrator ?? true,
       manualSegmentAdvance: options.manualSegmentAdvance ?? true,
+      ...(options.preferSavedAudio !== undefined ? { preferSavedAudio: options.preferSavedAudio } : {}),
     });
   }
 

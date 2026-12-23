@@ -1015,6 +1015,7 @@ export class LimelightController {
       this.voiceBridge.playMessage(sheet.messageId, {
         skipNarrator: true,
         manualSegmentAdvance: true,
+        preferSavedAudio: true,
       });
     } else {
       this.setPlaybackStatus('playing');

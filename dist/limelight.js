@@ -30682,7 +30682,8 @@ class PR {
     this.activeMessageId = e, this.bus.emit("custom_voice:play-message", {
       messageId: e,
       skipNarrator: t.skipNarrator ?? !0,
-      manualSegmentAdvance: t.manualSegmentAdvance ?? !0
+      manualSegmentAdvance: t.manualSegmentAdvance ?? !0,
+      ...t.preferSavedAudio !== void 0 ? { preferSavedAudio: t.preferSavedAudio } : {}
     });
   }
   playSegment(e, t) {
@@ -38540,7 +38541,8 @@ class mI {
       this.waitingForVoicePlan && (this.waitingForVoicePlan = !1, this.voicePlanWaitTimer = null, this.cutsceneRunner.start(0));
     }, 25e3)) : this.cutsceneRunner.start(0), this.voiceBridge.playMessage(e.messageId, {
       skipNarrator: !0,
-      manualSegmentAdvance: !0
+      manualSegmentAdvance: !0,
+      preferSavedAudio: !0
     })) : (this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0));
   }
   togglePlayPause() {
