@@ -30,4 +30,28 @@ describe('BodyProportions (live bone-level figure reshaping)', () => {
 
     actor.dispose();
   });
+
+  it('targets dedicated VRoid bust secondary bones when present and supports chest_size up to 2.0', () => {
+    const actor = createPlaceholderActor({ actorId: 'bust_test', heightMeters: 1.65 });
+    const leftBust = new THREE.Bone();
+    leftBust.name = 'J_Sec_L_Bust1';
+    const rightBust = new THREE.Bone();
+    rightBust.name = 'J_Sec_R_Bust1';
+    actor.bones.Chest!.add(leftBust, rightBust);
+    actor.secondaryBones.push(leftBust, rightBust);
+
+    applyBodyProportionsToActor(actor, { chest_size: 1.8 });
+
+    // Dedicated bust bones scale strongly while ribcage stays near natural width
+    expect(leftBust.scale.z).toBeGreaterThan(1.9);
+    expect(rightBust.scale.x).toBeGreaterThan(1.6);
+    expect(actor.bones.Chest!.scale.x).toBeCloseTo(1.0, 2);
+
+    // Reset restores secondary bust bones too
+    resetBodyProportions(actor);
+    expect(leftBust.scale.z).toBeCloseTo(1.0, 4);
+    expect(rightBust.scale.x).toBeCloseTo(1.0, 4);
+
+    actor.dispose();
+  });
 });

@@ -343,8 +343,9 @@ export class ConfirmCastModal {
     slidersWrap.style.marginTop = '8px';
     for (const key of BODY_MORPH_KEYS) {
       const current = this.profile.bodyMorphs[key] ?? 0;
+      const maxVal = key === 'chest_size' ? 2.0 : 1.0;
       slidersWrap.appendChild(
-        this.makeRange(key.replace(/_/g, ' '), -1, 1, 0.05, current, (val) => {
+        this.makeRange(key.replace(/_/g, ' '), -1, maxVal, 0.05, current, (val) => {
           this.profile.bodyMorphs[key as BodyMorphKey] = val;
           this.emitChange();
         }),
