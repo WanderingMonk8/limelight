@@ -1099,16 +1099,18 @@ export class LimelightController {
       this.voiceBridge.simulatePlayback(sheet.messageId, demoSegments);
     } else if (options.triggerVoice !== false) {
       this.setPlaybackStatus('playing');
-      if (this.customVoiceDetected) {
+      if (this.customVoiceDetected || this.settings.playbackTrigger === 'auto') {
         // Hold starting the visual timeline until custom_voice finishes synthesizing its plan
+        this.logAction('voice', `holding cutscene start until playback-plan arrives for msg=${sheet.messageId}`);
         this.waitingForVoicePlan = true;
         this.voicePlanWaitTimer = globalThis.setTimeout(() => {
           if (this.waitingForVoicePlan) {
+            this.logAction('voice', `playback-plan timeout (60s); starting visual cutscene for msg=${sheet.messageId}`);
             this.waitingForVoicePlan = false;
             this.voicePlanWaitTimer = null;
             this.cutsceneRunner.start(0);
           }
-        }, 45000) as unknown as number;
+        }, 60000) as unknown as number;
       } else {
         this.cutsceneRunner.start(0);
       }
@@ -1649,7 +1651,7 @@ export class LimelightController {
         this.poseController.ensureBound(actor);
         const isSpeaking =
           this.activeSpeakerId === actor.actorId || this.currentRms > 0.04;
-        this.poseController.update(elapsedSec, isSpeaking, this.currentRms);
+        this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
         actor.update?.(deltaSec, this.stage.getPreset().secondaryPhysics);
       }
     }

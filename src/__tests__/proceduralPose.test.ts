@@ -83,9 +83,9 @@ describe('ProceduralPoseController', () => {
 
     ctrl.update(2.0, false, 0);
     expect(ctrl.setActionFromBeat('Elena waves warmly.')).toBe('wave');
-    ctrl.update(2.2, false, 0);
+    ctrl.update(2.2, false, 0, 0.2);
     const waveQ1 = rightFore.quaternion.clone();
-    ctrl.update(2.4, false, 0);
+    ctrl.update(2.4, false, 0, 0.2);
     const waveQ2 = rightFore.quaternion.clone();
     // Forearm should actively animate over elapsed time, not stay frozen at actionT=0
     expect(waveQ1.equals(waveQ2)).toBe(false);
@@ -106,8 +106,8 @@ describe('ProceduralPoseController', () => {
     // Verify step_forward actually moves actor.root.position.z forward
     const zBefore = rig.root.position.z;
     ctrl.setActionPose('step_forward');
-    ctrl.update(2.6, false, 0);
-    ctrl.update(2.8, false, 0);
+    ctrl.update(2.6, false, 0, 0.2);
+    ctrl.update(2.8, false, 0, 0.2);
     expect(rig.root.position.z).toBeGreaterThan(zBefore + 0.05);
     rig.dispose();
   });

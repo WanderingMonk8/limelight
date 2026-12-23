@@ -223,6 +223,7 @@ export function inferActionPoseFromBeat(text: string, emotion?: string): Procedu
 export class ProceduralPoseController {
   private readonly restQuats = new Map<CanonicalBoneName, THREE.Quaternion>();
   private readonly relaxedBaseQuats = new Map<CanonicalBoneName, THREE.Quaternion>();
+  private readonly currentQuats = new Map<CanonicalBoneName, THREE.Quaternion>();
   private boundActor: ActorRig | null = null;
   private currentAction: ProceduralActionPose = 'neutral';
   private actionBlend = 0;
@@ -273,6 +274,7 @@ export class ProceduralPoseController {
   bind(actor: ActorRig): void {
     this.restQuats.clear();
     this.relaxedBaseQuats.clear();
+    this.currentQuats.clear();
     this.boundActor = actor;
     this.anchorRootZ = actor.root.position.z;
     this.currentStepZ = 0;
@@ -366,7 +368,10 @@ export class ProceduralPoseController {
     if (!this.boundActor) return;
     for (const [name, q] of this.relaxedBaseQuats.entries()) {
       const bone = this.boundActor.bones[name];
-      if (bone) bone.quaternion.copy(q);
+      if (bone) {
+        bone.quaternion.copy(q);
+        this.currentQuats.set(name, q.clone());
+      }
     }
   }
 
@@ -385,20 +390,23 @@ export class ProceduralPoseController {
    * Updates natural breathing, weight shift, head motion, RMS-reactive speaking gestures,
    * and smoothly blended beat-driven action poses on top of the relaxed base stance.
    */
-  update(elapsedSec: number, isSpeaking: boolean, rms: number): void {
+  update(elapsedSec: number, isSpeaking: boolean, rms: number, deltaSec = 1 / 60): void {
     const actor = this.boundActor;
     if (!actor) return;
 
+    const dt = Math.max(0.001, Math.min(0.1, deltaSec > 0 ? deltaSec : elapsedSec - this.lastElapsedSec || 1 / 60));
     this.lastElapsedSec = elapsedSec;
-    // Smoothly & responsively ramp action pose blend toward target
-    this.actionBlend += (this.actionTargetBlend - this.actionBlend) * 0.22;
-    const w = this.actionBlend;
+
+    // Frame-rate-independent exponential smoothing (zero snapping between poses!)
+    const poseAlpha = 1 - Math.exp(-5.2 * dt);
+    const stepAlpha = 1 - Math.exp(-3.0 * dt);
+    this.actionBlend += (this.actionTargetBlend - this.actionBlend) * poseAlpha;
     const pose = ACTION_POSES[this.currentAction];
     const actionT = Math.max(0, elapsedSec - this.actionStartedAt);
 
     // Smooth forward stepping / leaning root Z offset (never drifts away from anchor)
     const targetStepZ = (pose.stepZ ?? 0) * (this.actionTargetBlend > 0 ? 1 : 0);
-    this.currentStepZ += (targetStepZ - this.currentStepZ) * 0.14;
+    this.currentStepZ += (targetStepZ - this.currentStepZ) * stepAlpha;
     if (pose.stepZ !== undefined || Math.abs(this.currentStepZ) > 0.002) {
       actor.root.position.z = this.anchorRootZ + this.currentStepZ;
     }
@@ -408,11 +416,12 @@ export class ProceduralPoseController {
     const talkGain = isSpeaking ? 0.45 + rms * 0.8 : 0;
 
     // Dynamic oscillation for lively actions (wave, nod, shake_head)
-    const waveOsc = this.currentAction === 'wave' ? Math.sin(actionT * 8.0) * 0.34 : 0;
-    const nodOsc = this.currentAction === 'nod' ? Math.sin(actionT * 5.6) * 0.18 : 0;
-    const shakeOsc = this.currentAction === 'shake_head' ? Math.sin(actionT * 6.5) * 0.26 : 0;
+    const waveOsc = this.currentAction === 'wave' ? Math.sin(actionT * 6.5) * 0.3 : 0;
+    const nodOsc = this.currentAction === 'nod' ? Math.sin(actionT * 4.8) * 0.18 : 0;
+    const shakeOsc = this.currentAction === 'shake_head' ? Math.sin(actionT * 5.6) * 0.24 : 0;
+    const targetWeight = this.actionTargetBlend > 0 ? 1 : 0;
 
-    const applyAdditiveEuler = (
+    const applySmoothedEuler = (
       name: CanonicalBoneName,
       rx: number,
       ry: number,
@@ -425,61 +434,66 @@ export class ProceduralPoseController {
       const bone = actor.bones[name];
       const base = this.relaxedBaseQuats.get(name) ?? this.restQuats.get(name);
       if (!bone || !base) return;
-      const ax = (actionTuple?.[0] ?? 0) * w + extraRx;
-      const ay = (actionTuple?.[1] ?? 0) * w + extraRy;
-      const az = (actionTuple?.[2] ?? 0) * w + extraRz;
+
+      const ax = (actionTuple?.[0] ?? 0) * targetWeight + extraRx;
+      const ay = (actionTuple?.[1] ?? 0) * targetWeight + extraRy;
+      const az = (actionTuple?.[2] ?? 0) * targetWeight + extraRz;
       const offset = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx + ax, ry + ay, rz + az));
-      if (actor.isNativeVrm) {
-        // VRM normalized bones align to canonical world axes; pre-multiply so action
-        // offsets always swing in predictable character-space directions.
-        bone.quaternion.copy(offset).multiply(base);
-      } else {
-        bone.quaternion.copy(base).multiply(offset);
+      const targetQuat = actor.isNativeVrm
+        ? offset.clone().multiply(base)
+        : base.clone().multiply(offset);
+
+      let cur = this.currentQuats.get(name);
+      if (!cur) {
+        cur = bone.quaternion.clone();
+        this.currentQuats.set(name, cur);
       }
+      cur.slerp(targetQuat, poseAlpha);
+      bone.quaternion.copy(cur);
     };
 
     // Subtle chest breathing & shoulder rise + action lean
-    applyAdditiveEuler('Chest', breathe * 0.024, sway * 0.022, 0, pose.chest);
-    applyAdditiveEuler('Spine', breathe * 0.012, sway * 0.018, sway * 0.012, pose.spine);
+    applySmoothedEuler('Chest', breathe * 0.024, sway * 0.022, 0, pose.chest);
+    applySmoothedEuler('Spine', breathe * 0.012, sway * 0.018, sway * 0.012, pose.spine);
 
     // Expressive head idle + speaking nods + action head direction
     const talkNod = isSpeaking ? rms * 0.1 + Math.sin(elapsedSec * 3.1) * 0.032 : 0;
-    applyAdditiveEuler(
+    applySmoothedEuler(
       'Head',
       Math.sin(elapsedSec * 1.15) * 0.03 + talkNod,
       Math.sin(elapsedSec * 0.58) * 0.06,
       Math.sin(elapsedSec * 0.43) * 0.022,
       pose.head,
-      nodOsc * w,
-      shakeOsc * w,
+      nodOsc * targetWeight,
+      shakeOsc * targetWeight,
       0,
     );
 
     // Natural relaxed arms + expressive talking gestures + action poses
     const leftGesture = talkGain * Math.sin(elapsedSec * 2.6) * 0.16;
     const rightGesture = talkGain * Math.cos(elapsedSec * 2.2 + 0.7) * 0.15;
-    applyAdditiveEuler(
+    applySmoothedEuler(
       'LeftArm',
       -leftGesture * 0.75,
       0,
       breathe * 0.02 + leftGesture * 0.35,
       pose.leftArm,
     );
-    applyAdditiveEuler(
+    applySmoothedEuler(
       'RightArm',
       -rightGesture * 0.75,
       0,
       -breathe * 0.02 - rightGesture * 0.35,
       pose.rightArm,
     );
-    applyAdditiveEuler(
+    applySmoothedEuler(
       'LeftForeArm',
       -talkGain * 0.22 - Math.abs(leftGesture) * 0.45,
       0,
       0,
       pose.leftForeArm,
     );
-    applyAdditiveEuler(
+    applySmoothedEuler(
       'RightForeArm',
       -talkGain * 0.2 - Math.abs(rightGesture) * 0.45,
       0,
@@ -487,7 +501,7 @@ export class ProceduralPoseController {
       pose.rightForeArm,
       0,
       0,
-      waveOsc * w,
+      waveOsc * targetWeight,
     );
   }
 }
