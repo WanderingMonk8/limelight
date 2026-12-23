@@ -57,4 +57,39 @@ describe('ProceduralPoseController', () => {
 
     rig.dispose();
   });
+
+  it('infers and blends expressive scene actions using renderer elapsed time', () => {
+    const root = new THREE.Group();
+    const chest = new THREE.Bone();
+    chest.name = 'Chest';
+    const rightArm = new THREE.Bone();
+    rightArm.name = 'RightArm';
+    const rightFore = new THREE.Bone();
+    rightFore.name = 'RightForeArm';
+    const head = new THREE.Bone();
+    head.name = 'Head';
+
+    rightArm.add(rightFore);
+    chest.add(rightArm);
+    chest.add(head);
+    root.add(chest);
+
+    const rig = normalizeActorModel(root, { actorId: 'action_test', heightMeters: 1.65 });
+    const ctrl = new ProceduralPoseController();
+    ctrl.bind(rig);
+
+    ctrl.update(2.0, false, 0);
+    expect(ctrl.setActionFromBeat('Elena steps closer and waves warmly.')).toBe('wave');
+    ctrl.update(2.2, false, 0);
+    const waveQ1 = rightFore.quaternion.clone();
+    ctrl.update(2.4, false, 0);
+    const waveQ2 = rightFore.quaternion.clone();
+    // Forearm should actively animate over elapsed time, not stay frozen at actionT=0
+    expect(waveQ1.equals(waveQ2)).toBe(false);
+    expect(ctrl.getActionBlend()).toBeGreaterThan(0.2);
+
+    expect(ctrl.setActionFromBeat('She shrugs lightly.')).toBe('shrug');
+    expect(ctrl.setActionFromBeat('Elena nods slowly and leans in.')).toBe('nod');
+    rig.dispose();
+  });
 });

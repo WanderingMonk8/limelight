@@ -151,20 +151,20 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
 
 export function inferActionPoseFromBeat(text: string, emotion?: string): ProceduralActionPose {
   const s = `${text} ${emotion ?? ''}`.toLowerCase();
-  if (/\b(wave|waved|waving|hello|hey there|greet)\b/.test(s)) return 'wave';
-  if (/\b(shrug|shrugged|shrugging|i don't know|maybe|who knows)\b/.test(s)) return 'shrug';
-  if (/\b(nod|nodded|nodding|agree|understood|okay)\b/.test(s)) return 'nod';
-  if (/\b(shake\w*\s+(?:her|his|their)?\s*head|no way|refus)\b/.test(s)) return 'shake_head';
-  if (/\b(look\w*\s+away|glance\w*\s+aside|avert|turn\w*\s+away)\b/.test(s)) return 'look_away';
-  if (/\b(blush|shy|heart|chest|embarrass|fluster|hand\s+over\s+her\s+chest|vulnerable)\b/.test(s)) {
+  if (/\b(wave\w*|hello|hey there|greet\w*)\b/.test(s)) return 'wave';
+  if (/\b(shrug\w*|i don't know|maybe|who knows)\b/.test(s)) return 'shrug';
+  if (/\b(nod\w*|agree\w*|understood|okay)\b/.test(s)) return 'nod';
+  if (/\b(shake\w*\s+(?:her|his|their)?\s*head|no way|refus\w*)\b/.test(s)) return 'shake_head';
+  if (/\b(look\w*\s+away|glanc\w*\s+aside|avert\w*|turn\w*\s+away)\b/.test(s)) return 'look_away';
+  if (/\b(blush\w*|shy|heart|chest|embarrass\w*|fluster\w*|hand\s+over\s+her\s+chest|vulnerable)\b/.test(s)) {
     return 'shy_chest';
   }
   if (/\b(cross\w*\s+arms|fold\w*\s+arms|guarded|suspicious|annoyed)\b/.test(s)) return 'cross_arms';
-  if (/\b(think|wonder|chin|ponder|pause|consider)\b/.test(s)) return 'think';
-  if (/\b(reach|offer|hand\s+out|touch|take\s+my\s+hand|hold)\b/.test(s)) return 'reach_out';
-  if (/\b(lean\w*\s+in|lean\w*\s+forward|whisper|closer|step\w*\s+closer)\b/.test(s)) return 'lean_in';
-  if (/\b(sad|slump|sigh|downcast|sorry|tears|lonely|hurt)\b/.test(s)) return 'slump_sad';
-  if (/\b(angry|furious|tense|glare|clench|shout|snarl)\b/.test(s)) return 'tense_angry';
+  if (/\b(think\w*|wonder\w*|chin|ponder\w*|paus\w*|consider\w*)\b/.test(s)) return 'think';
+  if (/\b(reach\w*|offer\w*|hand\s+out|touch\w*|take\s+my\s+hand|hold\w*)\b/.test(s)) return 'reach_out';
+  if (/\b(lean\w*\s+in|lean\w*\s+forward|whisper\w*|closer|step\w*\s+closer)\b/.test(s)) return 'lean_in';
+  if (/\b(sad|slump\w*|sigh\w*|downcast|sorry|tears|lonely|hurt)\b/.test(s)) return 'slump_sad';
+  if (/\b(angry|furious|tense|glar\w*|clench\w*|shout\w*|snarl\w*)\b/.test(s)) return 'tense_angry';
   return 'neutral';
 }
 
@@ -176,6 +176,17 @@ export class ProceduralPoseController {
   private actionBlend = 0;
   private actionTargetBlend = 0;
   private actionStartedAt = 0;
+  private lastElapsedSec = 0;
+
+  getBoundActor(): ActorRig | null {
+    return this.boundActor;
+  }
+
+  ensureBound(actor: ActorRig): void {
+    if (this.boundActor !== actor) {
+      this.bind(actor);
+    }
+  }
 
   setActionFromBeat(text: string, emotion?: string): ProceduralActionPose {
     const inferred = inferActionPoseFromBeat(text, emotion);
@@ -186,11 +197,15 @@ export class ProceduralPoseController {
   setActionPose(pose: ProceduralActionPose): void {
     this.currentAction = pose;
     this.actionTargetBlend = pose === 'neutral' ? 0 : 1;
-    this.actionStartedAt = typeof performance !== 'undefined' ? performance.now() / 1000 : 0;
+    this.actionStartedAt = this.lastElapsedSec;
   }
 
   getActionPose(): ProceduralActionPose {
     return this.currentAction;
+  }
+
+  getActionBlend(): number {
+    return this.actionBlend;
   }
 
   bind(actor: ActorRig): void {
@@ -209,6 +224,9 @@ export class ProceduralPoseController {
 
     this.computeRelaxedBase(actor);
     this.applyRelaxedBase();
+    // Push normalized bone rotations through VRM humanoid updater immediately so models
+    // leave T/A-pose on the very first rendered frame (even before Play).
+    actor.update?.(0, false);
   }
 
   private computeRelaxedBase(actor: ActorRig): void {
@@ -307,20 +325,21 @@ export class ProceduralPoseController {
     const actor = this.boundActor;
     if (!actor) return;
 
-    // Smoothly ramp action pose blend toward target
-    this.actionBlend += (this.actionTargetBlend - this.actionBlend) * 0.12;
+    this.lastElapsedSec = elapsedSec;
+    // Smoothly & responsively ramp action pose blend toward target
+    this.actionBlend += (this.actionTargetBlend - this.actionBlend) * 0.22;
     const w = this.actionBlend;
     const pose = ACTION_POSES[this.currentAction];
     const actionT = Math.max(0, elapsedSec - this.actionStartedAt);
 
     const breathe = Math.sin(elapsedSec * 1.85);
     const sway = Math.sin(elapsedSec * 0.7);
-    const talkGain = isSpeaking ? 0.4 + rms * 0.75 : 0;
+    const talkGain = isSpeaking ? 0.45 + rms * 0.8 : 0;
 
     // Dynamic oscillation for lively actions (wave, nod, shake_head)
-    const waveOsc = this.currentAction === 'wave' ? Math.sin(actionT * 7.5) * 0.28 : 0;
-    const nodOsc = this.currentAction === 'nod' ? Math.sin(actionT * 5.2) * 0.14 : 0;
-    const shakeOsc = this.currentAction === 'shake_head' ? Math.sin(actionT * 6.0) * 0.22 : 0;
+    const waveOsc = this.currentAction === 'wave' ? Math.sin(actionT * 8.0) * 0.34 : 0;
+    const nodOsc = this.currentAction === 'nod' ? Math.sin(actionT * 5.6) * 0.18 : 0;
+    const shakeOsc = this.currentAction === 'shake_head' ? Math.sin(actionT * 6.5) * 0.26 : 0;
 
     const applyAdditiveEuler = (
       name: CanonicalBoneName,
@@ -339,7 +358,13 @@ export class ProceduralPoseController {
       const ay = (actionTuple?.[1] ?? 0) * w + extraRy;
       const az = (actionTuple?.[2] ?? 0) * w + extraRz;
       const offset = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx + ax, ry + ay, rz + az));
-      bone.quaternion.copy(base).multiply(offset);
+      if (actor.isNativeVrm) {
+        // VRM normalized bones align to canonical world axes; pre-multiply so action
+        // offsets always swing in predictable character-space directions.
+        bone.quaternion.copy(offset).multiply(base);
+      } else {
+        bone.quaternion.copy(base).multiply(offset);
+      }
     };
 
     // Subtle chest breathing & shoulder rise + action lean

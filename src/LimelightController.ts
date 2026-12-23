@@ -838,7 +838,7 @@ export class LimelightController {
     if (!actor.isNativeVrm) {
       applyShadingStyle(actor.root, this.settings.shadingStyle);
     }
-    if (!this.activeActorId || actor.actorId === 'primary') {
+    if (!this.activeActorId || this.activeActorId === actor.actorId || actor.actorId === 'primary') {
       this.activeActorId = actor.actorId;
       this.poseController.bind(actor);
     }
@@ -1592,6 +1592,7 @@ export class LimelightController {
 
       // Natural relaxed stance, breathing, head idle, beat actions, and RMS-reactive speaking gestures
       if (actor) {
+        this.poseController.ensureBound(actor);
         const isSpeaking =
           this.activeSpeakerId === actor.actorId || this.currentRms > 0.04;
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms);

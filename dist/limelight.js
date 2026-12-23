@@ -30489,7 +30489,7 @@ const RR = {
 };
 function CR(s, e) {
   const t = `${s} ${e ?? ""}`.toLowerCase();
-  return /\b(wave|waved|waving|hello|hey there|greet)\b/.test(t) ? "wave" : /\b(shrug|shrugged|shrugging|i don't know|maybe|who knows)\b/.test(t) ? "shrug" : /\b(nod|nodded|nodding|agree|understood|okay)\b/.test(t) ? "nod" : /\b(shake\w*\s+(?:her|his|their)?\s*head|no way|refus)\b/.test(t) ? "shake_head" : /\b(look\w*\s+away|glance\w*\s+aside|avert|turn\w*\s+away)\b/.test(t) ? "look_away" : /\b(blush|shy|heart|chest|embarrass|fluster|hand\s+over\s+her\s+chest|vulnerable)\b/.test(t) ? "shy_chest" : /\b(cross\w*\s+arms|fold\w*\s+arms|guarded|suspicious|annoyed)\b/.test(t) ? "cross_arms" : /\b(think|wonder|chin|ponder|pause|consider)\b/.test(t) ? "think" : /\b(reach|offer|hand\s+out|touch|take\s+my\s+hand|hold)\b/.test(t) ? "reach_out" : /\b(lean\w*\s+in|lean\w*\s+forward|whisper|closer|step\w*\s+closer)\b/.test(t) ? "lean_in" : /\b(sad|slump|sigh|downcast|sorry|tears|lonely|hurt)\b/.test(t) ? "slump_sad" : /\b(angry|furious|tense|glare|clench|shout|snarl)\b/.test(t) ? "tense_angry" : "neutral";
+  return /\b(wave\w*|hello|hey there|greet\w*)\b/.test(t) ? "wave" : /\b(shrug\w*|i don't know|maybe|who knows)\b/.test(t) ? "shrug" : /\b(nod\w*|agree\w*|understood|okay)\b/.test(t) ? "nod" : /\b(shake\w*\s+(?:her|his|their)?\s*head|no way|refus\w*)\b/.test(t) ? "shake_head" : /\b(look\w*\s+away|glanc\w*\s+aside|avert\w*|turn\w*\s+away)\b/.test(t) ? "look_away" : /\b(blush\w*|shy|heart|chest|embarrass\w*|fluster\w*|hand\s+over\s+her\s+chest|vulnerable)\b/.test(t) ? "shy_chest" : /\b(cross\w*\s+arms|fold\w*\s+arms|guarded|suspicious|annoyed)\b/.test(t) ? "cross_arms" : /\b(think\w*|wonder\w*|chin|ponder\w*|paus\w*|consider\w*)\b/.test(t) ? "think" : /\b(reach\w*|offer\w*|hand\s+out|touch\w*|take\s+my\s+hand|hold\w*)\b/.test(t) ? "reach_out" : /\b(lean\w*\s+in|lean\w*\s+forward|whisper\w*|closer|step\w*\s+closer)\b/.test(t) ? "lean_in" : /\b(sad|slump\w*|sigh\w*|downcast|sorry|tears|lonely|hurt)\b/.test(t) ? "slump_sad" : /\b(angry|furious|tense|glar\w*|clench\w*|shout\w*|snarl\w*)\b/.test(t) ? "tense_angry" : "neutral";
 }
 class IR {
   constructor() {
@@ -30500,22 +30500,33 @@ class IR {
     O(this, "actionBlend", 0);
     O(this, "actionTargetBlend", 0);
     O(this, "actionStartedAt", 0);
+    O(this, "lastElapsedSec", 0);
+  }
+  getBoundActor() {
+    return this.boundActor;
+  }
+  ensureBound(e) {
+    this.boundActor !== e && this.bind(e);
   }
   setActionFromBeat(e, t) {
     const n = CR(e, t);
     return this.setActionPose(n), n;
   }
   setActionPose(e) {
-    this.currentAction = e, this.actionTargetBlend = e === "neutral" ? 0 : 1, this.actionStartedAt = typeof performance < "u" ? performance.now() / 1e3 : 0;
+    this.currentAction = e, this.actionTargetBlend = e === "neutral" ? 0 : 1, this.actionStartedAt = this.lastElapsedSec;
   }
   getActionPose() {
     return this.currentAction;
   }
+  getActionBlend() {
+    return this.actionBlend;
+  }
   bind(e) {
+    var t;
     this.restQuats.clear(), this.relaxedBaseQuats.clear(), this.boundActor = e;
-    for (const [t, n] of Object.entries(e.bones))
-      n && this.restQuats.set(t, n.quaternion.clone());
-    this.computeRelaxedBase(e), this.applyRelaxedBase();
+    for (const [n, i] of Object.entries(e.bones))
+      i && this.restQuats.set(n, i.quaternion.clone());
+    this.computeRelaxedBase(e), this.applyRelaxedBase(), (t = e.update) == null || t.call(e, 0, !1);
   }
   computeRelaxedBase(e) {
     e.root.updateMatrixWorld(!0);
@@ -30578,12 +30589,12 @@ class IR {
   update(e, t, n) {
     const i = this.boundActor;
     if (!i) return;
-    this.actionBlend += (this.actionTargetBlend - this.actionBlend) * 0.12;
-    const r = this.actionBlend, o = RR[this.currentAction], a = Math.max(0, e - this.actionStartedAt), l = Math.sin(e * 1.85), c = Math.sin(e * 0.7), h = t ? 0.4 + n * 0.75 : 0, d = this.currentAction === "wave" ? Math.sin(a * 7.5) * 0.28 : 0, u = this.currentAction === "nod" ? Math.sin(a * 5.2) * 0.14 : 0, f = this.currentAction === "shake_head" ? Math.sin(a * 6) * 0.22 : 0, m = (x, y, v, S, M, w = 0, R = 0, T = 0) => {
+    this.lastElapsedSec = e, this.actionBlend += (this.actionTargetBlend - this.actionBlend) * 0.22;
+    const r = this.actionBlend, o = RR[this.currentAction], a = Math.max(0, e - this.actionStartedAt), l = Math.sin(e * 1.85), c = Math.sin(e * 0.7), h = t ? 0.45 + n * 0.8 : 0, d = this.currentAction === "wave" ? Math.sin(a * 8) * 0.34 : 0, u = this.currentAction === "nod" ? Math.sin(a * 5.6) * 0.18 : 0, f = this.currentAction === "shake_head" ? Math.sin(a * 6.5) * 0.26 : 0, m = (x, y, v, S, M, w = 0, R = 0, T = 0) => {
       const b = i.bones[x], I = this.relaxedBaseQuats.get(x) ?? this.restQuats.get(x);
       if (!b || !I) return;
       const D = ((M == null ? void 0 : M[0]) ?? 0) * r + w, U = ((M == null ? void 0 : M[1]) ?? 0) * r + R, B = ((M == null ? void 0 : M[2]) ?? 0) * r + T, Y = new Ce().setFromEuler(new on(y + D, v + U, S + B));
-      b.quaternion.copy(I).multiply(Y);
+      i.isNativeVrm ? b.quaternion.copy(Y).multiply(I) : b.quaternion.copy(I).multiply(Y);
     };
     m("Chest", l * 0.024, c * 0.022, 0, o.chest), m("Spine", l * 0.012, c * 0.018, c * 0.012, o.spine);
     const _ = t ? n * 0.1 + Math.sin(e * 3.1) * 0.032 : 0;
@@ -38451,7 +38462,7 @@ class mI {
   registerActor(e) {
     this.hasStarterPlaceholder && this.removeStarterPlaceholder();
     const t = this.actors.get(e.actorId);
-    t && (this.stage.actorsRoot.remove(t.root), t.dispose()), this.actors.set(e.actorId, e), this.stage.actorsRoot.add(e.root), e.isNativeVrm || Yd(e.root, this.settings.shadingStyle), (!this.activeActorId || e.actorId === "primary") && (this.activeActorId = e.actorId, this.poseController.bind(e)), this.arrangeCastPositions(), this.stage.renderOnce(), this.bus.emit("limelight:actor-loaded", {
+    t && (this.stage.actorsRoot.remove(t.root), t.dispose()), this.actors.set(e.actorId, e), this.stage.actorsRoot.add(e.root), e.isNativeVrm || Yd(e.root, this.settings.shadingStyle), (!this.activeActorId || this.activeActorId === e.actorId || e.actorId === "primary") && (this.activeActorId = e.actorId, this.poseController.bind(e)), this.arrangeCastPositions(), this.stage.renderOnce(), this.bus.emit("limelight:actor-loaded", {
       actorId: e.actorId,
       source: e.source,
       heightMeters: e.heightMeters
@@ -38908,6 +38919,7 @@ class mI {
       this.cutsceneRunner.tickProgress();
       const r = this.getActiveActor();
       if (this.expressionMixer.update(e, r), this.pairedInteraction.update(e), r) {
+        this.poseController.ensureBound(r);
         const o = this.activeSpeakerId === r.actorId || this.currentRms > 0.04;
         this.poseController.update(t, o, this.currentRms), (i = r.update) == null || i.call(r, e, this.stage.getPreset().secondaryPhysics);
       }
