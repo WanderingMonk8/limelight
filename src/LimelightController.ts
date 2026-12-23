@@ -1930,6 +1930,8 @@ export class LimelightController {
       }
       const presetSpring = this.stage.getPreset().secondaryPhysics;
       const presetId = this.stage.getPreset().id;
+      // Keep actors from walking through each other or clipping into room walls/furniture
+      this.enforceActorBoundsAndSeparation();
       for (const rig of this.actors.values()) {
         // Keep secondary spring-bone physics only on the active actor under `balanced` to avoid CPU spikes
         const enableSprings = presetSpring && (presetId === 'high' || presetId === 'ultra' || rig === actor);
@@ -1938,6 +1940,33 @@ export class LimelightController {
     }
 
     return cameraMoving || this.playbackStatus === 'playing';
+  }
+
+  private enforceActorBoundsAndSeparation(): void {
+    const list = Array.from(this.actors.values());
+    const minBodyDist = 0.56;
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        const a = list[i].root.position;
+        const b = list[j].root.position;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < minBodyDist) {
+          const overlap = (minBodyDist - dist) * 0.5;
+          const nx = dist > 0.001 ? dx / dist : 1;
+          const nz = dist > 0.001 ? dz / dist : 0;
+          a.x -= nx * overlap;
+          a.z -= nz * overlap;
+          b.x += nx * overlap;
+          b.z += nz * overlap;
+        }
+      }
+      // Clamp inside walkable room floor (away from back wall & sofa)
+      const p = list[i].root.position;
+      p.x = Math.max(-1.75, Math.min(1.75, p.x));
+      p.z = Math.max(-0.55, Math.min(1.35, p.z));
+    }
   }
 
   dispose(): void {

@@ -681,6 +681,39 @@ export class ProceduralPoseController {
     if (blend < 0.02) return;
 
     actor.root.updateMatrixWorld(true);
+
+    // Keep IK target outside the actor's own torso cylinder so the arm never cuts through the body
+    const safeTarget = target.clone();
+    const chest = actor.bones.Chest ?? actor.bones.Spine;
+    const hips = actor.bones.Hips;
+    if (chest) {
+      const torsoCenter = new THREE.Vector3();
+      chest.getWorldPosition(torsoCenter);
+      if (hips) {
+        const hp = new THREE.Vector3();
+        hips.getWorldPosition(hp);
+        torsoCenter.lerp(hp, 0.3);
+      }
+      const dx = safeTarget.x - torsoCenter.x;
+      const dz = safeTarget.z - torsoCenter.z;
+      const horizDist = Math.hypot(dx, dz);
+      const minTorsoRadius = 0.17;
+      if (horizDist < minTorsoRadius && safeTarget.y > (hips ? hips.getWorldPosition(new THREE.Vector3()).y - 0.05 : 0.7)) {
+        if (horizDist > 0.001) {
+          safeTarget.x = torsoCenter.x + (dx / horizDist) * minTorsoRadius;
+          safeTarget.z = torsoCenter.z + (dz / horizDist) * minTorsoRadius;
+        } else {
+          // Push directly out along actor forward (+Z rotated by root yaw)
+          const fwd = new THREE.Vector3(
+            Math.sin(actor.root.rotation.y),
+            0,
+            Math.cos(actor.root.rotation.y),
+          );
+          safeTarget.addScaledVector(fwd, minTorsoRadius);
+        }
+      }
+    }
+
     const jointPos = new THREE.Vector3();
     const effPos = new THREE.Vector3();
     const toEff = new THREE.Vector3();
@@ -696,7 +729,7 @@ export class ProceduralPoseController {
         joint.getWorldPosition(jointPos);
         hand.getWorldPosition(effPos);
         toEff.subVectors(effPos, jointPos);
-        toTarget.subVectors(target, jointPos);
+        toTarget.subVectors(safeTarget, jointPos);
         if (toEff.lengthSq() < 1e-6 || toTarget.lengthSq() < 1e-6) continue;
         toEff.normalize();
         toTarget.normalize();
@@ -709,6 +742,36 @@ export class ProceduralPoseController {
         const nextLocalQ = parentWorldQ.invert().multiply(nextWorldQ);
         joint.quaternion.copy(nextLocalQ);
         joint.updateMatrixWorld(true);
+      }
+    }
+
+    // Post-IK guard: if the elbow bent inside the torso cylinder, swing RightArm slightly outward
+    if (chest) {
+      const torsoCenter = new THREE.Vector3();
+      chest.getWorldPosition(torsoCenter);
+      const elbowPos = new THREE.Vector3();
+      lower.getWorldPosition(elbowPos);
+      const edx = elbowPos.x - torsoCenter.x;
+      const edz = elbowPos.z - torsoCenter.z;
+      const eDist = Math.hypot(edx, edz);
+      if (eDist < 0.145) {
+        const rightDir = new THREE.Vector3(
+          -Math.cos(actor.root.rotation.y),
+          0,
+          Math.sin(actor.root.rotation.y),
+        );
+        const outTarget = elbowPos.addScaledVector(rightDir, 0.16 - eDist);
+        if (upper.parent) {
+          upper.getWorldPosition(jointPos);
+          lower.getWorldPosition(effPos);
+          toEff.subVectors(effPos, jointPos).normalize();
+          toTarget.subVectors(outTarget, jointPos).normalize();
+          deltaQ.setFromUnitVectors(toEff, toTarget);
+          upper.parent.getWorldQuaternion(parentWorldQ);
+          upper.getWorldQuaternion(boneWorldQ);
+          upper.quaternion.copy(parentWorldQ.invert().multiply(deltaQ.multiply(boneWorldQ)));
+          upper.updateMatrixWorld(true);
+        }
       }
     }
   }
