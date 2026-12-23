@@ -263,33 +263,38 @@ export class LimelightController {
         actor.setBlendshape('eyeBlinkRight', blinkWeight);
       }
 
-      // Throttled (10 Hz) natural eye-level lookAt (never tilts head backward or tracks behind)
-      if (updateLookAtNow && actor.setLookAtTarget) {
+      // Throttled (10 Hz) natural eye-level & height-aware lookAt (taller looks down, shorter looks up — never leans back)
+      if (updateLookAtNow) {
         const partner = list[(i + 1) % list.length];
-        const ownHead = actor.bones.Head;
-        const partnerHead = partner.bones.Head;
-        if (ownHead && partnerHead) {
-          partnerHead.getWorldPosition(this.tmpLookAtPos);
-          const ownPos = actor.root.position;
-          const dx = partner.root.position.x - ownPos.x;
-          const dz = partner.root.position.z - ownPos.z;
-          const dist = Math.hypot(dx, dz);
-          const fwdX = Math.sin(actor.root.rotation.y);
-          const fwdZ = Math.cos(actor.root.rotation.y);
-          const dot = dist > 0.01 ? (fwdX * dx + fwdZ * dz) / dist : 0;
-          if (dist >= 0.45 && dot > 0.25) {
-            // Keep Y at the actor's own eye level so she never leans backward to stare up/behind
-            this.tmpLookAtPos.y = ownPos.y + actor.heightMeters * 0.9;
+        const ownPos = actor.root.position;
+        const dx = partner.root.position.x - ownPos.x;
+        const dz = partner.root.position.z - ownPos.z;
+        const dist = Math.hypot(dx, dz);
+        const fwdX = Math.sin(actor.root.rotation.y);
+        const fwdZ = Math.cos(actor.root.rotation.y);
+        const dot = dist > 0.01 ? (fwdX * dx + fwdZ * dz) / dist : 0;
+
+        // Height-aware head pitch only (keeps Spine/Chest upright — never leans back)
+        const ownEyeY = ownPos.y + actor.heightMeters * 0.9;
+        const partnerEyeY = partner.root.position.y + partner.heightMeters * 0.9;
+        if (actor.setLookAtTarget) {
+          if (dist >= 0.45 && dot > 0.2) {
+            this.tmpLookAtPos.set(partner.root.position.x, partnerEyeY, partner.root.position.z);
             actor.setLookAtTarget(this.tmpLookAtPos);
           } else {
-            // Look straight ahead naturally when partner is too close or off to the side/behind
-            this.tmpLookAtPos.set(
-              ownPos.x + fwdX * 1.5,
-              ownPos.y + actor.heightMeters * 0.9,
-              ownPos.z + fwdZ * 1.5,
-            );
+            this.tmpLookAtPos.set(ownPos.x + fwdX * 1.5, ownEyeY, ownPos.z + fwdZ * 1.5);
             actor.setLookAtTarget(this.tmpLookAtPos);
           }
+        }
+        // Subtle natural head pitch so a taller model lowers her head gently & shorter lifts slightly
+        const headBone = actor.bones.Head;
+        if (headBone && actor !== this.poseController.getBoundActor() && dist >= 0.4 && dot > 0.2) {
+          const dy = partnerEyeY - ownEyeY;
+          const desiredPitch = Math.max(-0.24, Math.min(0.28, -Math.atan2(dy, dist)));
+          headBone.quaternion.slerp(
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(desiredPitch, 0, 0)),
+            0.25,
+          );
         }
       }
     }
@@ -1880,8 +1885,8 @@ export class LimelightController {
         }
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
       }
-      // Paired handshake: smoothly close to exact reachable handshake spacing (0.72m)
-      // and pull BOTH actors' right palms to the exact midpoint with vertical shake motion
+      // Paired handshake: clean canonical forward-reach arm angles (guaranteed zero backward twist
+      // or shoulder dislocation on any VRM) with synchronized up/down shake oscillation.
       if (this.poseController.getActionPose() === 'handshake' && this.actors.size >= 2) {
         const pair = Array.from(this.actors.values());
         const a = pair[0];
@@ -1889,9 +1894,9 @@ export class LimelightController {
         const dx = b.root.position.x - a.root.position.x;
         const dz = b.root.position.z - a.root.position.z;
         const dist = Math.hypot(dx, dz);
-        const targetDist = 0.72;
+        const targetDist = 0.78;
         if (dist > targetDist + 0.02) {
-          const move = Math.min((dist - targetDist) * 0.5, 0.95 * deltaSec);
+          const move = Math.min((dist - targetDist) * 0.5, 0.9 * deltaSec);
           const nx = dx / dist;
           const nz = dz / dist;
           a.root.position.x += nx * move;
@@ -1899,33 +1904,34 @@ export class LimelightController {
           b.root.position.x -= nx * move;
           b.root.position.z -= nz * move;
         }
-        // Keep both facing each other directly during the handshake
+        // Keep both facing each other directly, torsos strictly upright
         a.root.rotation.y = Math.atan2(dx, dz);
         b.root.rotation.y = Math.atan2(-dx, -dz);
 
-        const chestA = a.bones.Chest ?? a.bones.Spine;
-        const chestB = b.bones.Chest ?? b.bones.Spine;
-        if (chestA && chestB) {
-          const pA = new THREE.Vector3();
-          const pB = new THREE.Vector3();
-          chestA.getWorldPosition(pA);
-          chestB.getWorldPosition(pB);
-          const meet = pA.add(pB).multiplyScalar(0.5);
-          // Position handshake naturally at lower-chest height with subtle vertical shake
-          meet.y -= 0.16 + Math.sin(elapsedSec * 7.2) * 0.04;
-          // Offset slightly sideways (palm-to-palm gap) along perpendicular right axis
-          const up = new THREE.Vector3(0, 1, 0);
-          const abDir = new THREE.Vector3(dx, 0, dz).normalize();
-          const rightAxis = new THREE.Vector3().crossVectors(abDir, up).normalize();
-          const meetA = meet.clone().addScaledVector(rightAxis, -0.025);
-          const meetB = meet.clone().addScaledVector(rightAxis, 0.025);
-          ProceduralPoseController.solveRightHandToWorldTarget(a, meetA, 0.9);
-          ProceduralPoseController.solveRightHandToWorldTarget(b, meetB, 0.9);
-          ProceduralPoseController.enforceTorsoSelfCollision(a);
-          ProceduralPoseController.enforceTorsoSelfCollision(b);
-          a.update?.(0, false);
-          b.update?.(0, false);
-        }
+        const shake = Math.sin(elapsedSec * 7.2) * 0.14;
+        const applyShakePose = (rig: ActorRig) => {
+          // Right upper arm swings cleanly forward (+Y/forward in VRM space) and slightly down
+          if (rig.bones.RightArm) {
+            rig.bones.RightArm.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05 + shake * 0.45, -1.25, 0.85)),
+              0.22,
+            );
+          }
+          if (rig.bones.RightForeArm) {
+            rig.bones.RightForeArm.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.35 + shake * 0.4, 0)),
+              0.22,
+            );
+          }
+          if (rig.bones.Spine) {
+            rig.bones.Spine.quaternion.slerp(new THREE.Quaternion(), 0.25);
+          }
+          if (rig.bones.Chest) {
+            rig.bones.Chest.quaternion.slerp(new THREE.Quaternion(), 0.25);
+          }
+        };
+        applyShakePose(a);
+        applyShakePose(b);
       }
       const presetSpring = this.stage.getPreset().secondaryPhysics;
       const presetId = this.stage.getPreset().id;
