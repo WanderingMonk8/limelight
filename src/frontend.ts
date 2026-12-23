@@ -105,18 +105,113 @@ export function setup(
   const unsubEvents: Array<() => void> = [];
 
   const bindHostEvents = (ctrl: LimelightController) => {
+    let lastTriggeredMessageId: string | null = null;
+    let lastTriggeredAt = 0;
+
+    const readMessageTextFromDom = (messageId: string): string => {
+      if (typeof document === 'undefined') return '';
+      const escaped = messageId.replace(/"/g, '\\"');
+      const el =
+        document.querySelector(`[data-message-id="${escaped}"]`) ??
+        document.querySelector(`[data-id="${escaped}"]`);
+      return el?.textContent?.trim() ?? '';
+    };
+
+    const fetchMessageText = async (chatId: string | null, messageId: string): Promise<string> => {
+      if (chatId && typeof fetch === 'function') {
+        const encodedChat = encodeURIComponent(chatId);
+        const encodedMsg = encodeURIComponent(messageId);
+        const urls = [
+          `/api/v1/chats/${encodedChat}/messages/${encodedMsg}`,
+          `/api/v1/chats/${encodedChat}/messages`,
+        ];
+        for (const url of urls) {
+          try {
+            const res = await fetch(url, { credentials: 'include' });
+            if (!res.ok) continue;
+            const body = (await res.json()) as unknown;
+            if (Array.isArray(body)) {
+              const found = body.find((m) => String((m as { id?: unknown }).id) === messageId) as
+                | { content?: string; text?: string; mes?: string }
+                | undefined;
+              const txt = found?.content ?? found?.text ?? found?.mes;
+              if (txt && String(txt).trim()) return String(txt).trim();
+            } else if (body && typeof body === 'object') {
+              const obj = body as {
+                content?: string;
+                text?: string;
+                mes?: string;
+                data?: unknown;
+                messages?: Array<{ id?: unknown; content?: string; text?: string; mes?: string }>;
+              };
+              const direct = obj.content ?? obj.text ?? obj.mes;
+              if (direct && String(direct).trim()) return String(direct).trim();
+              const list = Array.isArray(obj.messages)
+                ? obj.messages
+                : Array.isArray(obj.data)
+                  ? obj.data
+                  : null;
+              if (list) {
+                const found = list.find((m) => String((m as { id?: unknown }).id) === messageId) as
+                  | { content?: string; text?: string; mes?: string }
+                  | undefined;
+                const txt = found?.content ?? found?.text ?? found?.mes;
+                if (txt && String(txt).trim()) return String(txt).trim();
+              }
+            }
+          } catch {
+            // Try next fallback
+          }
+        }
+      }
+      return readMessageTextFromDom(messageId);
+    };
+
     const onMsg = (raw: unknown) => {
       const payload = raw as
-        | { messageId?: string; id?: string; swipeId?: string | number; content?: string; text?: string }
+        | {
+            messageId?: string;
+            id?: string;
+            chatId?: string;
+            swipeId?: string | number;
+            content?: string;
+            text?: string;
+            is_user?: boolean;
+            isUser?: boolean;
+            error?: boolean;
+            aborted?: boolean;
+          }
         | undefined;
-      const messageId = payload?.messageId ?? payload?.id;
-      const text = payload?.content ?? payload?.text;
-      if (!messageId || !text) return;
-      void ctrl.handleIncomingMessage({
-        messageId: String(messageId),
-        swipeId: payload?.swipeId !== undefined ? String(payload.swipeId) : '0',
-        text: String(text),
-      });
+      if (payload?.is_user || payload?.isUser || payload?.error || payload?.aborted) return;
+      const rawId = payload?.messageId ?? payload?.id;
+      if (!rawId) return;
+      const messageId = String(rawId);
+
+      // Avoid double-triggering when both GENERATION_ENDED and CHARACTER_MESSAGE_RENDERED fire
+      const now = Date.now();
+      if (messageId === lastTriggeredMessageId && now - lastTriggeredAt < 2000) return;
+      lastTriggeredMessageId = messageId;
+      lastTriggeredAt = now;
+
+      const inlineText = payload?.content ?? payload?.text;
+      const chatId = payload?.chatId ?? ctx.getActiveChat?.()?.chatId ?? null;
+      const swipeId = payload?.swipeId !== undefined ? String(payload.swipeId) : '0';
+
+      if (inlineText && String(inlineText).trim()) {
+        void ctrl.handleIncomingMessage({
+          messageId,
+          swipeId,
+          text: String(inlineText),
+        });
+      } else {
+        void fetchMessageText(chatId, messageId).then((fetched) => {
+          void ctrl.handleIncomingMessage({
+            messageId,
+            swipeId,
+            text: fetched,
+          });
+        });
+      }
     };
 
     const subRendered = ctx.events.on('CHARACTER_MESSAGE_RENDERED', onMsg);

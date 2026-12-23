@@ -113,7 +113,7 @@ export function buildFallbackBeatSheet(params: {
   const primary = params.primaryActorId ?? 'primary';
   const locId = params.previousLocationId ?? 'loc_apartment';
   const text = params.messageText.trim();
-  const quoteRegex = /"([^"]+)"/g;
+  const quoteRegex = /["“]([^"”]+)["”]/g;
 
   const beats: DirectorBeatSheet['scenes'][number]['beats'] = [];
   let cursor = 0;

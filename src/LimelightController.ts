@@ -354,15 +354,25 @@ export class LimelightController {
           this.playbackDurationMs = total;
           this.playbackElapsedMs = 0;
         }
-        // If we already entered a dialogue beat before the plan arrived, release it now
-        if (
-          this.waitingForDialogueSegment &&
-          this.playbackStatus === 'playing' &&
-          this.pendingDialogueSegmentIndices.length > 0
-        ) {
-          const nextIdx = this.pendingDialogueSegmentIndices.shift()!;
-          this.waitingForDialogueSegment = false;
-          this.voiceBridge.playSegment(plan.messageId, nextIdx);
+        // If we already entered a dialogue beat before the plan arrived, release it now.
+        // Also, if the active beat sheet has zero dialogue beats (e.g. text unavailable),
+        // release all dialogue segments so custom_voice still speaks cleanly instead of hanging.
+        const activeSheet = this.cutsceneRunner.getSheet();
+        const sheetHasDialogue = Boolean(
+          activeSheet?.scenes.some((s) => s.beats.some((b) => b.kind === 'dialogue')),
+        );
+        if (this.playbackStatus === 'playing' && this.pendingDialogueSegmentIndices.length > 0) {
+          if (!sheetHasDialogue) {
+            for (const idx of this.pendingDialogueSegmentIndices) {
+              this.voiceBridge.playSegment(plan.messageId, idx);
+            }
+            this.pendingDialogueSegmentIndices = [];
+            this.waitingForDialogueSegment = false;
+          } else if (this.waitingForDialogueSegment) {
+            const nextIdx = this.pendingDialogueSegmentIndices.shift()!;
+            this.waitingForDialogueSegment = false;
+            this.voiceBridge.playSegment(plan.messageId, nextIdx);
+          }
         }
       },
       onSegmentStart: (seg) => {
@@ -678,7 +688,7 @@ export class LimelightController {
     text: string;
     castNames?: string[];
   }): Promise<void> {
-    if (!msg.messageId || !msg.text.trim()) return;
+    if (!msg.messageId) return;
     this.pendingMessage = msg;
     this.playbackMessageId = msg.messageId;
 
