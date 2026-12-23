@@ -1,5 +1,61 @@
 import { LimelightController } from './LimelightController';
-import type { GraphicsPresetId, LumiverseSpindleContext } from './types/stage';
+import type { GraphicsPresetId, LlmConnectionOption, LumiverseSpindleContext } from './types/stage';
+
+interface RawConnectionItem {
+  id?: string;
+  name?: string;
+  label?: string;
+  model?: string;
+  provider?: string;
+  supports_vision?: boolean;
+  supportsVision?: boolean;
+  vision?: boolean;
+}
+
+/**
+ * Fetches real configured LLM & Decision connections from Lumiverse's REST API
+ * (`/api/v1/connections` and `/api/v1/decision-connections`).
+ */
+async function fetchLumiverseLlmConnections(): Promise<LlmConnectionOption[]> {
+  if (typeof fetch !== 'function') return [];
+  const results = new Map<string, LlmConnectionOption>();
+
+  const loadEndpoint = async (url: string, tag: string) => {
+    try {
+      const res = await fetch(url, { credentials: 'include' });
+      if (!res.ok) return;
+      const body = (await res.json()) as { data?: RawConnectionItem[]; items?: RawConnectionItem[] } | RawConnectionItem[];
+      const list = Array.isArray(body) ? body : body.data ?? body.items ?? [];
+      for (const item of list) {
+        if (!item?.id) continue;
+        const baseName = item.name ?? item.label ?? item.model ?? item.id;
+        const providerPart = item.provider ? ` (${item.provider})` : '';
+        const supportsVision = Boolean(
+          item.supportsVision ||
+            item.supports_vision ||
+            item.vision ||
+            /vision|gpt-4o|gpt-4\.1|gemini|claude-3|claude-4|llava|vl/i.test(`${baseName} ${item.model ?? ''}`),
+        );
+        if (!results.has(item.id)) {
+          results.set(item.id, {
+            id: item.id,
+            label: `${baseName}${providerPart}${tag}`,
+            supportsVision,
+          });
+        }
+      }
+    } catch {
+      // Endpoint unavailable or offline — ignore cleanly
+    }
+  };
+
+  await Promise.all([
+    loadEndpoint('/api/v1/connections?limit=100', ''),
+    loadEndpoint('/api/v1/decision-connections?limit=100', ' · Decision'),
+  ]);
+
+  return Array.from(results.values());
+}
 
 interface SpindleDrawerTabHandle {
   root: HTMLElement;
@@ -77,7 +133,10 @@ export function setup(
 
     controller = new LimelightController({
       container: target,
-      context: ctx,
+      context: {
+        ...ctx,
+        listLlmConnections: ctx.listLlmConnections ?? fetchLumiverseLlmConnections,
+      },
       preset: options.preset ?? 'balanced',
       chatId: options.chatId,
     });
@@ -113,6 +172,10 @@ export function setup(
             controller.widget.stageHost.clientHeight,
           );
           controller.stage.renderOnce();
+          // Refresh live connection list whenever the user opens the Limelight tab
+          void Promise.resolve((ctx.listLlmConnections ?? fetchLumiverseLlmConnections)()).then((list) => {
+            if (list.length > 0) controller?.setAvailableLlmConnections(list);
+          });
         }
       });
     }
