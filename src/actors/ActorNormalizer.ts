@@ -252,16 +252,24 @@ function attachVrmCapabilities(rig: ActorRig, vrm: VRM): void {
   // Prefer native VRM ExpressionManager for lip-sync & moods
   if (vrm.expressionManager) {
     const baseSetBlendshape = rig.setBlendshape;
+    const baseSetLipSync = rig.setLipSync;
     rig.lipSyncMode = 'morph';
     rig.setBlendshape = (name: string, weight: number) => {
       const clamped = Math.max(0, Math.min(1, weight));
       const vrmExpr = CANONICAL_TO_VRM_EXPRESSION[name] ?? name;
       vrm.expressionManager?.setValue(vrmExpr, clamped);
+      // Many VRoid/VRM models only define combined `blink` instead of separate blinkLeft/blinkRight
+      if (name === 'eyeBlinkLeft' || name === 'eyeBlinkRight') {
+        vrm.expressionManager?.setValue('blink', clamped);
+      }
       baseSetBlendshape(name, clamped);
     };
     rig.setLipSync = (rms: number) => {
       const clamped = Math.max(0, Math.min(1, rms));
-      vrm.expressionManager?.setValue('aa', clamped * 0.9);
+      const open = clamped * 0.95;
+      vrm.expressionManager?.setValue('aa', open);
+      vrm.expressionManager?.setValue('a', open);
+      baseSetLipSync(clamped);
     };
   }
 

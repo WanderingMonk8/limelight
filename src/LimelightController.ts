@@ -250,10 +250,10 @@ export class LimelightController {
       }
       const blinkAge = elapsedSec - state.blinkStartAt;
       let blinkWeight = 0;
-      if (blinkAge >= 0 && blinkAge < 0.15) {
-        blinkWeight = Math.sin((blinkAge / 0.15) * Math.PI);
+      if (blinkAge >= 0 && blinkAge < 0.16) {
+        blinkWeight = Math.sin((blinkAge / 0.16) * Math.PI);
       }
-      if (Math.abs(blinkWeight - state.lastWeight) > 0.01) {
+      if (blinkWeight > 0.01 || state.lastWeight > 0.01) {
         state.lastWeight = blinkWeight;
         actor.setBlendshape('eyeBlinkLeft', blinkWeight);
         actor.setBlendshape('eyeBlinkRight', blinkWeight);
@@ -583,10 +583,14 @@ export class LimelightController {
           const other = Array.from(this.actors.values()).find((a) => a !== matched) ?? null;
           this.logAction(
             'voice',
-            `segment-start idx=${seg.index} speakerName=${seg.speakerName ?? seg.speaker} -> actor=${matched.actorId} dur=${seg.durationMs}ms`,
+            `segment-start idx=${seg.index} speakerName=${seg.speakerName ?? 'none'} speakerId=${seg.speakerId ?? 'none'} voice=${seg.speaker} -> actor=${matched.actorId} dur=${seg.durationMs}ms`,
           );
           this.cameraController.applyAutoShot('closeup', 'slow_orbit', matched, other, true);
         } else {
+          this.logAction(
+            'voice',
+            `segment-start idx=${seg.index} UNMATCHED speakerName=${seg.speakerName ?? 'none'} speakerId=${seg.speakerId ?? 'none'} voice=${seg.speaker}`,
+          );
           this.activeSpeakerId = seg.speaker;
         }
         this.cutsceneRunner.updateDialogueDuration(seg.index, seg.durationMs);
@@ -1813,6 +1817,9 @@ export class LimelightController {
         this.poseController.ensureBound(actor);
         const isSpeaking =
           this.activeSpeakerId === actor.actorId || this.currentRms > 0.04;
+        if (this.currentRms > 0.01) {
+          actor.setLipSync(this.currentRms);
+        }
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
       }
       const presetSpring = this.stage.getPreset().secondaryPhysics;

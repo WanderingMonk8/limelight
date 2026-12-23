@@ -29948,15 +29948,15 @@ function AR(s, e) {
     (o.length > 0 || a.length > 0) && (s.fingerBones = { left: o, right: a });
   }
   if (e.expressionManager) {
-    const n = s.setBlendshape;
-    s.lipSyncMode = "morph", s.setBlendshape = (i, r) => {
-      var l;
-      const o = Math.max(0, Math.min(1, r)), a = TR[i] ?? i;
-      (l = e.expressionManager) == null || l.setValue(a, o), n(i, o);
-    }, s.setLipSync = (i) => {
-      var o;
-      const r = Math.max(0, Math.min(1, i));
-      (o = e.expressionManager) == null || o.setValue("aa", r * 0.9);
+    const n = s.setBlendshape, i = s.setLipSync;
+    s.lipSyncMode = "morph", s.setBlendshape = (r, o) => {
+      var c, h;
+      const a = Math.max(0, Math.min(1, o)), l = TR[r] ?? r;
+      (c = e.expressionManager) == null || c.setValue(l, a), (r === "eyeBlinkLeft" || r === "eyeBlinkRight") && ((h = e.expressionManager) == null || h.setValue("blink", a)), n(r, a);
+    }, s.setLipSync = (r) => {
+      var l, c;
+      const o = Math.max(0, Math.min(1, r)), a = o * 0.95;
+      (l = e.expressionManager) == null || l.setValue("aa", a), (c = e.expressionManager) == null || c.setValue("a", a), i(o);
     };
   }
   let t = null;
@@ -38508,10 +38508,13 @@ class _I {
           const c = Array.from(this.actors.values()).find((h) => h !== l) ?? null;
           this.logAction(
             "voice",
-            `segment-start idx=${a.index} speakerName=${a.speakerName ?? a.speaker} -> actor=${l.actorId} dur=${a.durationMs}ms`
+            `segment-start idx=${a.index} speakerName=${a.speakerName ?? "none"} speakerId=${a.speakerId ?? "none"} voice=${a.speaker} -> actor=${l.actorId} dur=${a.durationMs}ms`
           ), this.cameraController.applyAutoShot("closeup", "slow_orbit", l, c, !0);
         } else
-          this.activeSpeakerId = a.speaker;
+          this.logAction(
+            "voice",
+            `segment-start idx=${a.index} UNMATCHED speakerName=${a.speakerName ?? "none"} speakerId=${a.speakerId ?? "none"} voice=${a.speaker}`
+          ), this.activeSpeakerId = a.speaker;
         this.cutsceneRunner.updateDialogueDuration(a.index, a.durationMs), a.emotion && this.expressionMixer.setBaseEmotion(a.emotion);
       },
       onAudioFrame: (a) => {
@@ -38574,7 +38577,7 @@ class _I {
       o || (o = { nextBlinkAt: e + 1.2 + Math.random() * 2.8, blinkStartAt: -10, lastWeight: 0 }, this.blinkStates.set(r.actorId, o)), e >= o.nextBlinkAt && (o.blinkStartAt = e, o.nextBlinkAt = e + 2.6 + Math.random() * 2.8);
       const a = e - o.blinkStartAt;
       let l = 0;
-      if (a >= 0 && a < 0.15 && (l = Math.sin(a / 0.15 * Math.PI)), Math.abs(l - o.lastWeight) > 0.01 && (o.lastWeight = l, r.setBlendshape("eyeBlinkLeft", l), r.setBlendshape("eyeBlinkRight", l)), n && r.setLookAtTarget) {
+      if (a >= 0 && a < 0.16 && (l = Math.sin(a / 0.16 * Math.PI)), (l > 0.01 || o.lastWeight > 0.01) && (o.lastWeight = l, r.setBlendshape("eyeBlinkLeft", l), r.setBlendshape("eyeBlinkRight", l)), n && r.setLookAtTarget) {
         const h = t[(i + 1) % t.length].bones.Head;
         h && (h.getWorldPosition(this.tmpLookAtPos), r.setLookAtTarget(this.tmpLookAtPos));
       }
@@ -39272,7 +39275,7 @@ class _I {
       if (this.expressionMixer.update(e, r), this.pairedInteraction.update(e), this.updateAllActorsBlinkingAndLookAt(t), r) {
         this.poseController.ensureBound(r);
         const l = this.activeSpeakerId === r.actorId || this.currentRms > 0.04;
-        this.poseController.update(t, l, this.currentRms, e);
+        this.currentRms > 0.01 && r.setLipSync(this.currentRms), this.poseController.update(t, l, this.currentRms, e);
       }
       const o = this.stage.getPreset().secondaryPhysics, a = this.stage.getPreset().id;
       for (const l of this.actors.values()) {
