@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { normalizeActorModel } from '../actors/ActorNormalizer';
-import { ProceduralPoseController } from '../animation/ProceduralPoseController';
+import {
+  ProceduralPoseController,
+  inferActionSequenceFromBeat,
+} from '../animation/ProceduralPoseController';
 
 describe('ProceduralPoseController', () => {
   it('relaxes horizontal T-pose arms downward and animates speaking gestures without drift', () => {
@@ -79,7 +82,7 @@ describe('ProceduralPoseController', () => {
     ctrl.bind(rig);
 
     ctrl.update(2.0, false, 0);
-    expect(ctrl.setActionFromBeat('Elena steps closer and waves warmly.')).toBe('wave');
+    expect(ctrl.setActionFromBeat('Elena waves warmly.')).toBe('wave');
     ctrl.update(2.2, false, 0);
     const waveQ1 = rightFore.quaternion.clone();
     ctrl.update(2.4, false, 0);
@@ -90,6 +93,22 @@ describe('ProceduralPoseController', () => {
 
     expect(ctrl.setActionFromBeat('She shrugs lightly.')).toBe('shrug');
     expect(ctrl.setActionFromBeat('Elena nods slowly and leans in.')).toBe('nod');
+    expect(
+      inferActionSequenceFromBeat('Elena steps closer and waves warmly, a soft smile lighting up her face.'),
+    ).toEqual(['step_forward', 'wave']);
+    expect(
+      inferActionSequenceFromBeat('She shrugs lightly, then presses a hand over her chest.'),
+    ).toEqual(['shrug', 'shy_chest']);
+    expect(
+      inferActionSequenceFromBeat('Elena nods slowly and leans in a little closer.'),
+    ).toEqual(['nod', 'lean_in']);
+
+    // Verify step_forward actually moves actor.root.position.z forward
+    const zBefore = rig.root.position.z;
+    ctrl.setActionPose('step_forward');
+    ctrl.update(2.6, false, 0);
+    ctrl.update(2.8, false, 0);
+    expect(rig.root.position.z).toBeGreaterThan(zBefore + 0.05);
     rig.dispose();
   });
 });

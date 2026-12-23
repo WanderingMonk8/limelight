@@ -3,7 +3,10 @@ import { loadAndNormalizeGLB } from './actors/ActorNormalizer';
 import { applyBodyProportionsToActor } from './actors/BodyProportions';
 import { createPlaceholderActor } from './actors/ProceduralPlaceholderActor';
 import { ExpressionMixer } from './animation/ExpressionMixer';
-import { ProceduralPoseController } from './animation/ProceduralPoseController';
+import {
+  ProceduralPoseController,
+  inferActionSequenceFromBeat,
+} from './animation/ProceduralPoseController';
 import { CustomVoiceBridge } from './bridge/CustomVoiceBridge';
 import { EventBus } from './bridge/EventBus';
 import { StageStateStore, type StageStateSnapshot } from './continuity/StageStateStore';
@@ -185,6 +188,26 @@ export class LimelightController {
   private createModal: CharacterCreateModal | null = null;
   private readonly castProfiles = new Map<string, AutoCastProfile>();
   private lastCastProfile: AutoCastProfile | null = null;
+  private readonly debugLogs: string[] = [];
+
+  private logAction(category: string, message: string): void {
+    const ts = new Date().toISOString().slice(11, 23);
+    const line = `[${ts}] [${category}] ${message}`;
+    this.debugLogs.push(line);
+    if (this.debugLogs.length > 200) {
+      this.debugLogs.splice(0, this.debugLogs.length - 200);
+    }
+    if (typeof window !== 'undefined') {
+      (window as unknown as { __limelightLogs?: string[] }).__limelightLogs = this.debugLogs;
+    }
+    if (typeof console !== 'undefined' && typeof console.debug === 'function') {
+      console.debug(`[Limelight] ${line}`);
+    }
+  }
+
+  getDebugLogs(): string[] {
+    return [...this.debugLogs];
+  }
 
   private readonly displayModeOrder: WidgetDisplayMode[] = ['docked', 'floating', 'fullscreen'];
 
@@ -366,6 +389,10 @@ export class LimelightController {
           this.playbackDurationMs = total;
           this.playbackElapsedMs = 0;
         }
+        this.logAction(
+          'voice',
+          `playback-plan msg=${plan.messageId} segments=${plan.segments.length} dialogue=${this.pendingDialogueSegmentIndices.length}`,
+        );
         // If the active beat sheet has zero dialogue beats (e.g. REST message fetch returned empty),
         // rebuild a properly paced dialogue-with-action-pauses beat sheet directly from `plan.segments`
         // so speeches NEVER play back-to-back with 0ms gaps.
@@ -1433,6 +1460,9 @@ export class LimelightController {
         if (anchor) {
           rig.root.position.copy(anchor.position);
           rig.root.rotation.y = anchor.rotationY;
+          if (rig === this.getActiveActor()) {
+            this.poseController.setAnchorRootZ(anchor.position.z);
+          }
         }
       }
       if (actorState.emotion) {
@@ -1537,9 +1567,24 @@ export class LimelightController {
       this.activeSpeakerId = beat.speaker;
     }
 
-    // Drive expressive body action / gesture from the beat text & emotion
+    // Drive ordered multi-action sequence from the beat text & emotion
     const beatEmotion = beat.actors[0]?.emotion;
-    this.poseController.setActionFromBeat(beat.text ?? '', beatEmotion);
+    const actions = inferActionSequenceFromBeat(beat.text ?? '', beatEmotion);
+    this.logAction(
+      'beat',
+      `kind=${beat.kind} actions=[${actions.join(' -> ')}] emotion=${beatEmotion ?? 'none'} dur=${beat.durationMs}ms text=${JSON.stringify((beat.text ?? '').slice(0, 90))}`,
+    );
+    this.poseController.setActionPose(actions[0]);
+    if (actions.length > 1) {
+      const sliceMs = Math.max(450, Math.floor(Math.max(900, beat.durationMs) / actions.length));
+      for (let i = 1; i < actions.length; i += 1) {
+        const nextPose = actions[i];
+        this.cutsceneRunner.scheduleCue(i * sliceMs, () => {
+          this.logAction('pose', `sequence step ${i + 1}/${actions.length} -> ${nextPose}`);
+          this.poseController.setActionPose(nextPose);
+        });
+      }
+    }
 
     // Release the matching dialogue segment in custom_voice (dialogue-only, synced with beats)
     if (beat.kind === 'dialogue' && this.playbackMessageId) {

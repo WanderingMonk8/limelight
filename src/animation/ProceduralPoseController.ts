@@ -47,6 +47,7 @@ function computeLocalDeltaTowardWorldDir(
  */
 export type ProceduralActionPose =
   | 'neutral'
+  | 'step_forward'
   | 'wave'
   | 'shy_chest'
   | 'look_away'
@@ -68,48 +69,58 @@ interface PoseOffsets {
   rightArm?: [number, number, number];
   leftForeArm?: [number, number, number];
   rightForeArm?: [number, number, number];
+  /** Forward Z offset in meters relative to the actor's anchor position. */
+  stepZ?: number;
 }
 
 const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
-  neutral: {},
+  neutral: { stepZ: 0 },
+  step_forward: {
+    spine: [0.08, 0, 0],
+    chest: [0.06, 0, 0],
+    head: [-0.06, 0, 0],
+    leftArm: [0.16, 0, 0.08],
+    rightArm: [-0.16, 0, -0.08],
+    stepZ: 0.42,
+  },
   wave: {
-    rightArm: [-1.15, 0.25, -0.85],
-    rightForeArm: [-0.9, 0.2, 0.3],
+    rightArm: [-1.2, 0.25, -0.95],
+    rightForeArm: [-0.95, 0.2, 0.35],
     head: [-0.04, -0.1, 0.08],
     chest: [0, -0.08, 0.04],
   },
   shy_chest: {
-    rightArm: [-0.55, 0.4, 0.25],
-    rightForeArm: [-1.35, -0.35, 0],
-    leftArm: [-0.18, 0, 0.12],
-    head: [0.12, -0.14, 0.08],
-    chest: [0.06, -0.06, 0],
+    rightArm: [-0.82, 0.55, 0.48],
+    rightForeArm: [-1.65, -0.5, -0.25],
+    leftArm: [-0.16, 0, 0.14],
+    head: [0.14, -0.12, 0.08],
+    chest: [0.08, -0.06, 0],
   },
   look_away: {
-    head: [0.04, 0.42, -0.06],
-    chest: [0, 0.14, 0],
-    spine: [0, 0.06, 0],
+    head: [0.04, 0.52, -0.08],
+    chest: [0, 0.18, 0],
+    spine: [0, 0.08, 0],
   },
   shrug: {
-    leftArm: [-0.25, 0, 0.32],
-    rightArm: [-0.25, 0, -0.32],
-    leftForeArm: [-0.95, 0.35, 0.15],
-    rightForeArm: [-0.95, -0.35, -0.15],
-    head: [0.06, 0, 0.12],
+    leftArm: [-0.28, 0, 0.42],
+    rightArm: [-0.28, 0, -0.42],
+    leftForeArm: [-1.05, 0.4, 0.18],
+    rightForeArm: [-1.05, -0.4, -0.18],
+    head: [0.08, 0, 0.14],
   },
   nod: {
-    head: [0.18, 0, 0],
-    chest: [0.05, 0, 0],
+    head: [0.22, 0, 0],
+    chest: [0.06, 0, 0],
   },
   shake_head: {
-    head: [0, 0.26, 0],
+    head: [0, 0.32, 0],
   },
   think: {
-    rightArm: [-0.72, 0.3, 0.22],
-    rightForeArm: [-1.55, -0.25, 0.12],
+    rightArm: [-0.78, 0.35, 0.26],
+    rightForeArm: [-1.6, -0.3, 0.14],
     leftArm: [-0.28, 0, -0.18],
     leftForeArm: [-0.9, 0.4, 0],
-    head: [-0.08, -0.12, 0.09],
+    head: [-0.08, -0.14, 0.1],
   },
   cross_arms: {
     leftArm: [-0.45, -0.35, -0.18],
@@ -119,23 +130,25 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
     chest: [-0.04, 0, 0],
   },
   reach_out: {
-    rightArm: [-0.88, 0.12, -0.12],
+    rightArm: [-0.95, 0.12, -0.12],
     rightForeArm: [-0.28, 0, 0],
-    chest: [0.12, -0.06, 0],
-    spine: [0.08, 0, 0],
-    head: [-0.06, 0, 0],
+    chest: [0.14, -0.06, 0],
+    spine: [0.1, 0, 0],
+    head: [-0.08, 0, 0],
+    stepZ: 0.22,
   },
   lean_in: {
-    spine: [0.14, 0, 0],
-    chest: [0.1, 0, 0],
-    head: [-0.14, 0.04, 0.04],
-    leftArm: [-0.18, 0, 0.08],
-    rightArm: [-0.18, 0, -0.08],
+    spine: [0.22, 0, 0],
+    chest: [0.18, 0, 0],
+    head: [-0.24, 0.04, 0.04],
+    leftArm: [-0.22, 0, 0.1],
+    rightArm: [-0.22, 0, -0.1],
+    stepZ: 0.22,
   },
   slump_sad: {
-    spine: [0.12, 0, 0],
-    chest: [0.14, 0, 0],
-    head: [0.22, -0.06, 0.06],
+    spine: [0.14, 0, 0],
+    chest: [0.16, 0, 0],
+    head: [0.24, -0.06, 0.06],
     leftArm: [0.08, 0, 0.08],
     rightArm: [0.08, 0, -0.08],
   },
@@ -149,23 +162,62 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
   },
 };
 
-export function inferActionPoseFromBeat(text: string, emotion?: string): ProceduralActionPose {
-  const s = `${text} ${emotion ?? ''}`.toLowerCase();
-  if (/\b(wave\w*|hello|hey there|greet\w*)\b/.test(s)) return 'wave';
-  if (/\b(shrug\w*|i don't know|maybe|who knows)\b/.test(s)) return 'shrug';
-  if (/\b(nod\w*|agree\w*|understood|okay)\b/.test(s)) return 'nod';
-  if (/\b(shake\w*\s+(?:her|his|their)?\s*head|no way|refus\w*)\b/.test(s)) return 'shake_head';
-  if (/\b(look\w*\s+away|glanc\w*\s+aside|avert\w*|turn\w*\s+away)\b/.test(s)) return 'look_away';
-  if (/\b(blush\w*|shy|heart|chest|embarrass\w*|fluster\w*|hand\s+over\s+her\s+chest|vulnerable)\b/.test(s)) {
-    return 'shy_chest';
+const ACTION_MATCHERS: Array<{ pose: ProceduralActionPose; regex: RegExp }> = [
+  { pose: 'step_forward', regex: /\b(step\w*\s+(?:closer|forward)|walk\w*\s+(?:closer|forward|over)|mov\w*\s+closer|approach\w*)\b/i },
+  { pose: 'wave', regex: /\b(wave\w*|hello|hey there|greet\w*)\b/i },
+  { pose: 'shrug', regex: /\b(shrug\w*|i don't know|maybe|who knows)\b/i },
+  { pose: 'nod', regex: /\b(nod\w*|agree\w*|understood)\b/i },
+  { pose: 'shake_head', regex: /\b(shake\w*\s+(?:her|his|their)?\s*head|no way|refus\w*)\b/i },
+  { pose: 'look_away', regex: /\b(look\w*\s+away|glanc\w*\s+(?:away|aside)|avert\w*|turn\w*\s+away)\b/i },
+  {
+    pose: 'shy_chest',
+    regex: /\b(hand\s+(?:on|over)\s+(?:her|his|their)?\s*chest|press\w*\s+a\s+hand\s+over\s+(?:her|his|their)?\s*chest|blush\w*|shy|heart|chest|embarrass\w*|fluster\w*|vulnerable)\b/i,
+  },
+  { pose: 'cross_arms', regex: /\b(cross\w*\s+arms|fold\w*\s+arms|guarded|suspicious|annoyed)\b/i },
+  { pose: 'think', regex: /\b(think\w*|wonder\w*|chin|ponder\w*|paus\w*|consider\w*)\b/i },
+  { pose: 'reach_out', regex: /\b(reach\w*|offer\w*|hand\s+out|touch\w*|take\s+my\s+hand|hold\w*)\b/i },
+  { pose: 'lean_in', regex: /\b(lean\w*\s+in|lean\w*\s+forward|whisper\w*)\b/i },
+  { pose: 'slump_sad', regex: /\b(sad|slump\w*|sigh\w*|downcast|sorry|tears|lonely|hurt)\b/i },
+  { pose: 'tense_angry', regex: /\b(angry|furious|tense|glar\w*|clench\w*|shout\w*|snarl\w*)\b/i },
+];
+
+/**
+ * Extracts all matching actions in the order they appear in the beat text.
+ */
+export function inferActionSequenceFromBeat(
+  text: string,
+  emotion?: string,
+  maxActions = 4,
+): ProceduralActionPose[] {
+  const source = text ?? '';
+  const hits: Array<{ pose: ProceduralActionPose; index: number }> = [];
+  const seen = new Set<ProceduralActionPose>();
+
+  for (const { pose, regex } of ACTION_MATCHERS) {
+    const match = regex.exec(source);
+    if (match && !seen.has(pose)) {
+      seen.add(pose);
+      hits.push({ pose, index: match.index });
+    }
   }
-  if (/\b(cross\w*\s+arms|fold\w*\s+arms|guarded|suspicious|annoyed)\b/.test(s)) return 'cross_arms';
-  if (/\b(think\w*|wonder\w*|chin|ponder\w*|paus\w*|consider\w*)\b/.test(s)) return 'think';
-  if (/\b(reach\w*|offer\w*|hand\s+out|touch\w*|take\s+my\s+hand|hold\w*)\b/.test(s)) return 'reach_out';
-  if (/\b(lean\w*\s+in|lean\w*\s+forward|whisper\w*|closer|step\w*\s+closer)\b/.test(s)) return 'lean_in';
-  if (/\b(sad|slump\w*|sigh\w*|downcast|sorry|tears|lonely|hurt)\b/.test(s)) return 'slump_sad';
-  if (/\b(angry|furious|tense|glar\w*|clench\w*|shout\w*|snarl\w*)\b/.test(s)) return 'tense_angry';
-  return 'neutral';
+
+  if (hits.length === 0 && emotion) {
+    for (const { pose, regex } of ACTION_MATCHERS) {
+      if (regex.test(emotion) && !seen.has(pose)) {
+        seen.add(pose);
+        hits.push({ pose, index: 0 });
+        break;
+      }
+    }
+  }
+
+  hits.sort((a, b) => a.index - b.index);
+  const ordered = hits.slice(0, maxActions).map((h) => h.pose);
+  return ordered.length > 0 ? ordered : ['neutral'];
+}
+
+export function inferActionPoseFromBeat(text: string, emotion?: string): ProceduralActionPose {
+  return inferActionSequenceFromBeat(text, emotion, 1)[0];
 }
 
 export class ProceduralPoseController {
@@ -177,6 +229,16 @@ export class ProceduralPoseController {
   private actionTargetBlend = 0;
   private actionStartedAt = 0;
   private lastElapsedSec = 0;
+  private anchorRootZ = 0;
+  private currentStepZ = 0;
+
+  setAnchorRootZ(z: number): void {
+    this.anchorRootZ = z;
+  }
+
+  getStepZOffset(): number {
+    return this.currentStepZ;
+  }
 
   getBoundActor(): ActorRig | null {
     return this.boundActor;
@@ -212,6 +274,8 @@ export class ProceduralPoseController {
     this.restQuats.clear();
     this.relaxedBaseQuats.clear();
     this.boundActor = actor;
+    this.anchorRootZ = actor.root.position.z;
+    this.currentStepZ = 0;
 
     // Record exact bind/rest local quaternions so updates never drift
     for (const [name, bone] of Object.entries(actor.bones) as Array<
@@ -331,6 +395,13 @@ export class ProceduralPoseController {
     const w = this.actionBlend;
     const pose = ACTION_POSES[this.currentAction];
     const actionT = Math.max(0, elapsedSec - this.actionStartedAt);
+
+    // Smooth forward stepping / leaning root Z offset (never drifts away from anchor)
+    const targetStepZ = (pose.stepZ ?? 0) * (this.actionTargetBlend > 0 ? 1 : 0);
+    this.currentStepZ += (targetStepZ - this.currentStepZ) * 0.14;
+    if (pose.stepZ !== undefined || Math.abs(this.currentStepZ) > 0.002) {
+      actor.root.position.z = this.anchorRootZ + this.currentStepZ;
+    }
 
     const breathe = Math.sin(elapsedSec * 1.85);
     const sway = Math.sin(elapsedSec * 0.7);
