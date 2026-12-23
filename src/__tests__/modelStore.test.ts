@@ -89,4 +89,94 @@ describe('ModelStore (persistent cast & model binaries)', () => {
     expect(remaining).toHaveLength(1);
     expect(remaining[0].actorId).toBe('user');
   });
+
+  it('isolates roster, binaries, user designation, and references per chatId', async () => {
+    const store = new ModelStore();
+    const binA = new Uint8Array([1, 2, 3]).buffer;
+    const binB = new Uint8Array([9, 8, 7, 6, 5]).buffer;
+
+    await store.saveCharacter(
+      {
+        actorId: 'aria',
+        displayName: 'Aria (Tavern)',
+        heightMeters: 1.62,
+        isUser: false,
+        source: 'custom_glb',
+        fileName: 'aria_tavern.vrm',
+        hasBinary: true,
+        updatedAt: Date.now(),
+      },
+      binA,
+      'chat_1',
+    );
+    await store.saveCharacter(
+      {
+        actorId: 'aria',
+        displayName: 'Aria (Sci-Fi)',
+        heightMeters: 1.72,
+        isUser: false,
+        source: 'custom_glb',
+        fileName: 'aria_scifi.vrm',
+        hasBinary: true,
+        updatedAt: Date.now(),
+      },
+      binB,
+      'chat_2',
+    );
+
+    await store.setUserCharacter('aria', 'chat_1');
+
+    const chat1List = await store.listCharacters('chat_1');
+    const chat2List = await store.listCharacters('chat_2');
+    expect(chat1List).toHaveLength(1);
+    expect(chat2List).toHaveLength(1);
+    expect(chat1List[0].displayName).toBe('Aria (Tavern)');
+    expect(chat2List[0].displayName).toBe('Aria (Sci-Fi)');
+    expect(chat1List[0].isUser).toBe(true);
+    expect(chat2List[0].isUser).toBe(false);
+    expect((await store.getBinary('aria', 'chat_1'))?.byteLength).toBe(3);
+    expect((await store.getBinary('aria', 'chat_2'))?.byteLength).toBe(5);
+
+    await store.saveReference(
+      {
+        id: 'ref_c1',
+        actorId: 'aria',
+        assetId: 'asset_c1',
+        label: 'tavern.png',
+        source: 'upload',
+        isPrimary: true,
+        dataUrl: 'data:image/png;base64,ONE',
+        createdAt: Date.now(),
+      },
+      'chat_1',
+    );
+    await store.saveReference(
+      {
+        id: 'ref_c2',
+        actorId: 'aria',
+        assetId: 'asset_c2',
+        label: 'scifi.png',
+        source: 'upload',
+        isPrimary: true,
+        dataUrl: 'data:image/png;base64,TWO',
+        createdAt: Date.now(),
+      },
+      'chat_2',
+    );
+
+    expect(await store.listReferences('chat_1')).toHaveLength(1);
+    expect(await store.listReferences('chat_2')).toHaveLength(1);
+    expect((await store.listReferences('chat_1'))[0].label).toBe('tavern.png');
+    expect((await store.listReferences('chat_2'))[0].label).toBe('scifi.png');
+
+    await store.deleteReferencesForActor('aria', 'chat_1');
+    expect(await store.listReferences('chat_1')).toHaveLength(0);
+    expect(await store.listReferences('chat_2')).toHaveLength(1);
+
+    await store.deleteCharacter('aria', 'chat_1');
+    expect(await store.listCharacters('chat_1')).toHaveLength(0);
+    expect(await store.getBinary('aria', 'chat_1')).toBeNull();
+    expect(await store.listCharacters('chat_2')).toHaveLength(1);
+    expect((await store.getBinary('aria', 'chat_2'))?.byteLength).toBe(5);
+  });
 });

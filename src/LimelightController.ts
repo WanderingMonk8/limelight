@@ -139,7 +139,7 @@ export class LimelightController {
   readonly storage: LumiverseStorageAdapter;
   readonly modelStore: ModelStore;
   readonly stateStore: StageStateStore;
-  readonly locationRegistry: LocationRegistry;
+  locationRegistry: LocationRegistry;
   readonly expressionMixer: ExpressionMixer;
   readonly poseController: ProceduralPoseController;
   readonly cutsceneRunner: CutsceneRunner;
@@ -158,6 +158,7 @@ export class LimelightController {
   private currentStageState: StageStateSnapshot | null = null;
 
   private activeActorId: string | null = null;
+  private chatId: string;
   private userActorId: string | null = null;
   private activeSpeakerId: string | null = null;
   private currentRms = 0;
@@ -191,11 +192,12 @@ export class LimelightController {
       style.textContent = limelightCss;
     }
 
+    this.chatId = options.chatId?.trim() || 'default';
     this.bus = new EventBus(options.context?.events);
     this.storage = options.context?.storage ?? new LocalStorageAdapter();
     this.modelStore = new ModelStore();
     this.stateStore = new StageStateStore(this.storage);
-    this.locationRegistry = new LocationRegistry(options.chatId ?? 'default', this.storage);
+    this.locationRegistry = new LocationRegistry(this.chatId, this.storage);
     this.expressionMixer = new ExpressionMixer();
     this.poseController = new ProceduralPoseController();
     this.pairedInteraction = new PairedInteractionController();
@@ -403,15 +405,71 @@ export class LimelightController {
     return this.userActorId ? this.actors.get(this.userActorId) ?? null : null;
   }
 
+  getChatId(): string {
+    return this.chatId;
+  }
+
+  /**
+   * Switches the active chat context: disposes current scene actors, swaps the
+   * scoped LocationRegistry & ReferenceGallery, and hydrates only the target chat's cast.
+   */
+  async switchChat(nextChatId: string): Promise<void> {
+    const normalized = nextChatId?.trim() || 'default';
+    if (normalized === this.chatId) return;
+
+    // Close any open modals & stop playback
+    this.createModal?.dispose();
+    this.createModal = null;
+    this.castModal?.dispose();
+    this.castModal = null;
+    this.cutsceneRunner.stop();
+    this.voiceBridge.stopSimulation();
+    this.pairedInteraction.stop();
+
+    // Clear live actors from the stage
+    for (const actor of this.actors.values()) {
+      this.stage.actorsRoot.remove(actor.root);
+      actor.dispose();
+    }
+    this.actors.clear();
+    this.castProfiles.clear();
+    this.lastCastProfile = null;
+    this.activeActorId = null;
+    this.userActorId = null;
+    this.pendingMessage = null;
+    this.referenceGallery.clearMemory();
+
+    this.chatId = normalized;
+    this.locationRegistry = new LocationRegistry(this.chatId, this.storage);
+    await this.locationRegistry.hydrate();
+
+    const loaded = await this.hydrateStoredCast();
+    await this.hydrateStoredReferences();
+
+    // If this chat has no saved cast yet, show a clean starter placeholder
+    if (!loaded) {
+      const starter = createPlaceholderActor({
+        actorId: 'primary',
+        displayName: 'Aria (Placeholder)',
+        heightMeters: 1.7,
+      });
+      this.registerActor(starter);
+      this.cameraController.applyFraming('medium_two_shot', starter, null, false, true);
+    }
+
+    this.stage.renderOnce();
+  }
+
   setUserCharacter(actorId: string): void {
     if (!this.actors.has(actorId)) return;
     this.userActorId = actorId;
-    void this.modelStore.setUserCharacter(actorId);
+    void this.modelStore.setUserCharacter(actorId, this.chatId);
   }
 
-  private async hydrateStoredCast(): Promise<void> {
-    const saved = await this.modelStore.listCharacters();
-    if (saved.length === 0) return;
+  private async hydrateStoredCast(): Promise<boolean> {
+    const targetChatId = this.chatId;
+    const saved = await this.modelStore.listCharacters(targetChatId);
+    if (targetChatId !== this.chatId || saved.length === 0) return false;
 
     // Remove the temporary starter placeholder once persisted cast members load
     const starterPlaceholder = this.actors.get('primary');
@@ -422,12 +480,13 @@ export class LimelightController {
     }
 
     for (const meta of saved) {
+      if (targetChatId !== this.chatId) return false;
       if (meta.isUser) {
         this.userActorId = meta.actorId;
       }
       if (meta.hasBinary) {
-        const buffer = await this.modelStore.getBinary(meta.actorId);
-        if (buffer) {
+        const buffer = await this.modelStore.getBinary(meta.actorId, targetChatId);
+        if (buffer && targetChatId === this.chatId) {
           try {
             const rig = await this.loadActorFromGLB(buffer, {
               actorId: meta.actorId,
@@ -441,13 +500,15 @@ export class LimelightController {
           }
         }
       }
-      const placeholder = createPlaceholderActor({
-        actorId: meta.actorId,
-        displayName: meta.displayName,
-        heightMeters: meta.heightMeters,
-        outfitColor: meta.outfitColor,
-      });
-      this.registerActor(placeholder);
+      if (targetChatId === this.chatId) {
+        const placeholder = createPlaceholderActor({
+          actorId: meta.actorId,
+          displayName: meta.displayName,
+          heightMeters: meta.heightMeters,
+          outfitColor: meta.outfitColor,
+        });
+        this.registerActor(placeholder);
+      }
     }
 
     this.arrangeCastPositions();
@@ -459,10 +520,13 @@ export class LimelightController {
       true,
     );
     this.stage.renderOnce();
+    return true;
   }
 
   private async hydrateStoredReferences(): Promise<void> {
-    const refs = await this.modelStore.listReferences();
+    const targetChatId = this.chatId;
+    const refs = await this.modelStore.listReferences(targetChatId);
+    if (targetChatId !== this.chatId) return;
     for (const ref of refs) {
       this.referenceGallery.addReference(ref.actorId, {
         url: ref.dataUrl,
@@ -649,8 +713,8 @@ export class LimelightController {
     existing.dispose();
     this.actors.delete(actorId);
     this.castProfiles.delete(actorId);
-    void this.modelStore.deleteCharacter(actorId);
-    void this.modelStore.deleteReferencesForActor(actorId);
+    void this.modelStore.deleteCharacter(actorId, this.chatId);
+    void this.modelStore.deleteReferencesForActor(actorId, this.chatId);
     if (this.userActorId === actorId) {
       this.userActorId = null;
     }
@@ -716,10 +780,11 @@ export class LimelightController {
             });
             if (res.isUser) {
               this.userActorId = rig.actorId;
-              await this.modelStore.setUserCharacter(rig.actorId);
+              await this.modelStore.setUserCharacter(rig.actorId, this.chatId);
             }
             await this.modelStore.saveCharacter(
               {
+                chatId: this.chatId,
                 actorId: rig.actorId,
                 displayName: rig.displayName,
                 heightMeters: res.heightMeters,
@@ -730,6 +795,7 @@ export class LimelightController {
                 updatedAt: Date.now(),
               },
               buffer,
+              this.chatId,
             );
             this.activeActorId = rig.actorId;
             this.poseController.bind(rig);
@@ -754,18 +820,23 @@ export class LimelightController {
           this.registerActor(placeholder);
           if (res.isUser) {
             this.userActorId = placeholder.actorId;
-            void this.modelStore.setUserCharacter(placeholder.actorId);
+            void this.modelStore.setUserCharacter(placeholder.actorId, this.chatId);
           }
-          void this.modelStore.saveCharacter({
-            actorId: placeholder.actorId,
-            displayName: res.displayName,
-            heightMeters: res.heightMeters,
-            isUser: res.isUser || this.userActorId === placeholder.actorId,
-            source: 'placeholder',
-            hasBinary: false,
-            outfitColor: color,
-            updatedAt: Date.now(),
-          });
+          void this.modelStore.saveCharacter(
+            {
+              chatId: this.chatId,
+              actorId: placeholder.actorId,
+              displayName: res.displayName,
+              heightMeters: res.heightMeters,
+              isUser: res.isUser || this.userActorId === placeholder.actorId,
+              source: 'placeholder',
+              hasBinary: false,
+              outfitColor: color,
+              updatedAt: Date.now(),
+            },
+            null,
+            this.chatId,
+          );
           this.activeActorId = placeholder.actorId;
           this.poseController.bind(placeholder);
           this.cameraController.applyFraming(
@@ -986,16 +1057,20 @@ export class LimelightController {
             const reader = new FileReader();
             reader.onload = () => {
               if (typeof reader.result === 'string') {
-                void this.modelStore.saveReference({
-                  id: entry.id,
-                  actorId,
-                  assetId: entry.assetId,
-                  label: entry.label,
-                  source: 'upload',
-                  isPrimary: entry.isPrimary,
-                  dataUrl: reader.result,
-                  createdAt: entry.createdAt,
-                });
+                void this.modelStore.saveReference(
+                  {
+                    id: entry.id,
+                    chatId: this.chatId,
+                    actorId,
+                    assetId: entry.assetId,
+                    label: entry.label,
+                    source: 'upload',
+                    isPrimary: entry.isPrimary,
+                    dataUrl: reader.result,
+                    createdAt: entry.createdAt,
+                  },
+                  this.chatId,
+                );
               }
             };
             reader.readAsDataURL(file);

@@ -67,6 +67,7 @@ interface SpindleDrawerTabHandle {
 }
 
 interface SpindleFrontendContextLike extends LumiverseSpindleContext {
+  getActiveChat?: () => { chatId?: string | null };
   ui?: {
     registerDrawerTab?: (options: {
       id: string;
@@ -122,6 +123,12 @@ export function setup(
     if (typeof subRendered === 'function') unsubEvents.push(subRendered);
     const subEnded = ctx.events.on('GENERATION_ENDED', onMsg);
     if (typeof subEnded === 'function') unsubEvents.push(subEnded);
+
+    const subChatSwitched = ctx.events.on('CHAT_SWITCHED', (raw: unknown) => {
+      const switchedId = (raw as { chatId?: string | null } | undefined)?.chatId;
+      void ctrl.switchChat(switchedId?.trim() || 'default');
+    });
+    if (typeof subChatSwitched === 'function') unsubEvents.push(subChatSwitched);
   };
 
   const mountInto = (target: HTMLElement) => {
@@ -131,6 +138,8 @@ export function setup(
     target.style.height = '100%';
     target.style.minHeight = '420px';
 
+    const initialChatId = options.chatId ?? ctx.getActiveChat?.()?.chatId ?? 'default';
+
     controller = new LimelightController({
       container: target,
       context: {
@@ -138,7 +147,7 @@ export function setup(
         listLlmConnections: ctx.listLlmConnections ?? fetchLumiverseLlmConnections,
       },
       preset: options.preset ?? 'balanced',
-      chatId: options.chatId,
+      chatId: initialChatId || 'default',
     });
     bindHostEvents(controller);
   };

@@ -170,6 +170,15 @@ export class ReferenceGallery {
   }
 
   /**
+   * Clears in-memory references for the current chat without deleting persisted data.
+   */
+  clearMemory(): void {
+    this.revokeObjectUrls();
+    this.byActor.clear();
+    this.transforms.clear();
+  }
+
+  /**
    * Revokes any temporary object URLs held by the gallery (call on modal/app teardown).
    */
   revokeObjectUrls(): void {
