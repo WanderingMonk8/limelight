@@ -32,6 +32,8 @@ export interface PlaybackWidgetCallbacks {
   onSelectShadingStyle?: (style: ShadingStyle) => void;
   onSelectMessageLlm?: (connectionId: string) => void;
   onSelectImageLlm?: (connectionId: string) => void;
+  onImportVrma?: (actionName: string, file: File) => void;
+  onSetMotionSidecarUrl?: (url: string) => void;
   onToggleHud: () => void;
   onSelectScene?: (index: number) => void;
 }
@@ -90,6 +92,8 @@ export class PlaybackWidget {
   private llmConnections: LlmConnectionOption[] = [];
   private activeMessageLlmId = '';
   private activeImageLlmId = '';
+  private motionClips: string[] = [];
+  private motionSidecarUrl = '';
   private activeCameraPreset: CameraFramingPreset | null = 'medium_two_shot';
   private savedAngles: SavedCameraAngle[] = [];
 
@@ -282,7 +286,10 @@ export class PlaybackWidget {
       e.preventDefault();
       this.root.classList.remove('is-dragover');
       const file = e.dataTransfer?.files?.[0];
-      if (file && /\.(glb|gltf|vrm)$/i.test(file.name)) {
+      if (file && /\.vrma$/i.test(file.name) && this.callbacks.onImportVrma) {
+        const actionName = file.name.replace(/\.vrma$/i, '').replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'custom';
+        this.callbacks.onImportVrma(actionName, file);
+      } else if (file && /\.(glb|gltf|vrm)$/i.test(file.name)) {
         this.callbacks.onUploadGlb(file);
       }
     });
@@ -585,6 +592,12 @@ export class PlaybackWidget {
     return btn;
   }
 
+  setMotionLibraryState(clips: string[], sidecarUrl?: string): void {
+    this.motionClips = [...clips];
+    if (sidecarUrl !== undefined) this.motionSidecarUrl = sidecarUrl;
+    if (this.menuOpen) this.renderMenu();
+  }
+
   private renderMenu(): void {
     this.menu.innerHTML = '';
 
@@ -787,6 +800,101 @@ export class PlaybackWidget {
         );
       }
       this.menu.appendChild(llmSec);
+    }
+
+    if (this.callbacks.onImportVrma || this.callbacks.onSetMotionSidecarUrl) {
+      const motionSec = this.makeMenuSection('Motion (.vrma & Sidecar)');
+      const countInfo = document.createElement('div');
+      countInfo.style.fontSize = '11px';
+      countInfo.style.opacity = '0.78';
+      countInfo.style.padding = '2px 8px 6px';
+      countInfo.textContent =
+        this.motionClips.length > 0
+          ? `Clips (${this.motionClips.length}): ${this.motionClips.slice(0, 6).join(', ')}${this.motionClips.length > 6 ? '…' : ''}`
+          : 'No .vrma clips loaded yet (drop a .vrma file onto stage or import below).';
+      motionSec.appendChild(countInfo);
+
+      if (this.callbacks.onImportVrma) {
+        const row = document.createElement('div');
+        row.style.display = 'flex';
+        row.style.gap = '4px';
+        row.style.padding = '0 8px 6px';
+
+        const actionInput = document.createElement('input');
+        actionInput.type = 'text';
+        actionInput.placeholder = 'action (e.g. wave)';
+        actionInput.style.flex = '1';
+        actionInput.style.minWidth = '0';
+        actionInput.style.padding = '3px 6px';
+        actionInput.style.fontSize = '11px';
+        actionInput.style.borderRadius = '4px';
+        actionInput.style.border = '1px solid rgba(255,255,255,0.2)';
+        actionInput.style.background = 'rgba(0,0,0,0.35)';
+        actionInput.style.color = '#fff';
+
+        const vrmaInput = document.createElement('input');
+        vrmaInput.type = 'file';
+        vrmaInput.accept = '.vrma';
+        vrmaInput.style.display = 'none';
+        vrmaInput.addEventListener('change', () => {
+          const f = vrmaInput.files?.[0];
+          if (f) {
+            const name =
+              actionInput.value.trim() ||
+              f.name.replace(/\.vrma$/i, '').replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() ||
+              'custom';
+            this.callbacks.onImportVrma?.(name, f);
+            vrmaInput.value = '';
+          }
+        });
+
+        const importBtn = document.createElement('button');
+        importBtn.type = 'button';
+        importBtn.className = 'limelight-menu-item';
+        importBtn.style.width = 'auto';
+        importBtn.style.padding = '3px 8px';
+        importBtn.textContent = 'Import .vrma';
+        importBtn.addEventListener('click', () => vrmaInput.click());
+
+        row.append(actionInput, importBtn, vrmaInput);
+        motionSec.appendChild(row);
+      }
+
+      if (this.callbacks.onSetMotionSidecarUrl) {
+        const label = document.createElement('div');
+        label.style.fontSize = '11px';
+        label.style.opacity = '0.78';
+        label.style.padding = '2px 8px';
+        label.textContent = 'Text-to-Motion Sidecar URL';
+        motionSec.appendChild(label);
+
+        const urlInput = document.createElement('input');
+        urlInput.type = 'text';
+        urlInput.value = this.motionSidecarUrl;
+        urlInput.placeholder = 'http://127.0.0.1:8787/generate';
+        urlInput.style.width = 'calc(100% - 16px)';
+        urlInput.style.margin = '2px 8px 6px';
+        urlInput.style.padding = '3px 6px';
+        urlInput.style.fontSize = '11px';
+        urlInput.style.borderRadius = '4px';
+        urlInput.style.border = '1px solid rgba(255,255,255,0.2)';
+        urlInput.style.background = 'rgba(0,0,0,0.35)';
+        urlInput.style.color = '#fff';
+        const commitUrl = () => {
+          this.motionSidecarUrl = urlInput.value.trim();
+          this.callbacks.onSetMotionSidecarUrl?.(this.motionSidecarUrl);
+        };
+        urlInput.addEventListener('change', commitUrl);
+        urlInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            commitUrl();
+            urlInput.blur();
+          }
+        });
+        motionSec.appendChild(urlInput);
+      }
+
+      this.menu.appendChild(motionSec);
     }
 
     this.menu.appendChild(gfxSec);

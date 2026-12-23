@@ -11,6 +11,7 @@ export interface LimelightSettings {
   shadingStyle: ShadingStyle;
   messageLlmConnectionId: string;
   imageLlmConnectionId: string;
+  motionSidecarUrl: string;
   idleUnloadMinutes: number;
   keepClothed: boolean;
 }
@@ -21,6 +22,7 @@ export const DEFAULT_LIMELIGHT_SETTINGS: LimelightSettings = {
   shadingStyle: 'pbr',
   messageLlmConnectionId: '',
   imageLlmConnectionId: '',
+  motionSidecarUrl: '',
   idleUnloadMinutes: 10,
   keepClothed: false,
 };
@@ -44,6 +46,8 @@ export async function loadLimelightSettings(
         typeof saved.messageLlmConnectionId === 'string' ? saved.messageLlmConnectionId : '',
       imageLlmConnectionId:
         typeof saved.imageLlmConnectionId === 'string' ? saved.imageLlmConnectionId : '',
+      motionSidecarUrl:
+        typeof saved.motionSidecarUrl === 'string' ? saved.motionSidecarUrl : '',
       idleUnloadMinutes:
         typeof saved.idleUnloadMinutes === 'number' && Number.isFinite(saved.idleUnloadMinutes)
           ? Math.max(0, saved.idleUnloadMinutes)

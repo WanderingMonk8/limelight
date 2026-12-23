@@ -413,6 +413,12 @@ export class LimelightController {
       onSelectImageLlm: (id) => {
         this.setImageLlmConnection(id);
       },
+      onImportVrma: (actionName, file) => {
+        void this.importVrmaClip(actionName, file);
+      },
+      onSetMotionSidecarUrl: (url) => {
+        this.setMotionSidecarEndpoint(url);
+      },
       onToggleHud: () => {
         const next = !this.widget.isHudVisible();
         this.widget.setHudVisible(next);
@@ -889,6 +895,7 @@ export class LimelightController {
         }
       }
     }
+    this.widget.setMotionLibraryState(this.motionPlayer.listClips(), this.settings.motionSidecarUrl);
   }
 
   /**
@@ -900,12 +907,17 @@ export class LimelightController {
     const buf = await file.arrayBuffer();
     await this.motionProvider.library.saveClip(key, buf);
     await this.motionPlayer.loadAndRegister(key, buf.slice(0));
+    this.widget.setMotionLibraryState(this.motionPlayer.listClips(), this.settings.motionSidecarUrl);
     this.logAction('motion', `imported .vrma clip "${key}" (${buf.byteLength} bytes)`);
   }
 
   /** Configures an optional local/remote text-to-motion sidecar endpoint (Kimodo / Hunyuan / Uthana). */
   setMotionSidecarEndpoint(url: string): void {
-    this.motionProvider.sidecar.setEndpoint(url);
+    const trimmed = url.trim();
+    this.settings.motionSidecarUrl = trimmed;
+    this.motionProvider.sidecar.setEndpoint(trimmed);
+    this.widget.setMotionLibraryState(this.motionPlayer.listClips(), trimmed);
+    void saveLimelightSettings(this.storage, this.settings);
   }
 
   private async prefetchMissingMotionsForSheet(sheet: DirectorBeatSheet): Promise<void> {
@@ -953,6 +965,8 @@ export class LimelightController {
       messageLlmConnectionId: loaded.messageLlmConnectionId,
       imageLlmConnectionId: loaded.imageLlmConnectionId,
     });
+    this.motionProvider.sidecar.setEndpoint(loaded.motionSidecarUrl);
+    this.widget.setMotionLibraryState(this.motionPlayer.listClips(), loaded.motionSidecarUrl);
     this.widget.setPrivacyKeepClothed(loaded.keepClothed);
     this.idleGuard.setTimeoutMs(loaded.idleUnloadMinutes * 60 * 1000);
     this.emitVoiceMode();
