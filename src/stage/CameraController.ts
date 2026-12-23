@@ -69,7 +69,8 @@ export class CameraController {
     this.controls.dampingFactor = 0.08;
     this.controls.draggingDampingFactor = 0.14;
     this.controls.minDistance = 0.35;
-    this.controls.maxDistance = this.bounds.radius;
+    // Cap zoom-out strictly inside room walls so camera can never clip behind walls
+    this.controls.maxDistance = Math.min(2.45, this.bounds.radius);
     this.controls.minPolarAngle = 0.12;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.02; // Keep camera above floor (y > 0)
 
@@ -374,11 +375,11 @@ export class CameraController {
     }
 
     const updated = this.controls.update(deltaSec);
-    // Enforce floor & room bounds after any damping/drag step
+    // Keep camera strictly inside room walls even during manual zoom-out / orbiting
     const pos = this.camera.position;
-    if (pos.y < this.bounds.minY) {
-      pos.y = this.bounds.minY;
-    }
+    pos.y = Math.max(this.bounds.minY, Math.min(2.35, pos.y));
+    pos.x = Math.max(-2.1, Math.min(2.1, pos.x));
+    pos.z = Math.max(0.35, Math.min(2.65, pos.z));
     return updated;
   }
 

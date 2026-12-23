@@ -692,6 +692,15 @@ export class ProceduralPoseController {
       waveOsc * targetWeight,
     );
 
+    // Keep palms naturally facing inward toward the body's sides (unless waving/shrugging/reaching)
+    const openPalms =
+      this.currentAction === 'wave' ||
+      this.currentAction === 'shrug' ||
+      this.currentAction === 'reach_out';
+    const palmTwist = openPalms ? 0.0 : 0.38;
+    applySmoothedEuler('LeftHand', -palmTwist, 0, 0);
+    applySmoothedEuler('RightHand', -palmTwist, 0, 0);
+
     // Palm-to-target CCD IK for self-contact poses ("hand on chest", "hand on chin")
     if (this.actionTargetBlend > 0 && (this.currentAction === 'shy_chest' || this.currentAction === 'think')) {
       this.applySelfContactArmIK(actor, this.currentAction, this.actionBlend);
