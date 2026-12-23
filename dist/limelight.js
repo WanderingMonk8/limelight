@@ -30494,9 +30494,9 @@ const sg = {
     persistentStep: !0
   },
   step_back: {
-    spine: [-0.05, 0, 0],
-    chest: [-0.03, 0, 0],
-    head: [0.04, 0, 0],
+    spine: [0, 0, 0],
+    chest: [0, 0, 0],
+    head: [0.02, 0, 0],
     stepZ: -0.45,
     persistentStep: !0
   },
@@ -30566,9 +30566,9 @@ const sg = {
     stepZ: 0.22
   },
   lean_in: {
-    spine: [0.22, 0, 0],
-    chest: [0.18, 0, 0],
-    head: [-0.24, 0.04, 0.04],
+    spine: [0.16, 0, 0],
+    chest: [0.12, 0, 0],
+    head: [-0.1, 0.04, 0.03],
     leftArm: [-0.2, 0, 0.1],
     rightArm: [-0.2, 0, -0.1],
     leftForeArm: [0, -0.45, 0],
@@ -30705,11 +30705,18 @@ class Ud {
     return this.actionBlend;
   }
   bind(e) {
-    var t;
+    var t, n, i;
+    if (this.boundActor && this.boundActor !== e) {
+      for (const r of ["Hips", "Spine", "Chest", "Head"]) {
+        const o = this.boundActor.bones[r], a = this.relaxedBaseQuats.get(r) ?? this.restQuats.get(r);
+        o && a && o.quaternion.copy(a);
+      }
+      (n = (t = this.boundActor).update) == null || n.call(t, 0, !1);
+    }
     this.restQuats.clear(), this.relaxedBaseQuats.clear(), this.currentQuats.clear(), this.fingerCurlState.clear(), this.boundActor = e, this.anchorRootX = e.root.position.x, this.anchorRootZ = e.root.position.z, this.anchorRootY = e.root.position.y, this.persistentStepX = 0, this.persistentStepZ = 0, this.currentStepX = 0, this.currentStepZ = 0, this.currentLeanZ = 0, this.walkPhase = 0;
-    for (const [n, i] of Object.entries(e.bones))
-      i && this.restQuats.set(n, i.quaternion.clone());
-    this.computeRelaxedBase(e), this.applyRelaxedBase(), (t = e.update) == null || t.call(e, 0, !1);
+    for (const [r, o] of Object.entries(e.bones))
+      o && this.restQuats.set(r, o.quaternion.clone());
+    this.computeRelaxedBase(e), this.applyRelaxedBase(), (i = e.update) == null || i.call(e, 0, !1);
   }
   computeRelaxedBase(e) {
     e.root.updateMatrixWorld(!0);

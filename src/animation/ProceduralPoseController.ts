@@ -87,9 +87,9 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
     persistentStep: true,
   },
   step_back: {
-    spine: [-0.05, 0, 0],
-    chest: [-0.03, 0, 0],
-    head: [0.04, 0, 0],
+    spine: [0, 0, 0],
+    chest: [0, 0, 0],
+    head: [0.02, 0, 0],
     stepZ: -0.45,
     persistentStep: true,
   },
@@ -159,9 +159,9 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
     stepZ: 0.22,
   },
   lean_in: {
-    spine: [0.22, 0, 0],
-    chest: [0.18, 0, 0],
-    head: [-0.24, 0.04, 0.04],
+    spine: [0.16, 0, 0],
+    chest: [0.12, 0, 0],
+    head: [-0.1, 0.04, 0.03],
     leftArm: [-0.2, 0, 0.1],
     rightArm: [-0.2, 0, -0.1],
     leftForeArm: [0, -0.45, 0],
@@ -358,6 +358,15 @@ export class ProceduralPoseController {
   }
 
   bind(actor: ActorRig): void {
+    // Restore previous actor's torso & head upright so switching speakers never freezes anyone leaning back
+    if (this.boundActor && this.boundActor !== actor) {
+      for (const boneName of ['Hips', 'Spine', 'Chest', 'Head'] as CanonicalBoneName[]) {
+        const prevBone = this.boundActor.bones[boneName];
+        const prevRest = this.relaxedBaseQuats.get(boneName) ?? this.restQuats.get(boneName);
+        if (prevBone && prevRest) prevBone.quaternion.copy(prevRest);
+      }
+      this.boundActor.update?.(0, false);
+    }
     this.restQuats.clear();
     this.relaxedBaseQuats.clear();
     this.currentQuats.clear();
