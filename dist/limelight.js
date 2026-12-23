@@ -38379,6 +38379,7 @@ class _I {
     O(this, "castModal", null);
     O(this, "createModal", null);
     O(this, "castProfiles", /* @__PURE__ */ new Map());
+    O(this, "cachedBeatSheets", /* @__PURE__ */ new Map());
     O(this, "blinkStates", /* @__PURE__ */ new Map());
     O(this, "lastLookAtUpdateAt", 0);
     O(this, "tmpLookAtPos", new A());
@@ -38993,7 +38994,11 @@ class _I {
   playBeatSheet(e, t, n = {}) {
     this.clearVoicePlanWait(), this.playbackMessageId = e.messageId, this.voicePlanReceivedForMessage = null, this.pendingDialogueSegmentIndices = [], this.waitingForDialogueSegment = !1;
     const i = this.stateStore.get(e.messageId, e.swipeId);
-    this.currentStageState = this.stateStore.createOrClone(e.messageId, e.swipeId, i), this.cutsceneRunner.load(e), this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios()), this.widget.setChapters(
+    if (this.currentStageState = this.stateStore.createOrClone(e.messageId, e.swipeId, i), this.cutsceneRunner.load(e), this.cachedBeatSheets.set(e.messageId, structuredClone(e)), this.cachedBeatSheets.size > 20) {
+      const r = this.cachedBeatSheets.keys().next().value;
+      r !== void 0 && this.cachedBeatSheets.delete(r);
+    }
+    this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios()), this.widget.setChapters(
       e.scenes.map((r) => r.title),
       0
     ), t && t.length > 0 ? (this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0), this.voiceBridge.simulatePlayback(e.messageId, t)) : n.triggerVoice !== !1 ? (this.setPlaybackStatus("playing"), this.customVoiceDetected || this.settings.playbackTrigger === "auto" ? (this.logAction("voice", `holding cutscene start until playback-plan arrives for msg=${e.messageId}`), this.waitingForVoicePlan = !0, this.voicePlanWaitTimer = globalThis.setTimeout(() => {
@@ -39008,9 +39013,9 @@ class _I {
     if (this.playbackStatus === "playing")
       this.clearVoicePlanWait(), this.cutsceneRunner.pause(), this.voiceBridge.stopSimulation(), this.resetAllLipSync(), this.setPlaybackStatus("paused");
     else if (this.pendingMessage) {
-      const e = this.pendingMessage;
-      this.directMessageOrFallback(e).then((t) => {
-        this.playBeatSheet(t, void 0, { triggerVoice: !0 });
+      const e = this.pendingMessage, t = this.cachedBeatSheets.get(e.messageId);
+      t ? this.playBeatSheet(structuredClone(t), void 0, { triggerVoice: !0 }) : this.directMessageOrFallback(e).then((n) => {
+        this.playBeatSheet(n, void 0, { triggerVoice: !0 });
       });
     } else
       this.playBeatSheet(structuredClone(jd), [

@@ -191,6 +191,7 @@ export class LimelightController {
   private castModal: ConfirmCastModal | null = null;
   private createModal: CharacterCreateModal | null = null;
   private readonly castProfiles = new Map<string, AutoCastProfile>();
+  private readonly cachedBeatSheets = new Map<string, DirectorBeatSheet>();
   private readonly blinkStates = new Map<string, { nextBlinkAt: number; blinkStartAt: number; lastWeight: number }>();
   private lastLookAtUpdateAt = 0;
   private readonly tmpLookAtPos = new THREE.Vector3();
@@ -1239,6 +1240,11 @@ export class LimelightController {
     this.currentStageState = this.stateStore.createOrClone(sheet.messageId, sheet.swipeId, prev);
 
     this.cutsceneRunner.load(sheet);
+    this.cachedBeatSheets.set(sheet.messageId, structuredClone(sheet));
+    if (this.cachedBeatSheets.size > 20) {
+      const oldest = this.cachedBeatSheets.keys().next().value;
+      if (oldest !== undefined) this.cachedBeatSheets.delete(oldest);
+    }
     this.widget.setProgressTicks(this.cutsceneRunner.getBeatTickRatios());
     this.widget.setChapters(
       sheet.scenes.map((s) => s.title),
@@ -1287,9 +1293,14 @@ export class LimelightController {
       this.setPlaybackStatus('paused');
     } else if (this.pendingMessage) {
       const msg = this.pendingMessage;
-      void this.directMessageOrFallback(msg).then((sheet) => {
-        this.playBeatSheet(sheet, undefined, { triggerVoice: true });
-      });
+      const cached = this.cachedBeatSheets.get(msg.messageId);
+      if (cached) {
+        this.playBeatSheet(structuredClone(cached), undefined, { triggerVoice: true });
+      } else {
+        void this.directMessageOrFallback(msg).then((sheet) => {
+          this.playBeatSheet(sheet, undefined, { triggerVoice: true });
+        });
+      }
     } else {
       this.playBeatSheet(structuredClone(DEMO_BEAT_SHEET), [
         {
