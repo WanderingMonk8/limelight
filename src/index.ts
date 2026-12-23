@@ -100,6 +100,10 @@ export {
   type UndressStepResult,
 } from './wardrobe/WardrobeManager';
 export {
+  samplePaletteFromImageUrl,
+  applyPaletteToActor,
+} from './quickcast/PaletteSampler';
+export {
   ReferenceGallery,
   createDefaultOverlayTransform,
   type ReferenceImageEntry,

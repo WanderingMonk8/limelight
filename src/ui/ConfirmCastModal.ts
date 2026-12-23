@@ -16,7 +16,10 @@ export interface ConfirmCastModalCallbacks {
   onAddReference?: (actorId: string, file: File) => ReferenceImageEntry;
   onRemoveReference?: (actorId: string, refId: string) => void;
   onToggleOverlay?: (entry: ReferenceImageEntry | null, visible: boolean) => void;
-  onRescanWithReferences?: (actorId: string, refs: ReferenceImageEntry[]) => AutoCastProfile;
+  onRescanWithReferences?: (
+    actorId: string,
+    refs: ReferenceImageEntry[],
+  ) => Promise<AutoCastProfile> | AutoCastProfile;
   onChange?: (profile: AutoCastProfile, dressed: boolean) => void;
   onClose?: () => void;
 }
@@ -137,6 +140,17 @@ export class ConfirmCastModal {
           this.overlayVisible = true;
           this.callbacks.onToggleOverlay?.(added, true);
           this.render();
+          // Also auto-sample palette from the newly added reference image
+          if (this.callbacks.onRescanWithReferences) {
+            const allRefs = this.callbacks.onGetReferences?.(this.profile.actorId) ?? [added];
+            void Promise.resolve(this.callbacks.onRescanWithReferences(this.profile.actorId, allRefs)).then(
+              (updated) => {
+                this.profile = structuredClone(updated);
+                this.emitChange();
+                this.render();
+              },
+            );
+          }
         }
         addInput.value = '';
       });
@@ -213,11 +227,14 @@ export class ConfirmCastModal {
           rescanBtn.style.cssText =
             'padding:4px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.06);color:#d6dceb;font-size:10px;cursor:pointer;';
           rescanBtn.addEventListener('click', () => {
-            this.profile = structuredClone(
+            rescanBtn.textContent = 'Scanning…';
+            void Promise.resolve(
               this.callbacks.onRescanWithReferences!(this.profile.actorId, refs),
-            );
-            this.emitChange();
-            this.render();
+            ).then((updated) => {
+              this.profile = structuredClone(updated);
+              this.emitChange();
+              this.render();
+            });
           });
           refActions.appendChild(rescanBtn);
         }

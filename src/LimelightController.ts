@@ -18,6 +18,7 @@ import { PairedInteractionController } from './interaction/PairedInteractionCont
 import { LocationRegistry } from './spaces/LocationRegistry';
 import { buildRoomTemplate, type MountedRoom } from './spaces/RoomTemplateLoader';
 import { inferAutoCastFromDescription, type AutoCastProfile } from './quickcast/AutoCast';
+import { applyPaletteToActor, samplePaletteFromImageUrl } from './quickcast/PaletteSampler';
 import { ReferenceGallery } from './quickcast/ReferenceGallery';
 import { CameraController } from './stage/CameraController';
 import { IdleUnloadGuard } from './stage/IdleUnloadGuard';
@@ -697,7 +698,24 @@ export class LimelightController {
             this.referenceOverlay.setVisible(false);
           }
         },
-        onRescanWithReferences: (actorId) => getOrCreateProfile(actorId),
+        onRescanWithReferences: async (actorId, refs) => {
+          const base = getOrCreateProfile(actorId);
+          const primaryRef = refs[refs.length - 1] ?? refs[0];
+          if (primaryRef?.url) {
+            const sampled = await samplePaletteFromImageUrl(primaryRef.url, base.palette);
+            base.palette = sampled;
+            base.complexion.baseHex = sampled.skinHex;
+            base.hairTint = sampled.hairBaseHex;
+            base.eyeColor = sampled.irisPrimaryHex;
+          }
+          this.castProfiles.set(actorId, structuredClone(base));
+          const active = this.actors.get(actorId) ?? this.getActiveActor();
+          if (active && base.palette) {
+            applyPaletteToActor(active, base.palette);
+            this.stage.renderOnce();
+          }
+          return base;
+        },
         onChange: (profile, dressed) => {
           const active = this.actors.get(profile.actorId) ?? this.getActiveActor();
           if (active) {
@@ -707,6 +725,9 @@ export class LimelightController {
             active.setWardrobeSlotVisible('underwear', true);
             const scale = profile.heightMeters / Math.max(0.1, active.heightMeters);
             active.root.scale.setScalar(scale);
+            if (profile.palette) {
+              applyPaletteToActor(active, profile.palette);
+            }
             this.stage.renderOnce();
           }
         },
