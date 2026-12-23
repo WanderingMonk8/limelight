@@ -36652,7 +36652,7 @@ class eI {
    */
   applyFraming(e, t, n, i = !0, r = !1) {
     const o = (t == null ? void 0 : t.heightMeters) ?? 1.7, a = this.getBoneWorldPos(t, "Head", 0, o * 0.9, 0, this.tmpVecA), l = this.getBoneWorldPos(t, "Chest", 0, o * 0.72, 0, this.tmpVecB);
-    t ? (t.root.getWorldDirection(this.tmpForward), this.tmpForward.lengthSq() < 1e-4 ? this.tmpForward.set(0, 0, 1) : (this.tmpForward.y = 0, this.tmpForward.normalize())) : this.tmpForward.set(0, 0, 1), this.tmpRight.crossVectors(this.tmpUp, this.tmpForward).normalize();
+    t && !n ? (t.root.getWorldDirection(this.tmpForward), this.tmpForward.lengthSq() < 1e-4 ? this.tmpForward.set(0, 0, 1) : (this.tmpForward.y = 0, this.tmpForward.z = Math.max(0.55, this.tmpForward.z), this.tmpForward.normalize())) : t && n ? (t.root.getWorldDirection(this.tmpForward), this.tmpForward.y = 0, this.tmpForward.x *= 0.38, this.tmpForward.z = Math.max(0.85, Math.abs(this.tmpForward.z)), this.tmpForward.normalize()) : this.tmpForward.set(0, 0, 1), this.tmpRight.crossVectors(this.tmpUp, this.tmpForward).normalize();
     const c = this.tmpVecC, h = new A();
     switch (e) {
       case "wide": {
@@ -36692,7 +36692,7 @@ class eI {
         break;
       }
     }
-    this.clampPositionToBounds(c), r && (this.suppressingControlStart = !0), this.controls.setLookAt(c.x, c.y, c.z, h.x, h.y, h.z, i), r && (this.suppressingControlStart = !1);
+    c.x = Math.max(-2.1, Math.min(2.1, c.x)), c.z = Math.max(0.45, c.z), this.clampPositionToBounds(c), r && (this.suppressingControlStart = !0), this.controls.setLookAt(c.x, c.y, c.z, h.x, h.y, h.z, i), r && (this.suppressingControlStart = !1);
   }
   /**
    * Saves the current camera pose as a named reusable angle.

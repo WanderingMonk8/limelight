@@ -181,14 +181,25 @@ export class CameraController {
     const headPos = this.getBoneWorldPos(primaryActor, 'Head', 0, height * 0.9, 0, this.tmpVecA);
     const chestPos = this.getBoneWorldPos(primaryActor, 'Chest', 0, height * 0.72, 0, this.tmpVecB);
 
-    if (primaryActor) {
+    if (primaryActor && !secondaryActor) {
       primaryActor.root.getWorldDirection(this.tmpForward);
       if (this.tmpForward.lengthSq() < 0.0001) {
         this.tmpForward.set(0, 0, 1);
       } else {
         this.tmpForward.y = 0;
+        // Never let the camera swing behind the z=0 plane into the room's back wall
+        this.tmpForward.z = Math.max(0.55, this.tmpForward.z);
         this.tmpForward.normalize();
       }
+    } else if (primaryActor && secondaryActor) {
+      // In multi-character scenes (actors facing each other at ±60°–90°), keep the camera
+      // on the open front (+Z) side with a subtle bias toward the speaker so it never swings
+      // behind a wall, sofa, or the partner's back.
+      primaryActor.root.getWorldDirection(this.tmpForward);
+      this.tmpForward.y = 0;
+      this.tmpForward.x *= 0.38;
+      this.tmpForward.z = Math.max(0.85, Math.abs(this.tmpForward.z));
+      this.tmpForward.normalize();
     } else {
       this.tmpForward.set(0, 0, 1);
     }
@@ -268,6 +279,9 @@ export class CameraController {
       }
     }
 
+    // Keep camera inside open front half of the room (never behind back wall / furniture)
+    pos.x = Math.max(-2.1, Math.min(2.1, pos.x));
+    pos.z = Math.max(0.45, pos.z);
     this.clampPositionToBounds(pos);
 
     if (internal) this.suppressingControlStart = true;
