@@ -20,6 +20,8 @@ export interface ConfirmCastModalCallbacks {
   onResetToScan: () => AutoCastProfile;
   onImportCustomGlb: () => void;
   onSelectCastMember?: (actorId: string) => AutoCastProfile;
+  onCreateCharacter?: () => void;
+  onDeleteCharacter?: (actorId: string) => void;
   onGetReferences?: (actorId: string) => ReferenceImageEntry[];
   onAddReference?: (actorId: string, file: File) => ReferenceImageEntry;
   onRemoveReference?: (actorId: string, refId: string) => void;
@@ -104,10 +106,10 @@ export class ConfirmCastModal {
     header.append(title, closeBtn);
     card.appendChild(header);
 
-    // Multi-character Cast Switcher strip
-    if (this.castMembers.length > 1 && this.callbacks.onSelectCastMember) {
+    // Multi-character Cast Switcher strip (always visible when creating/managing cast)
+    if (this.callbacks.onSelectCastMember || this.callbacks.onCreateCharacter) {
       const strip = document.createElement('div');
-      strip.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px;';
+      strip.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px;align-items:center;';
       for (const member of this.castMembers) {
         const active = member.actorId === this.profile.actorId;
         const tab = document.createElement('button');
@@ -117,7 +119,8 @@ export class ConfirmCastModal {
           active ? 'rgba(130,168,255,0.6)' : 'rgba(255,255,255,0.14)'
         };background:${active ? 'rgba(82,122,224,0.45)' : 'rgba(255,255,255,0.05)'};color:#eef1f7;font-size:11px;cursor:pointer;`;
         tab.addEventListener('click', () => {
-          this.profile = structuredClone(this.callbacks.onSelectCastMember!(member.actorId));
+          if (!this.callbacks.onSelectCastMember) return;
+          this.profile = structuredClone(this.callbacks.onSelectCastMember(member.actorId));
           const refs = this.callbacks.onGetReferences?.(member.actorId) ?? [];
           this.selectedRefId = refs[0]?.id ?? null;
           this.callbacks.onToggleOverlay?.(refs[0] ?? null, this.overlayVisible);
@@ -126,6 +129,35 @@ export class ConfirmCastModal {
         });
         strip.appendChild(tab);
       }
+
+      if (this.callbacks.onCreateCharacter) {
+        const plusBtn = document.createElement('button');
+        plusBtn.type = 'button';
+        plusBtn.textContent = '+ New';
+        plusBtn.style.cssText =
+          'padding:4px 9px;border-radius:999px;border:1px dashed rgba(130,168,255,0.55);background:rgba(82,122,224,0.12);color:#b8d0ff;font-size:11px;cursor:pointer;';
+        plusBtn.addEventListener('click', () => {
+          this.dispose();
+          this.callbacks.onCreateCharacter?.();
+        });
+        strip.appendChild(plusBtn);
+      }
+
+      if (this.castMembers.length > 1 && this.callbacks.onDeleteCharacter) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.title = `Remove ${this.profile.actorId}`;
+        delBtn.textContent = '🗑';
+        delBtn.style.cssText =
+          'margin-left:auto;padding:3px 6px;border-radius:6px;border:1px solid rgba(255,100,100,0.35);background:rgba(200,50,50,0.18);color:#ffb4b4;font-size:11px;cursor:pointer;';
+        delBtn.addEventListener('click', () => {
+          const targetId = this.profile.actorId;
+          this.dispose();
+          this.callbacks.onDeleteCharacter?.(targetId);
+        });
+        strip.appendChild(delBtn);
+      }
+
       card.appendChild(strip);
     }
 

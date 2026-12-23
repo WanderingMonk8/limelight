@@ -25,6 +25,7 @@ import { CameraController } from './stage/CameraController';
 import { IdleUnloadGuard } from './stage/IdleUnloadGuard';
 import { StageRenderer } from './stage/StageRenderer';
 import { applyShadingStyle, type ShadingStyle } from './stage/toonShading';
+import { CharacterCreateModal } from './ui/CharacterCreateModal';
 import { ConfirmCastModal } from './ui/ConfirmCastModal';
 import { ReferenceOverlay } from './ui/ReferenceOverlay';
 import { WardrobeManager } from './wardrobe/WardrobeManager';
@@ -169,6 +170,7 @@ export class LimelightController {
   private decisionLlm: DecisionLlmFn | null = null;
   private pendingMessage: { messageId: string; swipeId?: string; text: string; castNames?: string[] } | null = null;
   private castModal: ConfirmCastModal | null = null;
+  private createModal: CharacterCreateModal | null = null;
   private readonly castProfiles = new Map<string, AutoCastProfile>();
   private lastCastProfile: AutoCastProfile | null = null;
 
@@ -234,11 +236,9 @@ export class LimelightController {
         this.bus.emit('limelight:redirect-requested', { messageId: this.playbackMessageId });
       },
       onEditCast: () => this.openCastEditor(),
+      onCreateCharacter: () => this.openCharacterCreateModal(null),
       onUploadGlb: (file) => {
-        void this.loadActorFromGLB(file, {
-          actorId: 'primary',
-          displayName: file.name.replace(/\.(glb|gltf)$/i, ''),
-        });
+        this.openCharacterCreateModal(file);
       },
       onSnapshot: () => this.takeSnapshot(),
       onTogglePrivacy: () => this.togglePrivacy(),
@@ -548,11 +548,113 @@ export class LimelightController {
       this.activeActorId = actor.actorId;
       this.poseController.bind(actor);
     }
+    this.arrangeCastPositions();
     this.stage.renderOnce();
     this.bus.emit('limelight:actor-loaded', {
       actorId: actor.actorId,
       source: actor.source,
       heightMeters: actor.heightMeters,
+    });
+  }
+
+  removeActor(actorId: string): boolean {
+    if (this.actors.size <= 1) return false;
+    const existing = this.actors.get(actorId);
+    if (!existing) return false;
+    this.stage.actorsRoot.remove(existing.root);
+    existing.dispose();
+    this.actors.delete(actorId);
+    this.castProfiles.delete(actorId);
+    if (this.activeActorId === actorId) {
+      const next = this.actors.keys().next().value ?? null;
+      this.activeActorId = next;
+      if (next) {
+        const nextRig = this.actors.get(next);
+        if (nextRig) this.poseController.bind(nextRig);
+      }
+    }
+    this.arrangeCastPositions();
+    this.stage.renderOnce();
+    return true;
+  }
+
+  /**
+   * Automatically spaces multiple characters side-by-side so newly added cast
+   * members never stack on top of each other.
+   */
+  arrangeCastPositions(): void {
+    const list = Array.from(this.actors.values());
+    if (list.length === 0) return;
+    if (list.length === 1) {
+      list[0].root.position.x = 0;
+      list[0].root.rotation.y = 0;
+      return;
+    }
+    const spacing = 0.9;
+    const startX = -((list.length - 1) * spacing) / 2;
+    list.forEach((rig, idx) => {
+      rig.root.position.x = startX + idx * spacing;
+      // Gently angle outer actors toward center/camera
+      rig.root.rotation.y = (idx - (list.length - 1) / 2) * -0.14;
+    });
+  }
+
+  openCharacterCreateModal(file: File | null = null): void {
+    if (this.createModal) {
+      this.createModal.dispose();
+      this.createModal = null;
+    }
+    const existingCast = Array.from(this.actors.values()).map((a) => ({
+      actorId: a.actorId,
+      displayName: a.displayName,
+    }));
+
+    this.createModal = new CharacterCreateModal(this.widget.root, {
+      file,
+      existingCast,
+      onCancel: () => {
+        this.createModal = null;
+      },
+      onSubmit: (res) => {
+        this.createModal = null;
+        if (res.file) {
+          void this.loadActorFromGLB(res.file, {
+            actorId: res.actorId,
+            displayName: res.displayName,
+            heightMeters: res.heightMeters,
+          }).then((rig) => {
+            this.activeActorId = rig.actorId;
+            this.poseController.bind(rig);
+            this.cameraController.applyFraming(
+              this.actors.size > 1 ? 'wide' : 'medium_two_shot',
+              this.getActiveActor(),
+              this.getSecondaryActor(),
+              true,
+              true,
+            );
+          });
+        } else {
+          // Create a named placeholder actor without requiring a file
+          const paletteColors = ['#4a628a', '#8a4a62', '#4a8a6d', '#7a624a', '#624a8a'];
+          const color = paletteColors[this.actors.size % paletteColors.length];
+          const placeholder = createPlaceholderActor({
+            actorId: res.actorId,
+            displayName: res.displayName,
+            heightMeters: res.heightMeters,
+            outfitColor: color,
+          });
+          this.registerActor(placeholder);
+          this.activeActorId = placeholder.actorId;
+          this.poseController.bind(placeholder);
+          this.cameraController.applyFraming(
+            this.actors.size > 1 ? 'wide' : 'medium_two_shot',
+            this.getActiveActor(),
+            this.getSecondaryActor(),
+            true,
+            true,
+          );
+        }
+      },
     });
   }
 
@@ -738,6 +840,12 @@ export class LimelightController {
         onSelectCastMember: (actorId) => {
           this.activeActorId = actorId;
           return getOrCreateProfile(actorId);
+        },
+        onCreateCharacter: () => {
+          this.openCharacterCreateModal(null);
+        },
+        onDeleteCharacter: (actorId) => {
+          this.removeActor(actorId);
         },
         onGetReferences: (actorId) => this.referenceGallery.list(actorId),
         onAddReference: (actorId, file) => {
@@ -1064,6 +1172,7 @@ export class LimelightController {
   }
 
   dispose(): void {
+    this.createModal?.dispose();
     this.castModal?.dispose();
     this.referenceOverlay.dispose();
     this.referenceGallery.revokeObjectUrls();

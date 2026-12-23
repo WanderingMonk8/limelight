@@ -116,6 +116,14 @@ export {
 } from './quickcast/ReferenceGallery';
 export { ReferenceOverlay } from './ui/ReferenceOverlay';
 export {
+  CharacterCreateModal,
+  slugifyActorId,
+  suggestNameFromFile,
+  type CharacterCreateResult,
+  type CharacterCreateModalOptions,
+  type ExistingCastChoice,
+} from './ui/CharacterCreateModal';
+export {
   ConfirmCastModal,
   type ConfirmCastModalCallbacks,
   type CastMemberOption,

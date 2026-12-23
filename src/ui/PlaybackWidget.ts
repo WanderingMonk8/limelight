@@ -23,6 +23,7 @@ export interface PlaybackWidgetCallbacks {
   onTogglePinCamera: () => void;
   onRedirect: () => void;
   onEditCast?: () => void;
+  onCreateCharacter?: () => void;
   onUploadGlb: (file: File) => void;
   onSnapshot: () => void;
   onTogglePrivacy: () => void;
@@ -615,6 +616,14 @@ export class PlaybackWidget {
 
     // Scene & Cast section
     const sceneSec = this.makeMenuSection('Scene & Cast');
+    if (this.callbacks.onCreateCharacter) {
+      const addCharBtn = this.makeMenuItem('+ New Character', false, '👤');
+      addCharBtn.addEventListener('click', () => {
+        this.setMenuOpen(false);
+        this.callbacks.onCreateCharacter?.();
+      });
+      sceneSec.appendChild(addCharBtn);
+    }
     if (this.callbacks.onEditCast) {
       const castBtn = this.makeMenuItem('Edit Cast (Quick Cast)', false, '🎭');
       castBtn.addEventListener('click', () => {
