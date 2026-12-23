@@ -681,7 +681,7 @@ export class ProceduralPoseController {
     const deltaQ = new THREE.Quaternion();
 
     const chain: THREE.Bone[] = [lower, upper];
-    for (let iter = 0; iter < 5; iter += 1) {
+    for (let iter = 0; iter < 10; iter += 1) {
       for (const joint of chain) {
         if (!joint.parent) continue;
         joint.getWorldPosition(jointPos);
@@ -692,7 +692,7 @@ export class ProceduralPoseController {
         toEff.normalize();
         toTarget.normalize();
         deltaQ.setFromUnitVectors(toEff, toTarget);
-        const partial = new THREE.Quaternion().slerp(deltaQ, 0.62 * blend);
+        const partial = new THREE.Quaternion().slerp(deltaQ, 0.85 * blend);
 
         joint.parent.getWorldQuaternion(parentWorldQ);
         joint.getWorldQuaternion(boneWorldQ);

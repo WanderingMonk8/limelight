@@ -1911,9 +1911,21 @@ export class LimelightController {
           chestA.getWorldPosition(pA);
           chestB.getWorldPosition(pB);
           const meet = pA.add(pB).multiplyScalar(0.5);
-          meet.y -= 0.12 + Math.sin(elapsedSec * 7.2) * 0.045;
-          ProceduralPoseController.solveRightHandToWorldTarget(a, meet, 1.0);
-          ProceduralPoseController.solveRightHandToWorldTarget(b, meet, 1.0);
+          // Position handshake naturally at lower-chest height with subtle vertical shake
+          meet.y -= 0.16 + Math.sin(elapsedSec * 7.2) * 0.04;
+          // Offset slightly sideways (palm-to-palm gap) along perpendicular right axis
+          const up = new THREE.Vector3(0, 1, 0);
+          const abDir = new THREE.Vector3(dx, 0, dz).normalize();
+          const rightAxis = new THREE.Vector3().crossVectors(abDir, up).normalize();
+          const meetA = meet.clone().addScaledVector(rightAxis, -0.025);
+          const meetB = meet.clone().addScaledVector(rightAxis, 0.025);
+          // Start from natural forward reach pose before CCD IK so elbows bend naturally (never up by cheek)
+          if (a.bones.RightArm) a.bones.RightArm.quaternion.setFromEuler(new THREE.Euler(-0.7, 0, 0.15));
+          if (b.bones.RightArm) b.bones.RightArm.quaternion.setFromEuler(new THREE.Euler(-0.7, 0, 0.15));
+          ProceduralPoseController.solveRightHandToWorldTarget(a, meetA, 1.0);
+          ProceduralPoseController.solveRightHandToWorldTarget(b, meetB, 1.0);
+          a.update?.(0, false);
+          b.update?.(0, false);
         }
       }
       const presetSpring = this.stage.getPreset().secondaryPhysics;

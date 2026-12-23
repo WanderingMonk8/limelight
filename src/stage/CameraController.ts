@@ -338,9 +338,15 @@ export class CameraController {
         case 'slow_dolly_in':
           void this.controls.dolly(deltaSec * 0.06, false);
           break;
-        case 'slow_orbit':
-          void this.controls.rotate(deltaSec * 0.08, 0, false);
+        case 'slow_orbit': {
+          // Gentle bounded pendulum drift in front of the characters (never orbits behind walls/props)
+          const az = this.controls.azimuthAngle;
+          const dir = Math.cos(this.motionElapsed * 0.45);
+          if ((dir > 0 && az < 0.6) || (dir < 0 && az > -0.6)) {
+            void this.controls.rotate(dir * deltaSec * 0.06, 0, false);
+          }
           break;
+        }
         case 'truck_pan':
           void this.controls.truck(deltaSec * 0.08, 0, false);
           break;
