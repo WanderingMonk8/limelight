@@ -171,6 +171,7 @@ export class LimelightController {
   private pendingDialogueSegmentIndices: number[] = [];
   private waitingForDialogueSegment = false;
   private waitingForVoicePlan = false;
+  private voicePlanReceivedForMessage: string | null = null;
   private voicePlanWaitTimer: number | null = null;
   private customVoiceDetected = false;
   private unsubVoiceModeQuery: (() => void) | null = null;
@@ -435,11 +436,16 @@ export class LimelightController {
           this.cutsceneRunner.start(0);
           return;
         }
-        // Start the held cutscene now that TTS audio is synthesized and ready to play
-        if (this.waitingForVoicePlan) {
+        // Start (or restart from beat 0 if the cutscene started early before custom_voice was detected)
+        // right when TTS audio is synthesized and ready to play.
+        const isFirstPlanForMessage = this.voicePlanReceivedForMessage !== plan.messageId;
+        this.voicePlanReceivedForMessage = plan.messageId;
+        if (this.waitingForVoicePlan || (isFirstPlanForMessage && this.playbackMessageId === plan.messageId)) {
           this.waitingForVoicePlan = false;
+          this.waitingForDialogueSegment = false;
           this.setPlaybackStatus('playing');
           this.cutsceneRunner.start(0);
+          return;
         }
         // If we already entered a dialogue beat before the plan arrived, release it now.
         if (this.pendingDialogueSegmentIndices.length > 0) {
@@ -515,6 +521,8 @@ export class LimelightController {
       this.customVoiceDetected = true;
       this.emitVoiceMode();
     });
+    // Broadcast immediately on mount in case custom_voice loaded before Limelight
+    this.emitVoiceMode();
     this.bus.emit('limelight:stage-ready', { preset: this.stage.getPreset().id });
   }
 
@@ -1045,6 +1053,7 @@ export class LimelightController {
   ): void {
     this.clearVoicePlanWait();
     this.playbackMessageId = sheet.messageId;
+    this.voicePlanReceivedForMessage = null;
     this.pendingDialogueSegmentIndices = [];
     this.waitingForDialogueSegment = false;
     const prev = this.stateStore.get(sheet.messageId, sheet.swipeId);
