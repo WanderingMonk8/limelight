@@ -2,6 +2,38 @@ import * as THREE from 'three';
 import type { ActorRig, CanonicalBoneName } from '../types/actor';
 
 const BONE_DOWN = new THREE.Vector3(0, -1, 0);
+const DEG = Math.PI / 180;
+
+/**
+ * Biomechanical sagittal-plane walk-cycle keyframes (0.0 .. 1.0 of a full stride).
+ * Values in degrees:
+ * - hip: +flexion (forward), -extension (backward)
+ * - knee: +flexion (shin bends backward) — double-peaked (loading ~18°, peak swing ~62°)
+ * - ankle: +dorsiflexion (toes up), -plantarflexion (push-off down)
+ */
+const GAIT_HIP_KEYS: Array<[number, number]> = [
+  [0.0, 26], [0.12, 20], [0.3, 0], [0.5, -16], [0.62, -6], [0.73, 14], [0.87, 28], [1.0, 26],
+];
+const GAIT_KNEE_KEYS: Array<[number, number]> = [
+  [0.0, 3], [0.12, 18], [0.32, 4], [0.5, 16], [0.6, 38], [0.73, 62], [0.87, 28], [1.0, 3],
+];
+const GAIT_ANKLE_KEYS: Array<[number, number]> = [
+  [0.0, 0], [0.08, -8], [0.32, 8], [0.52, -14], [0.6, -20], [0.73, -2], [0.87, 2], [1.0, 0],
+];
+
+function sampleCyclicCurve(keys: Array<[number, number]>, phase01: number): number {
+  const t = ((phase01 % 1) + 1) % 1;
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    const [t0, v0] = keys[i];
+    const [t1, v1] = keys[i + 1];
+    if (t >= t0 && t <= t1) {
+      const u = (t - t0) / Math.max(1e-5, t1 - t0);
+      const s = u * u * (3 - 2 * u);
+      return (v0 + (v1 - v0) * s) * DEG;
+    }
+  }
+  return keys[0][1] * DEG;
+}
 
 /**
  * Computes the local quaternion delta that rotates a limb bone toward a desired
@@ -531,25 +563,31 @@ export class ProceduralPoseController {
       actor.root.position.z = this.anchorRootZ + this.currentStepZ + (this.stepTargetWorld ? 0 : this.currentLeanZ);
     }
 
-    // Crisp, natural two-step walk cycle (thigh swing, strong knee bend, ankle flex, hip bob, pelvis twist, arm swing)
+    // Biomechanical 8-phase gait cycle (double-peaked knee, ankle push-off, pelvic drop/twist, double bounce)
     const isStepping = remainingDist > 0.015;
     const stepDir = this.currentAction === 'step_back' ? -1 : 1;
     if (isStepping) {
-      this.walkPhase += dt * 7.8 * stepDir;
+      // ~0.95 full stride cycles per second at natural walking cadence
+      this.walkPhase += dt * 1.15 * stepDir;
     }
-    const walkAmp = isStepping ? Math.min(1, remainingDist / 0.12) : 0;
-    const stepSin = Math.sin(this.walkPhase) * walkAmp;
-    const leftThighRx = -stepSin * 0.56;
-    const rightThighRx = stepSin * 0.56;
-    // Strong knee bend on swing leg + slight bend on stance leg so knees never look locked straight
-    const leftKneeRx = (Math.max(0, stepSin) * 1.05 + 0.18 * walkAmp);
-    const rightKneeRx = (Math.max(0, -stepSin) * 1.05 + 0.18 * walkAmp);
-    // Natural ankle flex opposite the knee bend
-    const leftFootRx = -leftKneeRx * 0.35 + leftThighRx * 0.25;
-    const rightFootRx = -rightKneeRx * 0.35 + rightThighRx * 0.25;
-    const stepArmSwing = stepSin * 0.36;
-    const pelvisTwistY = -stepSin * 0.11;
-    const hipBobY = Math.abs(Math.sin(this.walkPhase)) * 0.032 * walkAmp;
+    const walkAmp = isStepping ? Math.min(1, remainingDist / 0.14) : 0;
+    const leftPhase = this.walkPhase;
+    const rightPhase = this.walkPhase + 0.5; // Exact 180° opposite leg phase
+
+    // VRM right-hand rule (+X = left): thigh forward is -X, knee bend back is +X, toes up is -X
+    const leftThighRx = -sampleCyclicCurve(GAIT_HIP_KEYS, leftPhase) * walkAmp;
+    const rightThighRx = -sampleCyclicCurve(GAIT_HIP_KEYS, rightPhase) * walkAmp;
+    const leftKneeRx = sampleCyclicCurve(GAIT_KNEE_KEYS, leftPhase) * walkAmp;
+    const rightKneeRx = sampleCyclicCurve(GAIT_KNEE_KEYS, rightPhase) * walkAmp;
+    const leftFootRx = -sampleCyclicCurve(GAIT_ANKLE_KEYS, leftPhase) * walkAmp;
+    const rightFootRx = -sampleCyclicCurve(GAIT_ANKLE_KEYS, rightPhase) * walkAmp;
+
+    const strideSin = Math.sin(this.walkPhase * Math.PI * 2) * walkAmp;
+    const stepArmSwing = strideSin * 0.34;
+    const pelvisTwistY = -strideSin * 0.1;
+    const pelvisDropZ = Math.sin(this.walkPhase * Math.PI * 2) * (4 * DEG) * walkAmp;
+    // Double-bounce vertical CoM (lowest at double support 0% / 50%, highest at mid-stance 25% / 75%)
+    const hipBobY = (0.5 - 0.5 * Math.cos(this.walkPhase * Math.PI * 4)) * 0.028 * walkAmp;
     actor.root.position.y = this.anchorRootY + hipBobY;
 
     const breathe = Math.sin(elapsedSec * 1.85);
@@ -593,8 +631,8 @@ export class ProceduralPoseController {
       bone.quaternion.copy(cur);
     };
 
-    // Subtle chest breathing & shoulder rise + pelvis twist during steps + action lean
-    applySmoothedEuler('Hips', 0, pelvisTwistY, 0);
+    // Subtle chest breathing & shoulder rise + pelvis twist/drop during steps + action lean
+    applySmoothedEuler('Hips', 0, pelvisTwistY, pelvisDropZ);
     applySmoothedEuler('Chest', breathe * 0.024, sway * 0.022 - pelvisTwistY * 0.6, 0, pose.chest);
     applySmoothedEuler('Spine', breathe * 0.012, sway * 0.018, sway * 0.012, pose.spine);
 
