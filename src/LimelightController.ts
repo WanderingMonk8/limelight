@@ -1417,6 +1417,10 @@ export class LimelightController {
       this.activeSpeakerId = beat.speaker;
     }
 
+    // Drive expressive body action / gesture from the beat text & emotion
+    const beatEmotion = beat.actors[0]?.emotion;
+    this.poseController.setActionFromBeat(beat.text ?? '', beatEmotion);
+
     // Release the matching dialogue segment in custom_voice (dialogue-only, synced with beats)
     if (beat.kind === 'dialogue' && this.playbackMessageId) {
       const requestedIdx = beat.segmentIndex;
@@ -1475,9 +1479,10 @@ export class LimelightController {
       this.expressionMixer.update(deltaSec, actor);
       this.pairedInteraction.update(deltaSec);
 
-      // Natural relaxed stance, breathing, head idle, and RMS-reactive speaking gestures
+      // Natural relaxed stance, breathing, head idle, beat actions, and RMS-reactive speaking gestures
       if (actor) {
-        const isSpeaking = this.activeSpeakerId === actor.actorId;
+        const isSpeaking =
+          this.activeSpeakerId === actor.actorId || this.currentRms > 0.04;
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms);
         actor.update?.(deltaSec, this.stage.getPreset().secondaryPhysics);
       }

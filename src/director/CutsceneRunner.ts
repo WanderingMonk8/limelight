@@ -20,6 +20,7 @@ export class CutsceneRunner {
   private readonly callbacks: CutsceneRunnerCallbacks;
   private sheet: DirectorBeatSheet | null = null;
   private sceneIndex = 0;
+  private currentBeatIndex = 0;
   private beatTimer: number | null = null;
   private fadeTimer: number | null = null;
   private playing = false;
@@ -88,17 +89,53 @@ export class CutsceneRunner {
 
   /**
    * Called when `custom_voice:segment-start` reports actual audio duration for a dialogue beat.
+   * Updates the beat's duration AND reschedules the active timer so speech never overlaps or stacks.
    */
   updateDialogueDuration(segmentIndex: number, actualDurationMs: number): void {
     if (!this.sheet) return;
-    for (const scene of this.sheet.scenes) {
-      for (const beat of scene.beats) {
+    let updatedCurrent = false;
+    for (let sIdx = 0; sIdx < this.sheet.scenes.length; sIdx += 1) {
+      const scene = this.sheet.scenes[sIdx];
+      for (let bIdx = 0; bIdx < scene.beats.length; bIdx += 1) {
+        const beat = scene.beats[bIdx];
         if (beat.kind === 'dialogue' && beat.segmentIndex === segmentIndex) {
           beat.durationMs = Math.max(400, actualDurationMs);
+          if (sIdx === this.sceneIndex && bIdx === this.currentBeatIndex) {
+            updatedCurrent = true;
+          }
         }
       }
     }
     this.recomputeTotalDuration();
+    if (updatedCurrent) {
+      // Natural 220ms breath pause after speech before advancing to the next action beat
+      this.rescheduleCurrentBeat(Math.max(400, actualDurationMs) + 220);
+    }
+  }
+
+  /**
+   * Reschedules the currently active beat timer (e.g., once `custom_voice:segment-start`
+   * reports the real TTS duration) so dialogue never gets cut off or stacked back-to-back.
+   */
+  rescheduleCurrentBeat(durationMs: number): void {
+    if (!this.playing || !this.sheet) return;
+    const scene = this.sheet.scenes[this.sceneIndex];
+    if (!scene) return;
+    const beatElapsed = Math.max(0, performance.now() - this.activeBeatStartedAt);
+    const totalDur = Math.max(400, durationMs);
+    const remainingMs = Math.max(120, totalDur - beatElapsed);
+
+    if (this.beatTimer !== null) {
+      window.clearTimeout(this.beatTimer);
+      this.beatTimer = null;
+    }
+
+    const activeBeatIdx = this.currentBeatIndex;
+    this.beatTimer = window.setTimeout(() => {
+      if (!this.playing) return;
+      this.elapsedMs += totalDur;
+      this.enterBeat(scene, activeBeatIdx + 1);
+    }, remainingMs);
   }
 
   pause(): void {
@@ -175,6 +212,7 @@ export class CutsceneRunner {
       return;
     }
 
+    this.currentBeatIndex = idx;
     this.activeBeatStartedAt = performance.now();
     this.callbacks.onBeatEnter(beat, scene, idx);
     this.callbacks.onProgress(this.elapsedMs, this.totalDurationMs, this.sceneIndex);
