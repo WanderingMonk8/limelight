@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import limelightCss from './ui/styles.css?inline';
 import { loadAndNormalizeGLB } from './actors/ActorNormalizer';
 import { applyBodyProportionsToActor } from './actors/BodyProportions';
@@ -187,9 +188,38 @@ export class LimelightController {
   private castModal: ConfirmCastModal | null = null;
   private createModal: CharacterCreateModal | null = null;
   private readonly castProfiles = new Map<string, AutoCastProfile>();
-  private readonly blinkStates = new Map<string, { nextBlinkAt: number; blinkStartAt: number }>();
+  private readonly blinkStates = new Map<string, { nextBlinkAt: number; blinkStartAt: number; lastWeight: number }>();
+  private lastLookAtUpdateAt = 0;
+  private readonly tmpLookAtPos = new THREE.Vector3();
   private lastCastProfile: AutoCastProfile | null = null;
   private readonly debugLogs: string[] = [];
+
+  private resolveActorByVoiceSpeaker(
+    speakerIdOrVoice?: string | null,
+    speakerName?: string | null,
+  ): ActorRig | null {
+    const rawCandidates = [speakerName, speakerIdOrVoice].filter(
+      (s): s is string => typeof s === 'string' && s.trim().length > 0,
+    );
+    for (const raw of rawCandidates) {
+      // Exact actorId match first
+      const exact = this.actors.get(raw);
+      if (exact) return exact;
+
+      // Normalize `unconfigured:elena` -> `elena`
+      const cleaned = raw.replace(/^(unconfigured|ghost|cast):/i, '').trim().toLowerCase();
+      if (!cleaned || cleaned === 'narrator') continue;
+      for (const actor of this.actors.values()) {
+        const aid = actor.actorId.toLowerCase();
+        const dname = actor.displayName.toLowerCase();
+        const firstWord = dname.split(/\s+/)[0] ?? '';
+        if (aid === cleaned || dname === cleaned || firstWord === cleaned || dname.includes(cleaned) || cleaned.includes(aid)) {
+          return actor;
+        }
+      }
+    }
+    return null;
+  }
 
   private resetAllLipSync(): void {
     this.currentRms = 0;
@@ -201,12 +231,17 @@ export class LimelightController {
 
   private updateAllActorsBlinkingAndLookAt(elapsedSec: number): void {
     const list = Array.from(this.actors.values());
+    const updateLookAtNow = list.length >= 2 && elapsedSec - this.lastLookAtUpdateAt >= 0.1;
+    if (updateLookAtNow) {
+      this.lastLookAtUpdateAt = elapsedSec;
+    }
+
     for (let i = 0; i < list.length; i += 1) {
       const actor = list[i];
-      // Independent natural blinking per character (every 2.6–5.4s, 150ms curve)
+      // Independent natural blinking per character (only push blendshape when changed!)
       let state = this.blinkStates.get(actor.actorId);
       if (!state) {
-        state = { nextBlinkAt: elapsedSec + 1.2 + Math.random() * 2.8, blinkStartAt: -10 };
+        state = { nextBlinkAt: elapsedSec + 1.2 + Math.random() * 2.8, blinkStartAt: -10, lastWeight: 0 };
         this.blinkStates.set(actor.actorId, state);
       }
       if (elapsedSec >= state.nextBlinkAt) {
@@ -218,17 +253,19 @@ export class LimelightController {
       if (blinkAge >= 0 && blinkAge < 0.15) {
         blinkWeight = Math.sin((blinkAge / 0.15) * Math.PI);
       }
-      actor.setBlendshape('eyeBlinkLeft', blinkWeight);
-      actor.setBlendshape('eyeBlinkRight', blinkWeight);
+      if (Math.abs(blinkWeight - state.lastWeight) > 0.01) {
+        state.lastWeight = blinkWeight;
+        actor.setBlendshape('eyeBlinkLeft', blinkWeight);
+        actor.setBlendshape('eyeBlinkRight', blinkWeight);
+      }
 
-      // Mutual eye contact via VRM lookAt in multi-character scenes
-      if (list.length >= 2 && actor.setLookAtTarget) {
+      // Throttled (10 Hz) mutual eye contact via VRM lookAt with zero allocations
+      if (updateLookAtNow && actor.setLookAtTarget) {
         const partner = list[(i + 1) % list.length];
         const headBone = partner.bones.Head;
         if (headBone) {
-          const targetPos = headBone.position.clone();
-          headBone.getWorldPosition(targetPos);
-          actor.setLookAtTarget(targetPos);
+          headBone.getWorldPosition(this.tmpLookAtPos);
+          actor.setLookAtTarget(this.tmpLookAtPos);
         }
       }
     }
@@ -535,7 +572,23 @@ export class LimelightController {
         }
       },
       onSegmentStart: (seg) => {
-        this.activeSpeakerId = seg.speaker;
+        const matched = this.resolveActorByVoiceSpeaker(seg.speakerId ?? seg.speaker, seg.speakerName);
+        if (matched) {
+          if (this.activeActorId !== matched.actorId) {
+            this.resetAllLipSync();
+          }
+          this.activeActorId = matched.actorId;
+          this.activeSpeakerId = matched.actorId;
+          this.poseController.ensureBound(matched);
+          const other = Array.from(this.actors.values()).find((a) => a !== matched) ?? null;
+          this.logAction(
+            'voice',
+            `segment-start idx=${seg.index} speakerName=${seg.speakerName ?? seg.speaker} -> actor=${matched.actorId} dur=${seg.durationMs}ms`,
+          );
+          this.cameraController.applyAutoShot('closeup', 'slow_orbit', matched, other, true);
+        } else {
+          this.activeSpeakerId = seg.speaker;
+        }
         this.cutsceneRunner.updateDialogueDuration(seg.index, seg.durationMs);
         if (seg.emotion) {
           this.expressionMixer.setBaseEmotion(seg.emotion);
@@ -544,7 +597,10 @@ export class LimelightController {
       onAudioFrame: (frame) => {
         this.currentRms = frame.rms;
         this.expressionMixer.setLipSyncRms(frame.rms);
-        const speakerRig = this.actors.get(frame.speaker) ?? this.getActiveActor();
+        const speakerRig =
+          this.resolveActorByVoiceSpeaker(frame.speaker, null) ??
+          this.actors.get(frame.speaker) ??
+          this.getActiveActor();
         for (const actor of this.actors.values()) {
           actor.setLipSync(actor === speakerRig ? frame.rms : 0);
         }
@@ -1759,8 +1815,12 @@ export class LimelightController {
           this.activeSpeakerId === actor.actorId || this.currentRms > 0.04;
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
       }
+      const presetSpring = this.stage.getPreset().secondaryPhysics;
+      const presetId = this.stage.getPreset().id;
       for (const rig of this.actors.values()) {
-        rig.update?.(deltaSec, this.stage.getPreset().secondaryPhysics);
+        // Keep secondary spring-bone physics only on the active actor under `balanced` to avoid CPU spikes
+        const enableSprings = presetSpring && (presetId === 'high' || presetId === 'ultra' || rig === actor);
+        rig.update?.(deltaSec, enableSprings);
       }
     }
 

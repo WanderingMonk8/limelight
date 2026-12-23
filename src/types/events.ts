@@ -12,6 +12,8 @@ export interface CustomVoiceCastMember {
 export interface CustomVoicePlaybackSegment {
   index: number;
   speaker: string;
+  speakerId?: string;
+  speakerName?: string;
   text: string;
   isNarrator: boolean;
   emotion?: string;
@@ -44,6 +46,8 @@ export interface CustomVoiceSegmentStartPayload {
   messageId: string;
   index: number;
   speaker: string;
+  speakerId?: string;
+  speakerName?: string;
   emotion?: string;
   durationMs: number;
 }

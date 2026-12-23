@@ -514,21 +514,25 @@ export class ProceduralPoseController {
       actor.root.position.z = this.anchorRootZ + this.currentStepZ + (this.stepTargetWorld ? 0 : this.currentLeanZ);
     }
 
-    // Clear, natural two-step walk cycle (thigh swing, knee bend, hip bob, pelvis twist, arm swing)
+    // Crisp, natural two-step walk cycle (thigh swing, strong knee bend, ankle flex, hip bob, pelvis twist, arm swing)
     const isStepping = remainingDist > 0.015;
     const stepDir = this.currentAction === 'step_back' ? -1 : 1;
     if (isStepping) {
-      this.walkPhase += dt * 8.2 * stepDir;
+      this.walkPhase += dt * 7.8 * stepDir;
     }
     const walkAmp = isStepping ? Math.min(1, remainingDist / 0.12) : 0;
     const stepSin = Math.sin(this.walkPhase) * walkAmp;
-    const leftThighRx = -stepSin * 0.52;
-    const rightThighRx = stepSin * 0.52;
-    const leftKneeRx = Math.max(0, stepSin) * 0.68;
-    const rightKneeRx = Math.max(0, -stepSin) * 0.68;
-    const stepArmSwing = stepSin * 0.34;
-    const pelvisTwistY = -stepSin * 0.09;
-    const hipBobY = Math.abs(Math.sin(this.walkPhase)) * 0.028 * walkAmp;
+    const leftThighRx = -stepSin * 0.56;
+    const rightThighRx = stepSin * 0.56;
+    // Strong knee bend on swing leg + slight bend on stance leg so knees never look locked straight
+    const leftKneeRx = (Math.max(0, stepSin) * 1.05 + 0.18 * walkAmp);
+    const rightKneeRx = (Math.max(0, -stepSin) * 1.05 + 0.18 * walkAmp);
+    // Natural ankle flex opposite the knee bend
+    const leftFootRx = -leftKneeRx * 0.35 + leftThighRx * 0.25;
+    const rightFootRx = -rightKneeRx * 0.35 + rightThighRx * 0.25;
+    const stepArmSwing = stepSin * 0.36;
+    const pelvisTwistY = -stepSin * 0.11;
+    const hipBobY = Math.abs(Math.sin(this.walkPhase)) * 0.032 * walkAmp;
     actor.root.position.y = this.anchorRootY + hipBobY;
 
     const breathe = Math.sin(elapsedSec * 1.85);
@@ -607,11 +611,13 @@ export class ProceduralPoseController {
       -breathe * 0.02 - rightGesture * 0.35,
       pose.rightArm,
     );
-    // Natural alternating leg stride while stepping forward (smoothly settles back to standing)
+    // Natural alternating leg stride & ankle flex while stepping (smoothly settles back to standing)
     applySmoothedEuler('LeftUpLeg', leftThighRx, 0, 0);
     applySmoothedEuler('RightUpLeg', rightThighRx, 0, 0);
     applySmoothedEuler('LeftLeg', leftKneeRx, 0, 0);
     applySmoothedEuler('RightLeg', rightKneeRx, 0, 0);
+    applySmoothedEuler('LeftFoot', leftFootRx, 0, 0);
+    applySmoothedEuler('RightFoot', rightFootRx, 0, 0);
     // Elbow hinge bend on Y-axis (left negative Y, right positive Y bends forward in VRM space)
     applySmoothedEuler(
       'LeftForeArm',
