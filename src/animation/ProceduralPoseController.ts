@@ -49,6 +49,7 @@ export type ProceduralActionPose =
   | 'neutral'
   | 'step_forward'
   | 'step_back'
+  | 'handshake'
   | 'wave'
   | 'shy_chest'
   | 'look_away'
@@ -91,6 +92,12 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
     head: [0.04, 0, 0],
     stepZ: -0.45,
     persistentStep: true,
+  },
+  handshake: {
+    rightArm: [-0.75, 0.1, -0.05],
+    rightForeArm: [0, 0.45, 0],
+    chest: [0.08, 0, 0],
+    spine: [0.05, 0, 0],
   },
   wave: {
     // Raise right upper arm outward & up, bend right elbow forward/up
@@ -181,6 +188,7 @@ const ACTION_POSES: Record<ProceduralActionPose, PoseOffsets> = {
 };
 
 const ACTION_MATCHERS: Array<{ pose: ProceduralActionPose; regex: RegExp }> = [
+  { pose: 'handshake', regex: /\b(handshake|shake\w*\s+hands|shares?\s+a\s+(?:warm\s+)?handshake|takes?\s+\w+'?s\s+hand)\b/i },
   { pose: 'step_forward', regex: /\b(step\w*\s+(?:closer|forward)|walk\w*\s+(?:closer|forward|over)|mov\w*\s+closer|approach\w*)\b/i },
   { pose: 'step_back', regex: /\b(step\w*\s+back|back\w*\s+away|retreat\w*|pull\w*\s+back)\b/i },
   { pose: 'wave', regex: /\b(wave\w*|hello|hey there|greet\w*)\b/i },
@@ -644,6 +652,56 @@ export class ProceduralPoseController {
 
     // Natural relaxed finger curl (never flat/rigid straight fingers)
     this.updateFingerCurl(actor, elapsedSec, isSpeaking, rms, poseAlpha);
+  }
+
+  /**
+   * Public world-space CCD IK helper pulling a single actor's right palm (`RightHand`)
+   * directly onto an arbitrary world-space target (used for paired handshakes so both
+   * palms genuinely meet and shake up and down together).
+   */
+  static solveRightHandToWorldTarget(
+    actor: ActorRig,
+    target: THREE.Vector3,
+    weight = 1,
+  ): void {
+    const upper = actor.bones.RightArm;
+    const lower = actor.bones.RightForeArm;
+    const hand = actor.bones.RightHand;
+    if (!upper || !lower || !hand) return;
+    const blend = Math.max(0, Math.min(1, weight));
+    if (blend < 0.02) return;
+
+    actor.root.updateMatrixWorld(true);
+    const jointPos = new THREE.Vector3();
+    const effPos = new THREE.Vector3();
+    const toEff = new THREE.Vector3();
+    const toTarget = new THREE.Vector3();
+    const parentWorldQ = new THREE.Quaternion();
+    const boneWorldQ = new THREE.Quaternion();
+    const deltaQ = new THREE.Quaternion();
+
+    const chain: THREE.Bone[] = [lower, upper];
+    for (let iter = 0; iter < 5; iter += 1) {
+      for (const joint of chain) {
+        if (!joint.parent) continue;
+        joint.getWorldPosition(jointPos);
+        hand.getWorldPosition(effPos);
+        toEff.subVectors(effPos, jointPos);
+        toTarget.subVectors(target, jointPos);
+        if (toEff.lengthSq() < 1e-6 || toTarget.lengthSq() < 1e-6) continue;
+        toEff.normalize();
+        toTarget.normalize();
+        deltaQ.setFromUnitVectors(toEff, toTarget);
+        const partial = new THREE.Quaternion().slerp(deltaQ, 0.62 * blend);
+
+        joint.parent.getWorldQuaternion(parentWorldQ);
+        joint.getWorldQuaternion(boneWorldQ);
+        const nextWorldQ = partial.multiply(boneWorldQ);
+        const nextLocalQ = parentWorldQ.invert().multiply(nextWorldQ);
+        joint.quaternion.copy(nextLocalQ);
+        joint.updateMatrixWorld(true);
+      }
+    }
   }
 
   /**

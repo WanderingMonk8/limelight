@@ -176,6 +176,9 @@ export class LimelightController {
   private waitingForDialogueSegment = false;
   private waitingForVoicePlan = false;
   private voicePlanReceivedForMessage: string | null = null;
+  private voiceAudioActive = false;
+  private pendingSceneEnd = false;
+  private pendingSceneEndTimer: number | null = null;
   private voicePlanWaitTimer: number | null = null;
   private customVoiceDetected = false;
   private unsubVoiceModeQuery: (() => void) | null = null;
@@ -433,8 +436,6 @@ export class LimelightController {
         }
       },
       onComplete: () => {
-        this.resetAllLipSync();
-        this.widget.setFadeBlack(false);
         // Release any remaining gated dialogue segments so custom_voice never hangs
         if (this.playbackMessageId && this.pendingDialogueSegmentIndices.length > 0) {
           for (const idx of this.pendingDialogueSegmentIndices) {
@@ -446,6 +447,23 @@ export class LimelightController {
         if (this.currentStageState) {
           this.stateStore.set(this.currentStageState);
         }
+        // Hold off showing "Play Scene" overlay until custom_voice finishes audible playback
+        if (this.voiceAudioActive) {
+          this.pendingSceneEnd = true;
+          if (this.pendingSceneEndTimer !== null) globalThis.clearTimeout(this.pendingSceneEndTimer);
+          this.pendingSceneEndTimer = globalThis.setTimeout(() => {
+            if (this.pendingSceneEnd) {
+              this.pendingSceneEnd = false;
+              this.voiceAudioActive = false;
+              this.resetAllLipSync();
+              this.widget.setFadeBlack(false);
+              this.setPlaybackStatus('ended');
+            }
+          }, 12000) as unknown as number;
+          return;
+        }
+        this.resetAllLipSync();
+        this.widget.setFadeBlack(false);
         this.setPlaybackStatus('ended');
       },
     });
@@ -456,6 +474,8 @@ export class LimelightController {
       },
       onPlaybackPlan: (plan) => {
         this.customVoiceDetected = true;
+        this.voiceAudioActive = true;
+        this.pendingSceneEnd = false;
         if (this.voicePlanWaitTimer !== null) {
           globalThis.clearTimeout(this.voicePlanWaitTimer);
           this.voicePlanWaitTimer = null;
@@ -610,8 +630,15 @@ export class LimelightController {
         }
       },
       onPlaybackEnd: () => {
+        this.voiceAudioActive = false;
+        if (this.pendingSceneEndTimer !== null) {
+          globalThis.clearTimeout(this.pendingSceneEndTimer);
+          this.pendingSceneEndTimer = null;
+        }
         this.resetAllLipSync();
-        if (!this.cutsceneRunner.getSheet()) {
+        if (this.pendingSceneEnd || !this.cutsceneRunner.getSheet()) {
+          this.pendingSceneEnd = false;
+          this.widget.setFadeBlack(false);
           this.setPlaybackStatus('ended');
         }
       },
@@ -1821,6 +1848,24 @@ export class LimelightController {
           actor.setLipSync(this.currentRms);
         }
         this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
+      }
+      // Paired handshake: pull BOTH actors' right palms to the exact midpoint with vertical shake motion
+      if (this.poseController.getActionPose() === 'handshake' && this.actors.size >= 2) {
+        const pair = Array.from(this.actors.values());
+        const a = pair[0];
+        const b = pair[1];
+        const chestA = a.bones.Chest ?? a.bones.Spine;
+        const chestB = b.bones.Chest ?? b.bones.Spine;
+        if (chestA && chestB) {
+          const pA = new THREE.Vector3();
+          const pB = new THREE.Vector3();
+          chestA.getWorldPosition(pA);
+          chestB.getWorldPosition(pB);
+          const meet = pA.add(pB).multiplyScalar(0.5);
+          meet.y -= 0.14 + Math.sin(elapsedSec * 7.2) * 0.045;
+          ProceduralPoseController.solveRightHandToWorldTarget(a, meet, 0.92);
+          ProceduralPoseController.solveRightHandToWorldTarget(b, meet, 0.92);
+        }
       }
       const presetSpring = this.stage.getPreset().secondaryPhysics;
       const presetId = this.stage.getPreset().id;

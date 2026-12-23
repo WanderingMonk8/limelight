@@ -253,14 +253,45 @@ function attachVrmCapabilities(rig: ActorRig, vrm: VRM): void {
   if (vrm.expressionManager) {
     const baseSetBlendshape = rig.setBlendshape;
     const baseSetLipSync = rig.setLipSync;
-    rig.lipSyncMode = 'morph';
+    const exprNames = Array.isArray(vrm.expressionManager.expressions)
+      ? vrm.expressionManager.expressions.map((e) => e.expressionName)
+      : [];
+    const exprLookup = new Map<string, string>();
+    for (const n of exprNames) {
+      exprLookup.set(n.toLowerCase(), n);
+    }
+    const resolveExprs = (candidates: string[]): string[] => {
+      const matched: string[] = [];
+      for (const c of candidates) {
+        const hit = exprLookup.get(c.toLowerCase());
+        if (hit && !matched.includes(hit)) matched.push(hit);
+      }
+      return matched;
+    };
+
+    const blinkExprs = resolveExprs([
+      'blink', 'blinkleft', 'blinkright', 'eyeclose', 'eyeblink', 'fcl_eye_close', 'mabataki',
+    ]);
+    const mouthExprs = resolveExprs([
+      'aa', 'a', 'oh', 'mouthopen', 'jawopen', 'fcl_mth_a', 'vrc.v_aa', 'あ',
+    ]);
+
+    if (typeof console !== 'undefined' && typeof console.debug === 'function') {
+      console.debug(
+        `[Limelight] Model "${rig.displayName}" (${rig.actorId}) expressions=[${exprNames.join(', ')}] blink=[${blinkExprs.join(', ')}] mouth=[${mouthExprs.join(', ')}] morphCount=${rig.blendshapes.size}`,
+      );
+    }
+
+    rig.lipSyncMode = mouthExprs.length > 0 || rig.blendshapes.size > 0 ? 'morph' : rig.lipSyncMode;
     rig.setBlendshape = (name: string, weight: number) => {
       const clamped = Math.max(0, Math.min(1, weight));
       const vrmExpr = CANONICAL_TO_VRM_EXPRESSION[name] ?? name;
       vrm.expressionManager?.setValue(vrmExpr, clamped);
-      // Many VRoid/VRM models only define combined `blink` instead of separate blinkLeft/blinkRight
       if (name === 'eyeBlinkLeft' || name === 'eyeBlinkRight') {
         vrm.expressionManager?.setValue('blink', clamped);
+        for (const expr of blinkExprs) {
+          vrm.expressionManager?.setValue(expr, clamped);
+        }
       }
       baseSetBlendshape(name, clamped);
     };
@@ -269,6 +300,9 @@ function attachVrmCapabilities(rig: ActorRig, vrm: VRM): void {
       const open = clamped * 0.95;
       vrm.expressionManager?.setValue('aa', open);
       vrm.expressionManager?.setValue('a', open);
+      for (const expr of mouthExprs) {
+        vrm.expressionManager?.setValue(expr, open);
+      }
       baseSetLipSync(clamped);
     };
   }
