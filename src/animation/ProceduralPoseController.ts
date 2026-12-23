@@ -761,7 +761,7 @@ export class ProceduralPoseController {
     const deltaQ = new THREE.Quaternion();
 
     const chain: THREE.Bone[] = [lower, upper];
-    for (let iter = 0; iter < 10; iter += 1) {
+    for (let iter = 0; iter < 8; iter += 1) {
       for (const joint of chain) {
         if (!joint.parent) continue;
         joint.getWorldPosition(jointPos);
@@ -772,13 +772,20 @@ export class ProceduralPoseController {
         toEff.normalize();
         toTarget.normalize();
         deltaQ.setFromUnitVectors(toEff, toTarget);
-        const partial = new THREE.Quaternion().slerp(deltaQ, 0.85 * blend);
+        const partial = new THREE.Quaternion().slerp(deltaQ, 0.45 * blend);
 
         joint.parent.getWorldQuaternion(parentWorldQ);
         joint.getWorldQuaternion(boneWorldQ);
         const nextWorldQ = partial.multiply(boneWorldQ);
         const nextLocalQ = parentWorldQ.invert().multiply(nextWorldQ);
         joint.quaternion.copy(nextLocalQ);
+
+        // Enforce anatomical socket limits after every IK step so shoulders never dislocate
+        const maxAngle = joint === upper ? 1.55 : 1.9;
+        const identity = new THREE.Quaternion();
+        if (joint.quaternion.angleTo(identity) > maxAngle) {
+          joint.quaternion.slerp(identity, 1 - maxAngle / joint.quaternion.angleTo(identity));
+        }
         joint.updateMatrixWorld(true);
       }
     }
@@ -935,6 +942,21 @@ export class ProceduralPoseController {
 
     enforceSide(actor.bones.LeftArm, actor.bones.LeftForeArm, actor.bones.LeftHand, 1);
     enforceSide(actor.bones.RightArm, actor.bones.RightForeArm, actor.bones.RightHand, -1);
+
+    // Final body-integrity clamp: keep shoulders & elbows within natural anatomical cones
+    // so arms can never twist past the socket or visually detach from the torso.
+    const identity = new THREE.Quaternion();
+    const clampJoint = (bone: THREE.Bone | undefined, maxRad: number) => {
+      if (!bone) return;
+      const angle = bone.quaternion.angleTo(identity);
+      if (angle > maxRad && angle > 1e-4) {
+        bone.quaternion.slerp(identity, 1 - maxRad / angle);
+      }
+    };
+    clampJoint(actor.bones.LeftArm, 1.55);
+    clampJoint(actor.bones.RightArm, 1.55);
+    clampJoint(actor.bones.LeftForeArm, 1.9);
+    clampJoint(actor.bones.RightForeArm, 1.9);
   }
 
   /**

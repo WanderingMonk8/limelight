@@ -1919,11 +1919,10 @@ export class LimelightController {
           const rightAxis = new THREE.Vector3().crossVectors(abDir, up).normalize();
           const meetA = meet.clone().addScaledVector(rightAxis, -0.025);
           const meetB = meet.clone().addScaledVector(rightAxis, 0.025);
-          // Start from natural forward reach pose before CCD IK so elbows bend naturally (never up by cheek)
-          if (a.bones.RightArm) a.bones.RightArm.quaternion.setFromEuler(new THREE.Euler(-0.7, 0, 0.15));
-          if (b.bones.RightArm) b.bones.RightArm.quaternion.setFromEuler(new THREE.Euler(-0.7, 0, 0.15));
-          ProceduralPoseController.solveRightHandToWorldTarget(a, meetA, 1.0);
-          ProceduralPoseController.solveRightHandToWorldTarget(b, meetB, 1.0);
+          ProceduralPoseController.solveRightHandToWorldTarget(a, meetA, 0.9);
+          ProceduralPoseController.solveRightHandToWorldTarget(b, meetB, 0.9);
+          ProceduralPoseController.enforceTorsoSelfCollision(a);
+          ProceduralPoseController.enforceTorsoSelfCollision(b);
           a.update?.(0, false);
           b.update?.(0, false);
         }
