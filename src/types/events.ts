@@ -83,10 +83,17 @@ export interface LimelightCameraModePayload {
   pinned: boolean;
 }
 
+export interface LimelightVoiceModePayload {
+  active: boolean;
+  skipNarrator: boolean;
+  manualSegmentAdvance: boolean;
+}
+
 export interface LimelightEvents {
   // Outgoing to custom_voice
   'custom_voice:play-message': CustomVoicePlayMessagePayload;
   'custom_voice:play-segment': CustomVoicePlaySegmentPayload;
+  'limelight:voice-mode': LimelightVoiceModePayload;
 
   // Incoming from custom_voice
   'custom_voice:cast-updated': CustomVoiceCastUpdatedPayload;
@@ -94,6 +101,7 @@ export interface LimelightEvents {
   'custom_voice:segment-start': CustomVoiceSegmentStartPayload;
   'custom_voice:audio-frame': CustomVoiceAudioFramePayload;
   'custom_voice:playback-end': CustomVoicePlaybackEndPayload;
+  'limelight:voice-mode-query': Record<string, never>;
 
   // Limelight internal / public events
   'limelight:stage-ready': LimelightStageReadyPayload;
