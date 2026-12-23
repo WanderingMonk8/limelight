@@ -243,6 +243,7 @@ export class ProceduralPoseController {
   private readonly restQuats = new Map<CanonicalBoneName, THREE.Quaternion>();
   private readonly relaxedBaseQuats = new Map<CanonicalBoneName, THREE.Quaternion>();
   private readonly currentQuats = new Map<CanonicalBoneName, THREE.Quaternion>();
+  private readonly fingerCurlState = new Map<string, number>();
   private boundActor: ActorRig | null = null;
   private currentAction: ProceduralActionPose = 'neutral';
   private actionBlend = 0;
@@ -309,6 +310,7 @@ export class ProceduralPoseController {
     this.restQuats.clear();
     this.relaxedBaseQuats.clear();
     this.currentQuats.clear();
+    this.fingerCurlState.clear();
     this.boundActor = actor;
     this.anchorRootZ = actor.root.position.z;
     this.anchorRootY = actor.root.position.y;
@@ -576,5 +578,147 @@ export class ProceduralPoseController {
       0,
       waveOsc * targetWeight,
     );
+
+    // Palm-to-target CCD IK for self-contact poses ("hand on chest", "hand on chin")
+    if (this.actionTargetBlend > 0 && (this.currentAction === 'shy_chest' || this.currentAction === 'think')) {
+      this.applySelfContactArmIK(actor, this.currentAction, this.actionBlend);
+    }
+
+    // Natural relaxed finger curl (never flat/rigid straight fingers)
+    this.updateFingerCurl(actor, elapsedSec, isSpeaking, rms, poseAlpha);
+  }
+
+  /**
+   * World-space CCD IK solver pulling the right palm (`RightHand`) directly onto
+   * the actor's chest (`shy_chest`) or chin (`think`), automatically adapting to
+   * any VRM height, shoulder width, chest size, or arm length.
+   */
+  private applySelfContactArmIK(
+    actor: ActorRig,
+    action: 'shy_chest' | 'think',
+    weight: number,
+  ): void {
+    const upper = actor.bones.RightArm;
+    const lower = actor.bones.RightForeArm;
+    const hand = actor.bones.RightHand;
+    const chest = actor.bones.Chest ?? actor.bones.Spine;
+    const head = actor.bones.Head;
+    if (!upper || !lower || !hand || (!chest && !head)) return;
+
+    const blend = Math.max(0, Math.min(1, weight));
+    if (blend < 0.02) return;
+
+    actor.root.updateMatrixWorld(true);
+
+    // Compute character forward vector (+Z rotated by root world yaw)
+    const rootQuat = new THREE.Quaternion();
+    actor.root.getWorldQuaternion(rootQuat);
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(rootQuat).normalize();
+    const up = new THREE.Vector3(0, 1, 0);
+    const left = new THREE.Vector3(1, 0, 0).applyQuaternion(rootQuat).normalize();
+
+    const target = new THREE.Vector3();
+    if (action === 'shy_chest' && chest) {
+      chest.getWorldPosition(target);
+      target
+        .addScaledVector(forward, 0.145)
+        .addScaledVector(up, 0.05)
+        .addScaledVector(left, 0.03);
+    } else if (action === 'think' && head) {
+      head.getWorldPosition(target);
+      target
+        .addScaledVector(forward, 0.125)
+        .addScaledVector(up, -0.055)
+        .addScaledVector(left, -0.015);
+    } else {
+      return;
+    }
+
+    const jointPos = new THREE.Vector3();
+    const effPos = new THREE.Vector3();
+    const toEff = new THREE.Vector3();
+    const toTarget = new THREE.Vector3();
+    const parentWorldQ = new THREE.Quaternion();
+    const boneWorldQ = new THREE.Quaternion();
+    const deltaQ = new THREE.Quaternion();
+
+    const chain: THREE.Bone[] = [lower, upper];
+    for (let iter = 0; iter < 5; iter += 1) {
+      for (const joint of chain) {
+        if (!joint.parent) continue;
+        joint.getWorldPosition(jointPos);
+        hand.getWorldPosition(effPos);
+        toEff.subVectors(effPos, jointPos);
+        toTarget.subVectors(target, jointPos);
+        if (toEff.lengthSq() < 1e-6 || toTarget.lengthSq() < 1e-6) continue;
+        toEff.normalize();
+        toTarget.normalize();
+        deltaQ.setFromUnitVectors(toEff, toTarget);
+        const partial = new THREE.Quaternion().slerp(deltaQ, 0.58 * blend);
+
+        joint.parent.getWorldQuaternion(parentWorldQ);
+        joint.getWorldQuaternion(boneWorldQ);
+        const nextWorldQ = partial.multiply(boneWorldQ);
+        const nextLocalQ = parentWorldQ.invert().multiply(nextWorldQ);
+        joint.quaternion.copy(nextLocalQ);
+        joint.updateMatrixWorld(true);
+      }
+    }
+  }
+
+  /**
+   * Drives natural resting, speaking, and pose-aware finger curl across VRM finger chains.
+   */
+  private updateFingerCurl(
+    actor: ActorRig,
+    elapsedSec: number,
+    isSpeaking: boolean,
+    rms: number,
+    alpha: number,
+  ): void {
+    const fingers = actor.fingerBones;
+    if (!fingers) return;
+
+    const baseCurl =
+      this.currentAction === 'tense_angry'
+        ? 1.05
+        : this.currentAction === 'wave' || this.currentAction === 'reach_out'
+          ? 0.08
+          : this.currentAction === 'shy_chest'
+            ? 0.14
+            : this.currentAction === 'shrug'
+              ? 0.18
+              : 0.28;
+    const talkFlex = isSpeaking ? Math.sin(elapsedSec * 4.2) * 0.06 + rms * 0.08 : 0;
+
+    const applySide = (list: Array<{ name: string; bone: THREE.Bone }>, sideSign: number) => {
+      for (const { name, bone } of list) {
+        // Progressive natural curl from index -> little finger (and subtle thumb curve)
+        let factor = 1.0;
+        if (/Index/i.test(name)) factor = 0.72;
+        else if (/Middle/i.test(name)) factor = 0.95;
+        else if (/Ring/i.test(name)) factor = 1.15;
+        else if (/Little/i.test(name)) factor = 1.32;
+        else if (/Thumb/i.test(name)) factor = 0.45;
+
+        const isProximal = /Proximal|Metacarpal/i.test(name);
+        const segmentScale = isProximal ? 1.0 : 0.78;
+        const target = Math.max(0.04, Math.min(1.35, (baseCurl + talkFlex) * factor * segmentScale));
+
+        const prev = this.fingerCurlState.get(name) ?? target;
+        const next = prev + (target - prev) * alpha;
+        this.fingerCurlState.set(name, next);
+
+        if (/Thumb/i.test(name)) {
+          bone.quaternion.setFromEuler(new THREE.Euler(0, sideSign * next * 0.65, sideSign * next * 0.35));
+        } else {
+          // VRM normalized fingers curl inward around Z (left negative Z, right positive Z)
+          bone.quaternion.setFromEuler(new THREE.Euler(0, 0, -sideSign * next));
+        }
+      }
+    };
+
+    applySide(fingers.left, 1);
+    applySide(fingers.right, -1);
   }
 }

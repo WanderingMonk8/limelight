@@ -219,6 +219,34 @@ function attachVrmCapabilities(rig: ActorRig, vrm: VRM): void {
         rig.bones[canonical] = node as unknown as THREE.Bone;
       }
     }
+
+    // Collect normalized finger bones so hands curl naturally instead of staying flat/rigid
+    const leftFingerNames: VRMHumanBoneName[] = [
+      'leftThumbMetacarpal', 'leftThumbProximal', 'leftThumbDistal',
+      'leftIndexProximal', 'leftIndexIntermediate', 'leftIndexDistal',
+      'leftMiddleProximal', 'leftMiddleIntermediate', 'leftMiddleDistal',
+      'leftRingProximal', 'leftRingIntermediate', 'leftRingDistal',
+      'leftLittleProximal', 'leftLittleIntermediate', 'leftLittleDistal',
+    ];
+    const rightFingerNames: VRMHumanBoneName[] = [
+      'rightThumbMetacarpal', 'rightThumbProximal', 'rightThumbDistal',
+      'rightIndexProximal', 'rightIndexIntermediate', 'rightIndexDistal',
+      'rightMiddleProximal', 'rightMiddleIntermediate', 'rightMiddleDistal',
+      'rightRingProximal', 'rightRingIntermediate', 'rightRingDistal',
+      'rightLittleProximal', 'rightLittleIntermediate', 'rightLittleDistal',
+    ];
+    const collect = (names: VRMHumanBoneName[]) =>
+      names
+        .map((name) => {
+          const node = vrm.humanoid?.getNormalizedBoneNode(name);
+          return node ? { name, bone: node as unknown as THREE.Bone } : null;
+        })
+        .filter((x): x is { name: VRMHumanBoneName; bone: THREE.Bone } => x !== null);
+    const left = collect(leftFingerNames);
+    const right = collect(rightFingerNames);
+    if (left.length > 0 || right.length > 0) {
+      rig.fingerBones = { left, right };
+    }
   }
 
   // Prefer native VRM ExpressionManager for lip-sync & moods

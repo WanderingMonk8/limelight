@@ -58,6 +58,11 @@ export interface ActorRig {
   heightMeters: number;
   /** Canonical mapped bone references. */
   bones: CanonicalBoneMap;
+  /** Optional mapped finger bones (e.g. VRM normalized finger chain) for natural hand curl. */
+  fingerBones?: {
+    left: Array<{ name: string; bone: THREE.Bone }>;
+    right: Array<{ name: string; bone: THREE.Bone }>;
+  };
   /** Unrecognized secondary/physics bones preserved intact. */
   secondaryBones: THREE.Bone[];
   /** Blendshape bindings keyed by canonical ARKit/VRM channel name. */
