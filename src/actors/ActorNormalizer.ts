@@ -79,13 +79,13 @@ const BLENDSHAPE_ALIASES: Record<string, string> = {
 };
 
 const WARDROBE_KEYWORDS: Array<[WardrobeSlot, string[]]> = [
-  ['outerwear', ['jacket', 'coat', 'hoodie', 'blazer', 'cardigan', 'outerwear', 'sweater']],
+  ['outerwear', ['jacket', 'coat', 'hoodie', 'blazer', 'cardigan', 'outerwear', 'sweater', 'outer']],
   ['full_body', ['dress', 'jumpsuit', 'robe', 'gown', 'onepiece', 'full_body', 'bodysuit']],
-  ['underwear', ['underwear', 'bra', 'panties', 'briefs', 'boxers', 'lingerie', 'undies']],
+  ['underwear', ['underwear', 'bra', 'panties', 'briefs', 'boxers', 'lingerie', 'undies', 'inner']],
   ['legwear', ['stocking', 'tight', 'sock', 'legging', 'fishnet', 'legwear']],
   ['shoes', ['shoe', 'sneaker', 'boot', 'heel', 'loafer', 'sandal', 'slipper', 'footwear']],
-  ['top', ['shirt', 'tshirt', 'tank', 'blouse', 'top', 'vest', 'crop']],
-  ['bottom', ['pant', 'jean', 'slack', 'short', 'skirt', 'trouser', 'bottom']],
+  ['top', ['shirt', 'tshirt', 'tank', 'blouse', 'top', 'vest', 'crop', 'tops']],
+  ['bottom', ['pant', 'jean', 'slack', 'short', 'skirt', 'trouser', 'bottom', 'bottoms']],
 ];
 
 function stripRigPrefix(rawName: string): string {
@@ -367,9 +367,13 @@ export function normalizeActorModel(
         }
       }
 
-      // Tag wardrobe sub-meshes (explicit override first, then name heuristic)
+      // Tag wardrobe sub-meshes (explicit override first, then mesh name, then material name for VRoid splits)
       const overrideSlot = options.wardrobeTagOverrides?.[mesh.name];
-      const detectedSlot = overrideSlot ?? detectWardrobeSlot(mesh.name);
+      const matNameMatch = mats
+        .map((m) => (m && typeof m === 'object' ? (m as { name?: string }).name ?? '' : ''))
+        .find((n) => detectWardrobeSlot(n) !== null);
+      const detectedSlot =
+        overrideSlot ?? detectWardrobeSlot(mesh.name) ?? (matNameMatch ? detectWardrobeSlot(matNameMatch) : null);
       if (detectedSlot) {
         let list = wardrobeMeshes.get(detectedSlot);
         if (!list) {

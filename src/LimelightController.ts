@@ -27,6 +27,7 @@ import { StageRenderer } from './stage/StageRenderer';
 import { applyShadingStyle, type ShadingStyle } from './stage/toonShading';
 import { ConfirmCastModal } from './ui/ConfirmCastModal';
 import { ReferenceOverlay } from './ui/ReferenceOverlay';
+import { WardrobeManager } from './wardrobe/WardrobeManager';
 import type { ActorRig, NormalizeActorOptions } from './types/actor';
 import type { CustomVoicePlaybackSegment } from './types/events';
 import type {
@@ -143,6 +144,7 @@ export class LimelightController {
   readonly idleGuard: IdleUnloadGuard;
   readonly referenceGallery: ReferenceGallery;
   readonly referenceOverlay: ReferenceOverlay;
+  readonly wardrobeManager: WardrobeManager;
   readonly widget: PlaybackWidget;
   readonly stage: StageRenderer;
   readonly cameraController: CameraController;
@@ -191,6 +193,7 @@ export class LimelightController {
     this.expressionMixer = new ExpressionMixer();
     this.poseController = new ProceduralPoseController();
     this.pairedInteraction = new PairedInteractionController();
+    this.wardrobeManager = new WardrobeManager();
     // Default 10-minute idle VRAM guard; protects local LLM memory when stage is unused
     this.idleGuard = new IdleUnloadGuard(10 * 60 * 1000, () => {
       if (this.mountedRoom) {
@@ -773,6 +776,31 @@ export class LimelightController {
           }
           return base;
         },
+        onGetWardrobeSlots: (actorId) => {
+          const active = this.actors.get(actorId) ?? this.getActiveActor();
+          if (!active) return [];
+          return Array.from(active.wardrobeMeshes.keys()).map((slot) => {
+            const cfg = this.wardrobeManager.getConfig(slot);
+            return {
+              slot,
+              visible: cfg.visible,
+              color: cfg.primaryColor,
+              opacity: cfg.opacity,
+            };
+          });
+        },
+        onUpdateWardrobeSlot: (actorId, slot, patch) => {
+          const active = this.actors.get(actorId) ?? this.getActiveActor();
+          this.wardrobeManager.setGarment(slot, {
+            ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
+            ...(patch.color !== undefined ? { primaryColor: patch.color } : {}),
+            ...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),
+          });
+          if (active) {
+            this.wardrobeManager.applyToActor(active, { keepClothedPrivacy: this.keepClothed });
+            this.stage.renderOnce();
+          }
+        },
         onChange: (profile, dressed) => {
           const active = this.actors.get(profile.actorId) ?? this.getActiveActor();
           if (active) {
@@ -948,6 +976,36 @@ export class LimelightController {
         this.currentStageState = this.stateStore.applyPropsPatch(
           this.currentStageState,
           beat.propsPatch,
+        );
+      }
+    }
+
+    // Apply v1.0 animated undressing cues (occlusion hide + optional dropped clothes prop)
+    for (const undress of beat.undress) {
+      const rig = this.actors.get(undress.actorId) ?? this.getActiveActor();
+      const res = this.wardrobeManager.evaluateUndressProgress(
+        undress.actorId,
+        undress.slot,
+        0.85,
+        { dropProp: undress.dropProp },
+      );
+      if (rig) {
+        this.wardrobeManager.applyToActor(rig, { keepClothedPrivacy: this.keepClothed });
+      }
+      if (res.dropPropOp) {
+        this.mountedRoom?.applyPropsPatch([res.dropPropOp]);
+        if (this.currentStageState) {
+          this.currentStageState = this.stateStore.applyPropsPatch(
+            this.currentStageState,
+            [res.dropPropOp],
+          );
+        }
+      }
+      if (this.currentStageState) {
+        this.currentStageState = this.stateStore.updateActor(
+          this.currentStageState,
+          undress.actorId,
+          { visibleLayers: this.wardrobeManager.getVisibleLayers() },
         );
       }
     }

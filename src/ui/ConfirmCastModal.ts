@@ -1,6 +1,14 @@
 import { BODY_MORPH_KEYS, BODY_PRESETS, type BodyMorphKey } from '../actors/BodyMorphBaker';
 import type { AutoCastProfile, BaseMeshId, FaceMode } from '../quickcast/AutoCast';
 import type { ReferenceImageEntry } from '../quickcast/ReferenceGallery';
+import type { WardrobeSlot } from '../types/actor';
+
+export interface DetectedWardrobeSlotInfo {
+  slot: WardrobeSlot;
+  visible: boolean;
+  color: string;
+  opacity?: number;
+}
 
 export interface CastMemberOption {
   actorId: string;
@@ -20,6 +28,12 @@ export interface ConfirmCastModalCallbacks {
     actorId: string,
     refs: ReferenceImageEntry[],
   ) => Promise<AutoCastProfile> | AutoCastProfile;
+  onGetWardrobeSlots?: (actorId: string) => DetectedWardrobeSlotInfo[];
+  onUpdateWardrobeSlot?: (
+    actorId: string,
+    slot: WardrobeSlot,
+    patch: { visible?: boolean; color?: string; opacity?: number },
+  ) => void;
   onChange?: (profile: AutoCastProfile, dressed: boolean) => void;
   onClose?: () => void;
 }
@@ -259,6 +273,75 @@ export class ConfirmCastModal {
       this.emitChange();
     });
     card.appendChild(clothToggle);
+
+    // Live sub-mesh Wardrobe Slot controls (multi-layer toggling, tint, legwear opacity)
+    if (this.callbacks.onGetWardrobeSlots && this.callbacks.onUpdateWardrobeSlot) {
+      const slots = this.callbacks.onGetWardrobeSlots(this.profile.actorId);
+      const slotBox = document.createElement('div');
+      slotBox.style.cssText =
+        'margin-bottom:10px;padding:8px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:rgba(0,0,0,0.2);';
+      const heading = document.createElement('div');
+      heading.style.cssText = 'font-size:11px;font-weight:600;color:#b8c6e0;margin-bottom:6px;';
+      heading.textContent = `Wardrobe Layers (${slots.length})`;
+      slotBox.appendChild(heading);
+
+      if (slots.length === 0) {
+        const hint = document.createElement('div');
+        hint.style.cssText = 'font-size:10px;color:#8f9bb4;line-height:1.4;';
+        hint.textContent =
+          'No separate clothing layers detected. Split clothing by material in Blender or name meshes with slot keywords (top, bottom, dress, shoes, etc.).';
+        slotBox.appendChild(hint);
+      } else {
+        for (const info of slots) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:6px;margin-bottom:4px;';
+          const toggle = document.createElement('input');
+          toggle.type = 'checkbox';
+          toggle.checked = info.visible;
+          toggle.addEventListener('change', () => {
+            this.callbacks.onUpdateWardrobeSlot?.(this.profile.actorId, info.slot, {
+              visible: toggle.checked,
+            });
+            this.render();
+          });
+          const lbl = document.createElement('span');
+          lbl.style.cssText = 'flex:1;font-size:11px;text-transform:capitalize;';
+          lbl.textContent = info.slot.replace(/_/g, ' ');
+          const picker = document.createElement('input');
+          picker.type = 'color';
+          picker.value = info.color;
+          picker.style.cssText = 'width:26px;height:20px;border:none;background:none;cursor:pointer;padding:0;';
+          picker.addEventListener('input', () => {
+            this.callbacks.onUpdateWardrobeSlot?.(this.profile.actorId, info.slot, {
+              color: picker.value,
+            });
+          });
+          row.append(toggle, lbl, picker);
+          slotBox.appendChild(row);
+
+          if (info.slot === 'legwear') {
+            const opRow = document.createElement('label');
+            opRow.style.cssText = 'display:flex;align-items:center;gap:6px;margin:0 0 4px 20px;font-size:10px;color:#9aa6be;';
+            opRow.textContent = 'Sheer';
+            const opInput = document.createElement('input');
+            opInput.type = 'range';
+            opInput.min = '0.2';
+            opInput.max = '1';
+            opInput.step = '0.05';
+            opInput.value = String(info.opacity ?? 0.65);
+            opInput.style.flex = '1';
+            opInput.addEventListener('input', () => {
+              this.callbacks.onUpdateWardrobeSlot?.(this.profile.actorId, info.slot, {
+                opacity: parseFloat(opInput.value),
+              });
+            });
+            opRow.appendChild(opInput);
+            slotBox.appendChild(opRow);
+          }
+        }
+      }
+      card.appendChild(slotBox);
+    }
 
     // Base mesh select
     card.appendChild(

@@ -33,6 +33,11 @@ describe('ActorNormalizer', () => {
     expect(detectWardrobeSlot('lace_bra_set')).toBe('underwear');
     expect(detectWardrobeSlot('sheer_stockings')).toBe('legwear');
     expect(detectWardrobeSlot('leather_boots_pair')).toBe('shoes');
+    expect(detectWardrobeSlot('F00_000_00_Onepiece_00_CLOTH')).toBe('full_body');
+    expect(detectWardrobeSlot('F00_000_00_Tops_01_CLOTH')).toBe('top');
+    expect(detectWardrobeSlot('F00_000_00_Bottoms_01_CLOTH')).toBe('bottom');
+    expect(detectWardrobeSlot('F00_000_00_Shoes_01_CLOTH')).toBe('shoes');
+    expect(detectWardrobeSlot('F00_000_00_Socks_01_CLOTH')).toBe('legwear');
     expect(detectWardrobeSlot('body_skin')).toBeNull();
   });
 
