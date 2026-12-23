@@ -952,20 +952,65 @@ export class ProceduralPoseController {
     enforceSide(actor.bones.LeftArm, actor.bones.LeftForeArm, actor.bones.LeftHand, 1);
     enforceSide(actor.bones.RightArm, actor.bones.RightForeArm, actor.bones.RightHand, -1);
 
-    // Final body-integrity clamp: keep shoulders & elbows within natural anatomical cones
-    // so arms can never twist past the socket or visually detach from the torso.
-    const identity = new THREE.Quaternion();
-    const clampJoint = (bone: THREE.Bone | undefined, maxRad: number) => {
+    // Full-body anatomical joint-limit clamps (every major joint in the rig)
+    ProceduralPoseController.clampAllJointLimits(actor);
+  }
+
+  /**
+   * Enforces realistic human range-of-motion (ROM) limits across every major body joint
+   * (`Hips`, `Spine`, `Chest`, `Neck`, `Head`, shoulders/arms, elbows, wrists/hands,
+   * thighs, knees, and ankles/feet) so no action or IK pass can ever bend a joint unnaturally.
+   */
+  static clampAllJointLimits(actor: ActorRig): void {
+    const tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+    const clampAxis = (
+      bone: THREE.Bone | undefined,
+      rx: [number, number],
+      ry: [number, number],
+      rz: [number, number],
+    ) => {
       if (!bone) return;
-      const angle = bone.quaternion.angleTo(identity);
-      if (angle > maxRad && angle > 1e-4) {
-        bone.quaternion.slerp(identity, 1 - maxRad / angle);
+      tmpEuler.setFromQuaternion(bone.quaternion, 'XYZ');
+      const cx = Math.max(rx[0], Math.min(rx[1], tmpEuler.x));
+      const cy = Math.max(ry[0], Math.min(ry[1], tmpEuler.y));
+      const cz = Math.max(rz[0], Math.min(rz[1], tmpEuler.z));
+      if (cx !== tmpEuler.x || cy !== tmpEuler.y || cz !== tmpEuler.z) {
+        tmpEuler.set(cx, cy, cz, 'XYZ');
+        bone.quaternion.setFromEuler(tmpEuler);
       }
     };
-    clampJoint(actor.bones.LeftArm, 1.55);
-    clampJoint(actor.bones.RightArm, 1.55);
-    clampJoint(actor.bones.LeftForeArm, 1.9);
-    clampJoint(actor.bones.RightForeArm, 1.9);
+
+    const b = actor.bones;
+    // Core torso & head
+    clampAxis(b.Hips, [-0.35, 0.35], [-0.45, 0.45], [-0.22, 0.22]);
+    clampAxis(b.Spine, [-0.25, 0.55], [-0.45, 0.45], [-0.28, 0.28]);
+    clampAxis(b.Chest, [-0.22, 0.45], [-0.45, 0.45], [-0.25, 0.25]);
+    clampAxis(b.Neck, [-0.35, 0.42], [-0.65, 0.65], [-0.3, 0.3]);
+    clampAxis(b.Head, [-0.45, 0.52], [-1.05, 1.05], [-0.42, 0.42]);
+
+    // Shoulders / upper arms (within natural socket cone)
+    clampAxis(b.LeftArm, [-1.45, 1.45], [-1.05, 1.05], [-1.45, 1.45]);
+    clampAxis(b.RightArm, [-1.45, 1.45], [-1.05, 1.05], [-1.45, 1.45]);
+
+    // Elbows (strictly one-way hinge on Y in VRM space; prevent backward hyper-extension)
+    clampAxis(b.LeftForeArm, [-0.25, 0.25], [-1.95, 0.15], [-0.75, 0.75]);
+    clampAxis(b.RightForeArm, [-0.25, 0.25], [-0.15, 1.95], [-0.75, 0.75]);
+
+    // Wrists / hands (prevent impossible palm flips/twists)
+    clampAxis(b.LeftHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
+    clampAxis(b.RightHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
+
+    // Legs / hips (thigh)
+    clampAxis(b.LeftUpLeg, [-1.25, 0.55], [-0.55, 0.55], [-0.45, 0.45]);
+    clampAxis(b.RightUpLeg, [-1.25, 0.55], [-0.55, 0.55], [-0.45, 0.45]);
+
+    // Knees (strictly one-way hinge; never bend forward!)
+    clampAxis(b.LeftLeg, [0.0, 2.05], [-0.15, 0.15], [-0.08, 0.08]);
+    clampAxis(b.RightLeg, [0.0, 2.05], [-0.15, 0.15], [-0.08, 0.08]);
+
+    // Ankles / feet
+    clampAxis(b.LeftFoot, [-0.55, 0.65], [-0.28, 0.28], [-0.25, 0.25]);
+    clampAxis(b.RightFoot, [-0.55, 0.65], [-0.28, 0.28], [-0.25, 0.25]);
   }
 
   /**

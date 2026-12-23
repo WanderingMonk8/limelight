@@ -1923,6 +1923,13 @@ export class LimelightController {
               0.22,
             );
           }
+          // Vertical handshake palm orientation (palm-to-palm facing inward across midline)
+          if (rig.bones.RightHand) {
+            rig.bones.RightHand.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.42)),
+              0.22,
+            );
+          }
           if (rig.bones.Spine) {
             rig.bones.Spine.quaternion.slerp(new THREE.Quaternion(), 0.25);
           }
