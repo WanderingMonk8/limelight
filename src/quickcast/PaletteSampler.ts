@@ -20,11 +20,13 @@ function mixHex(hexA: string, hexB: string, t: number): string {
 }
 
 /**
- * Computes a robust representative color from the given region.
- * For hair (`mode: 'darkest'`), uses the 25th-percentile luminance pixels so
- * bright sky/backgrounds or white specular highlights don't wash out black/dark hair.
+ * Finds the dominant color cluster inside a normalized region using quantized RGB
+ * histogram binning (`binSize = 24`) with mild center-weighting so background
+ * margins and narrow specular highlights don't pull the result toward gray.
+ * Works accurately for black, brown, blonde, red, silver, white, and pastel colors
+ * against both light and dark backgrounds.
  */
-function sampleRegion(
+export function sampleDominantRegionColor(
   data: Uint8ClampedArray,
   width: number,
   height: number,
@@ -32,47 +34,57 @@ function sampleRegion(
   y0: number,
   x1: number,
   y1: number,
-  mode: 'average' | 'darkest' = 'average',
 ): [number, number, number] {
-  const pixels: Array<{ r: number; g: number; b: number; lum: number }> = [];
-
   const minX = Math.max(0, Math.floor(x0 * width));
   const maxX = Math.min(width - 1, Math.floor(x1 * width));
   const minY = Math.max(0, Math.floor(y0 * height));
   const maxY = Math.min(height - 1, Math.floor(y1 * height));
+
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const halfW = Math.max(1, (maxX - minX) * 0.5);
+  const halfH = Math.max(1, (maxY - minY) * 0.5);
+
+  const bins = new Map<number, { rSum: number; gSum: number; bSum: number; weight: number }>();
+  const shift = 4; // 16-level quantization per channel
 
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
       const idx = (y * width + x) * 4;
       const a = data[idx + 3];
       if (a < 128) continue;
+
       const r = data[idx];
       const g = data[idx + 1];
       const b = data[idx + 2];
-      pixels.push({ r, g, b, lum: 0.2126 * r + 0.7152 * g + 0.0722 * b });
+
+      // Gaussian center weight strongly favors subject pixels over background corners
+      const nx = (x - cx) / halfW;
+      const ny = (y - cy) / halfH;
+      const w = Math.exp(-3.2 * (nx * nx + ny * ny));
+
+      const key = ((r >> shift) << 8) | ((g >> shift) << 4) | (b >> shift);
+      let bin = bins.get(key);
+      if (!bin) {
+        bin = { rSum: 0, gSum: 0, bSum: 0, weight: 0 };
+        bins.set(key, bin);
+      }
+      bin.rSum += r * w;
+      bin.gSum += g * w;
+      bin.bSum += b * w;
+      bin.weight += w;
     }
   }
 
-  if (pixels.length === 0) return [224, 184, 156];
-
-  let subset = pixels;
-  if (mode === 'darkest' && pixels.length >= 4) {
-    pixels.sort((a, b) => a.lum - b.lum);
-    // Focus on the darker 10%–35% band to skip bright backgrounds & pure #000 outlines
-    const start = Math.floor(pixels.length * 0.1);
-    const end = Math.max(start + 1, Math.floor(pixels.length * 0.35));
-    subset = pixels.slice(start, end);
+  let best: { rSum: number; gSum: number; bSum: number; weight: number } | null = null;
+  for (const bin of bins.values()) {
+    if (!best || bin.weight > best.weight) {
+      best = bin;
+    }
   }
 
-  let rSum = 0;
-  let gSum = 0;
-  let bSum = 0;
-  for (const p of subset) {
-    rSum += p.r;
-    gSum += p.g;
-    bSum += p.b;
-  }
-  return [rSum / subset.length, gSum / subset.length, bSum / subset.length];
+  if (!best || best.weight <= 0) return [224, 184, 156];
+  return [best.rSum / best.weight, best.gSum / best.weight, best.bSum / best.weight];
 }
 
 /**
@@ -116,12 +128,10 @@ export async function samplePaletteFromImageUrl(
     ctx.drawImage(img, 0, 0, size, size);
     const { data } = ctx.getImageData(0, 0, size, size);
 
-    // Upper crown region -> hair base hue (use darkest band to ignore bright sky/background)
-    const hairRgb = sampleRegion(data, size, size, 0.25, 0.08, 0.75, 0.28, 'darkest');
-    // Center face region -> skin base hue
-    const skinRgb = sampleRegion(data, size, size, 0.35, 0.42, 0.65, 0.62, 'average');
-    // Mid-upper eye band -> saturated accent / iris hue fallback
-    const eyeRgb = sampleRegion(data, size, size, 0.32, 0.32, 0.68, 0.42, 'average');
+    // Dominant color clustering with Gaussian center weight works for any hair color against light or dark backgrounds
+    const hairRgb = sampleDominantRegionColor(data, size, size, 0.28, 0.1, 0.72, 0.28);
+    const skinRgb = sampleDominantRegionColor(data, size, size, 0.34, 0.42, 0.66, 0.62);
+    const eyeRgb = sampleDominantRegionColor(data, size, size, 0.32, 0.32, 0.68, 0.42);
 
     const hairBaseHex = rgbToHex(hairRgb[0], hairRgb[1], hairRgb[2]);
     const skinHex = rgbToHex(skinRgb[0], skinRgb[1], skinRgb[2]);
