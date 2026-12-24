@@ -1890,9 +1890,18 @@ export class LimelightController {
       `kind=${beat.kind} actions=[${actions.join(' -> ')}] emotion=${beatEmotion ?? 'none'} dur=${beat.durationMs}ms text=${JSON.stringify((beat.text ?? '').slice(0, 90))}`,
     );
     const activeRig = this.getActiveActor();
-    const playedVrma = activeRig ? this.motionPlayer.play(activeRig, actions[0]) : false;
-    if (playedVrma) {
-      this.logAction('motion', `playing .vrma "${actions[0]}" on ${activeRig?.actorId}`);
+    const playedClip = activeRig
+      ? this.motionPlayer.play(activeRig, actions[0], {
+          text: beat.text ?? '',
+          emotion: beatEmotion,
+          durationSec: Math.max(1.2, beat.durationMs / 1000),
+        })
+      : false;
+    if (playedClip) {
+      this.logAction(
+        'motion',
+        `playing clip "${this.motionPlayer.getActiveClipName(activeRig!.actorId)}" on ${activeRig?.actorId}`,
+      );
     } else {
       this.poseController.setActionPose(actions[0]);
     }
@@ -1903,7 +1912,16 @@ export class LimelightController {
         this.cutsceneRunner.scheduleCue(i * sliceMs, () => {
           this.logAction('pose', `sequence step ${i + 1}/${actions.length} -> ${nextPose}`);
           const rig = this.getActiveActor();
-          if (!(rig && this.motionPlayer.play(rig, nextPose))) {
+          if (
+            !(
+              rig &&
+              this.motionPlayer.play(rig, nextPose, {
+                text: beat.text ?? '',
+                emotion: beatEmotion,
+                durationSec: Math.max(1.0, sliceMs / 1000),
+              })
+            )
+          ) {
             this.poseController.setActionPose(nextPose);
           }
         });

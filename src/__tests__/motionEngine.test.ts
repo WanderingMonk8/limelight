@@ -49,11 +49,25 @@ describe('Hybrid Motion Engine (VRMA + optional sidecar)', () => {
     }
   });
 
-  it('tracks clip library state cleanly in MotionPlayer', () => {
+  it('includes built-in core clips and synthesizes generic clips for arbitrary RP text', () => {
     const player = new MotionPlayer();
-    expect(player.hasClip('wave')).toBe(false);
-    expect(player.listClips()).toEqual([]);
+    expect(player.hasClip('wave')).toBe(true);
+    expect(player.hasClip('walk')).toBe(true);
+    expect(player.hasClip('handshake')).toBe(true);
+    expect(player.listClips().length).toBeGreaterThanOrEqual(15);
+    expect(player.listVrmaClips()).toEqual([]);
     expect(player.isPlayingClip('aria')).toBe(false);
     player.dispose();
+  });
+
+  it('synthesizes multi-keyframe generic specs for uncovered actions', async () => {
+    const { synthesizeGenericClipSpec } = await import('../animation/GenericMotionEngine');
+    const bow = synthesizeGenericClipSpec('She bows politely and slowly.', 'calm', 2.4);
+    expect(bow.tracks.Spine?.length).toBeGreaterThanOrEqual(3);
+    expect(bow.tracks.Head?.length).toBeGreaterThanOrEqual(3);
+
+    const clap = synthesizeGenericClipSpec('She claps excitedly!', 'happy', 2.0);
+    expect(clap.tracks.LeftForeArm?.length).toBeGreaterThanOrEqual(4);
+    expect(clap.tracks.RightForeArm?.length).toBeGreaterThanOrEqual(4);
   });
 });

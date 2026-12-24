@@ -2,12 +2,22 @@ import * as THREE from 'three';
 import type { VRM } from '@pixiv/three-vrm';
 import type { VRMAnimation } from '@pixiv/three-vrm-animation';
 import type { ActorRig } from '../types/actor';
+import {
+  BUILT_IN_CLIP_SPECS,
+  compileClipSpecForActor,
+  listBuiltInClipNames,
+} from './BuiltInClipFactory';
+import { synthesizeGenericClipSpec } from './GenericMotionEngine';
 import { buildClipForVrm, loadVrmAnimation } from './VrmaLoader';
 
 export interface PlayMotionOptions {
   loop?: boolean;
   fadeSec?: number;
   timeScale?: number;
+  /** Optional raw sentence text & emotion used by the generic fallback synthesizer. */
+  text?: string;
+  emotion?: string;
+  durationSec?: number;
 }
 
 interface ActorMixerState {
@@ -18,19 +28,20 @@ interface ActorMixerState {
 }
 
 /**
- * Manages per-actor `THREE.AnimationMixer` instances for `.vrma` motion-capture clips
- * with smooth crossfading across any compliant `@pixiv/three-vrm` rig.
+ * Manages per-actor `THREE.AnimationMixer` instances with priority fallback:
+ * 1) User-imported or sidecar `.vrma` mocap clips
+ * 2) Built-in 16-clip core starter pack (`BuiltInClipFactory`)
+ * 3) On-demand generic semantic clip synthesizer (`GenericMotionEngine`)
  */
 export class MotionPlayer {
   private readonly library = new Map<string, VRMAnimation>();
   private readonly actors = new Map<string, ActorMixerState>();
 
-  /** Register a parsed `VRMAnimation` under a canonical action name (e.g. `wave`, `walk`, `hug`). */
+  /** Register a parsed `VRMAnimation` under a canonical action name (overrides built-in clip). */
   registerAnimation(actionName: string, animation: VRMAnimation): void {
     const key = actionName.trim().toLowerCase();
     if (!key) return;
     this.library.set(key, animation);
-    // Invalidate per-actor cached clips for this action so new uploads take effect immediately
     for (const state of this.actors.values()) {
       state.clips.delete(key);
     }
@@ -42,15 +53,24 @@ export class MotionPlayer {
     this.registerAnimation(actionName, anim);
   }
 
+  /** True if an imported/sidecar `.vrma` OR built-in clip exists for `actionName`. */
   hasClip(actionName: string): boolean {
-    return this.library.has(actionName.trim().toLowerCase());
+    const key = actionName.trim().toLowerCase();
+    return this.library.has(key) || key in BUILT_IN_CLIP_SPECS;
   }
 
+  /** Lists all available clips (imported `.vrma` + built-in starter pack). */
   listClips(): string[] {
+    const all = new Set<string>([...listBuiltInClipNames(), ...this.library.keys()]);
+    return Array.from(all).sort();
+  }
+
+  /** Lists only user-imported or sidecar `.vrma` clips. */
+  listVrmaClips(): string[] {
     return Array.from(this.library.keys()).sort();
   }
 
-  /** Returns true when the given actor is currently driven by a `.vrma` clip. */
+  /** Returns true when the given actor is currently driven by an active mixer clip. */
   isPlayingClip(actorId: string): boolean {
     const state = this.actors.get(actorId);
     return Boolean(state?.activeAction && state.activeAction.isRunning());
@@ -60,35 +80,66 @@ export class MotionPlayer {
     return this.actors.get(actorId)?.activeName ?? null;
   }
 
-  /**
-   * Crossfades the actor into the requested `.vrma` clip.
-   * Returns `false` if the clip is not in the library or the actor isn't a native VRM.
-   */
-  play(actor: ActorRig, actionName: string, options: PlayMotionOptions = {}): boolean {
-    const key = actionName.trim().toLowerCase();
-    const anim = this.library.get(key);
-    const vrm = actor.vrm as VRM | undefined;
-    if (!anim || !vrm) return false;
-
+  private getOrCreateActorState(actor: ActorRig): ActorMixerState {
     let state = this.actors.get(actor.actorId);
     if (!state) {
+      const root = (actor.vrm as VRM | undefined)?.scene ?? actor.root;
       state = {
-        mixer: new THREE.AnimationMixer(vrm.scene),
+        mixer: new THREE.AnimationMixer(root),
         activeAction: null,
         activeName: null,
         clips: new Map(),
       };
       this.actors.set(actor.actorId, state);
     }
+    return state;
+  }
 
-    let clip = state.clips.get(key);
-    if (!clip) {
-      clip = buildClipForVrm(anim, vrm, key);
-      state.clips.set(key, clip);
+  /**
+   * Crossfades the actor into the requested motion using:
+   * `.vrma` clip -> built-in starter clip -> generic synthesized clip from `options.text`.
+   */
+  play(actor: ActorRig, actionName: string, options: PlayMotionOptions = {}): boolean {
+    const key = actionName.trim().toLowerCase();
+    const state = this.getOrCreateActorState(actor);
+    const vrm = actor.vrm as VRM | undefined;
+
+    let clip: THREE.AnimationClip | null = null;
+    let loop =
+      options.loop ?? (key === 'idle' || key === 'walk' || key === 'step_forward' || key === 'step_back');
+
+    // Tier 1: Imported / sidecar `.vrma` clip
+    const vrmaAnim = this.library.get(key);
+    if (vrmaAnim && vrm) {
+      clip = state.clips.get(key) ?? null;
+      if (!clip) {
+        clip = buildClipForVrm(vrmaAnim, vrm, key);
+        state.clips.set(key, clip);
+      }
     }
 
+    // Tier 2: Built-in multi-keyframe starter pack
+    if (!clip && key in BUILT_IN_CLIP_SPECS) {
+      const spec = BUILT_IN_CLIP_SPECS[key];
+      loop = options.loop ?? Boolean(spec.loop);
+      clip = state.clips.get(`builtin:${key}`) ?? compileClipSpecForActor(spec, actor);
+      if (clip) state.clips.set(`builtin:${key}`, clip);
+    }
+
+    // Tier 3: Generic semantic clip synthesized from arbitrary RP text
+    if (!clip && options.text && options.text.trim().length > 0) {
+      const spec = synthesizeGenericClipSpec(
+        options.text,
+        options.emotion,
+        options.durationSec ?? 2.2,
+      );
+      clip = compileClipSpecForActor(spec, actor);
+      loop = false;
+    }
+
+    if (!clip) return false;
+
     const next = state.mixer.clipAction(clip);
-    const loop = options.loop ?? (key === 'idle' || key === 'walk' || key === 'step_forward' || key === 'step_back');
     const fadeSec = options.fadeSec ?? 0.28;
 
     next.reset();
@@ -103,7 +154,7 @@ export class MotionPlayer {
     next.play();
 
     state.activeAction = next;
-    state.activeName = key;
+    state.activeName = clip.name;
     return true;
   }
 
