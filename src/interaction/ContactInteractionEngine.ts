@@ -294,11 +294,15 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
  */
 export function inferContactInteractionFromText(text: string): ContactInteractionId | null {
   const s = text.toLowerCase();
-  if (/\b(handshake|shake\w*\s+hands|shares?\s+a\s+(?:warm\s+)?handshake|takes?\s+\w+'?s\s+hand)\b/.test(s)) {
-    return 'handshake';
+  // Priority order: highest-precision focal contact actions (kiss / face touch) before broader embraces
+  if (/\b(kiss\w*|peck\w*|press\w*\s+(?:her|his|their)\s+lips?\s+(?:to|against))\b/.test(s)) {
+    return 'kiss';
   }
-  if (/\b(hold\w*\s+(?:her|his|their|each\s+other'?s)?\s*hands?|hand[- ]holding|lace\w*\s+fingers)\b/.test(s)) {
-    return 'hand_holding';
+  if (/\b(forehead\w*\s+(?:against|to|touch)|press\w*\s+foreheads?)\b/.test(s)) {
+    return 'forehead_touch';
+  }
+  if (/\b(lift\w*\s+(?:her|his|their)?\s*chin|tilt\w*\s+(?:her|his|their)?\s*chin)\b/.test(s)) {
+    return 'chin_lift';
   }
   if (/\b(caress\w*|cup\w*\s+(?:her|his|their)?\s*(?:face|cheek)|stroke\w*\s+(?:her|his|their)?\s*cheek)\b/.test(s)) {
     return 'caress_face';
@@ -309,23 +313,20 @@ export function inferContactInteractionFromText(text: string): ContactInteractio
   if (/\b(hand\w*\s+on\s+(?:her|his|their)?\s*shoulder|squeez\w*\s+(?:her|his|their)?\s*shoulder)\b/.test(s)) {
     return 'hand_on_shoulder';
   }
-  if (/\b(lift\w*\s+(?:her|his|their)?\s*chin|tilt\w*\s+(?:her|his|their)?\s*chin)\b/.test(s)) {
-    return 'chin_lift';
+  if (/\b(handshake|shake\w*\s+hands|shares?\s+a\s+(?:warm\s+)?handshake|takes?\s+\w+'?s\s+hand)\b/.test(s)) {
+    return 'handshake';
   }
-  if (/\b(forehead\w*\s+(?:against|to|touch)|press\w*\s+foreheads?)\b/.test(s)) {
-    return 'forehead_touch';
+  if (/\b(hold\w*\s+(?:her|his|their|each\s+other'?s)?\s*hands?|hand[- ]holding|lace\w*\s+fingers)\b/.test(s)) {
+    return 'hand_holding';
   }
   if (/\b(hug\w*|embrac\w*|pull\w*\s+into\s+a\s+hug)\b/.test(s)) {
     return 'hug';
   }
-  if (/\b(kiss\w*|peck\w*|press\w*\s+(?:her|his|their)\s+lips?\s+(?:to|against))\b/.test(s)) {
-    return 'kiss';
+  if (/\b(kick\w*|high\s+kick|lunge\s+kick)\b/.test(s)) {
+    return 'kick';
   }
   if (/\b(stretch\w*\s+(?:her|his|their|one'?s)?\s*legs?|extends?\s+(?:her|his|their)?\s*leg)\b/.test(s)) {
     return 'stretch_leg';
-  }
-  if (/\b(kick\w*|high\s+kick|lunge\s+kick)\b/.test(s)) {
-    return 'kick';
   }
   return null;
 }

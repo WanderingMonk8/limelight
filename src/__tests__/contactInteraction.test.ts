@@ -187,6 +187,11 @@ describe('TwoBoneIKSolver & ContactInteractionEngine', () => {
 
   it('infers kiss defaulting to lips and supporting alternate targets', () => {
     expect(inferContactInteractionFromText('They close the gap and kiss softly.')).toBe('kiss');
+    expect(
+      inferContactInteractionFromText(
+        'They kiss softly as Elena wraps her arms around her in a warm hug.',
+      ),
+    ).toBe('kiss');
     expect(inferKissTargetFromText('They close the gap and kiss softly.')).toBe('lips');
     expect(inferKissTargetFromText('She places a soft kiss on her forehead.')).toBe('forehead');
     expect(inferKissTargetFromText('She kisses her cheek gently.')).toBe('cheek_left');
