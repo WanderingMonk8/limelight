@@ -377,7 +377,8 @@ export class ObjectInteractionEngine {
         applySoftRightFingerCurl(actor, this.fingerCurl);
 
         if (object.heldBy === actor.actorId) {
-          object.position.copy(_tmpHand);
+          // Offset held object outward from wrist bone toward palm center so hand wraps around it
+          object.position.copy(_tmpHand).addScaledVector(fwd, object.radius * 0.85);
           object.velocity.set(0, 0, 0);
         }
       }
@@ -428,7 +429,8 @@ export class ObjectInteractionEngine {
         applySoftRightFingerCurl(actor, this.fingerCurl);
 
         if (object.heldBy === actor.actorId) {
-          object.position.copy(_tmpHand);
+          // Offset held object outward from wrist bone toward palm center so hand wraps around it
+          object.position.copy(_tmpHand).addScaledVector(fwd, object.radius * 0.85);
           object.velocity.set(0, 0, 0);
         }
       }
@@ -576,6 +578,33 @@ export class ObjectInteractionEngine {
           this.kicked = true;
         }
       }
+    }
+
+    // Default rule: smoothly look at the object currently being interacted with
+    if (this.action && actor.bones.Head) {
+      actor.bones.Head.getWorldPosition(_tmpHead);
+      const dx = object.position.x - _tmpHead.x;
+      const dy = object.position.y - _tmpHead.y;
+      const dz = object.position.z - _tmpHead.z;
+      const horiz = Math.max(0.05, Math.hypot(dx, dz));
+      const worldYaw = Math.atan2(dx, dz);
+      let relYaw = worldYaw - actor.root.rotation.y;
+      while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+      while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+      relYaw = THREE.MathUtils.clamp(relYaw, -0.75, 0.75);
+      // Three-VRM normalized bone space after rotateVRM0: NEGATIVE X looks down, POSITIVE X looks up
+      const pitch = THREE.MathUtils.clamp(Math.atan2(dy, horiz), -0.42, 0.32);
+      const gazeAlpha = 1 - Math.exp(-6.0 * safeDt);
+      if (actor.bones.Neck) {
+        actor.bones.Neck.quaternion.slerp(
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.35, relYaw * 0.45, 0)),
+          gazeAlpha,
+        );
+      }
+      actor.bones.Head.quaternion.slerp(
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.65, relYaw * 0.55, 0)),
+        gazeAlpha,
+      );
     }
 
     // Step object physics whenever the object is not held.

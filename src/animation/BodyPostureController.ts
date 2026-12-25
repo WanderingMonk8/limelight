@@ -292,10 +292,63 @@ export function inferBodyPostureFromText(text: string): BodyPostureId | null {
 }
 
 const armSignCache = new WeakMap<ActorRig, { left: 1 | -1; right: 1 | -1 }>();
+const legSignCache = new WeakMap<
+  ActorRig,
+  { leftKnee: 1 | -1; rightKnee: 1 | -1; leftThighFwd: 1 | -1; rightThighFwd: 1 | -1 }
+>();
 const _probeOrigQ = new THREE.Quaternion();
 const _probeDeltaQ = new THREE.Quaternion();
 const _probeBefore = new THREE.Vector3();
 const _probeAfter = new THREE.Vector3();
+
+/**
+ * Generalized, rig-agnostic probe that determines once per actor whether `+X` or `-X`
+ * bends each knee BACKWARD (child foot moves behind actor facing) and swings each thigh
+ * FORWARD (child knee moves ahead of actor facing). Eliminates digitigrade knees on any VRM.
+ */
+function getLegBendSigns(actor: ActorRig): {
+  leftKnee: 1 | -1;
+  rightKnee: 1 | -1;
+  leftThighFwd: 1 | -1;
+  rightThighFwd: 1 | -1;
+} {
+  const cached = legSignCache.get(actor);
+  if (cached) return cached;
+
+  const yaw = actor.root.rotation.y;
+  const fwdX = Math.sin(yaw);
+  const fwdZ = Math.cos(yaw);
+
+  const probeDir = (
+    upper: THREE.Bone | undefined,
+    child: THREE.Bone | undefined,
+    wantForward: boolean,
+    fallback: 1 | -1,
+  ): 1 | -1 => {
+    if (!upper || !child) return fallback;
+    actor.root.updateMatrixWorld(true);
+    _probeOrigQ.copy(upper.quaternion);
+    child.getWorldPosition(_probeBefore);
+    _probeDeltaQ.setFromEuler(new THREE.Euler(0.2, 0, 0));
+    upper.quaternion.multiply(_probeDeltaQ);
+    actor.root.updateMatrixWorld(true);
+    child.getWorldPosition(_probeAfter);
+    upper.quaternion.copy(_probeOrigQ);
+    actor.root.updateMatrixWorld(true);
+    const dot = (_probeAfter.x - _probeBefore.x) * fwdX + (_probeAfter.z - _probeBefore.z) * fwdZ;
+    if (Math.abs(dot) < 1e-4) return fallback;
+    return wantForward ? (dot > 0 ? 1 : -1) : dot < 0 ? 1 : -1;
+  };
+
+  const signs = {
+    leftKnee: probeDir(actor.bones.LeftLeg, actor.bones.LeftFoot, false, 1),
+    rightKnee: probeDir(actor.bones.RightLeg, actor.bones.RightFoot, false, 1),
+    leftThighFwd: probeDir(actor.bones.LeftUpLeg, actor.bones.LeftLeg, true, -1),
+    rightThighFwd: probeDir(actor.bones.RightUpLeg, actor.bones.RightLeg, true, -1),
+  };
+  legSignCache.set(actor, signs);
+  return signs;
+}
 
 /**
  * Generalized, rig-agnostic probe that determines once per actor whether `+Z` or `-Z`
@@ -334,7 +387,52 @@ function clampEulerToRom(
   boneName: PostureBoneName,
   euler: THREE.Euler,
   armSigns?: { left: 1 | -1; right: 1 | -1 },
+  legSigns?: { leftKnee: 1 | -1; rightKnee: 1 | -1; leftThighFwd: 1 | -1; rightThighFwd: 1 | -1 },
 ): THREE.Euler {
+  if (boneName === 'LeftLeg' && legSigns) {
+    euler.set(
+      legSigns.leftKnee === 1
+        ? THREE.MathUtils.clamp(euler.x, 0, 2.55)
+        : THREE.MathUtils.clamp(euler.x, -2.55, 0),
+      THREE.MathUtils.clamp(euler.y, -0.2, 0.2),
+      THREE.MathUtils.clamp(euler.z, -0.12, 0.12),
+      'XYZ',
+    );
+    return euler;
+  }
+  if (boneName === 'RightLeg' && legSigns) {
+    euler.set(
+      legSigns.rightKnee === 1
+        ? THREE.MathUtils.clamp(euler.x, 0, 2.55)
+        : THREE.MathUtils.clamp(euler.x, -2.55, 0),
+      THREE.MathUtils.clamp(euler.y, -0.2, 0.2),
+      THREE.MathUtils.clamp(euler.z, -0.12, 0.12),
+      'XYZ',
+    );
+    return euler;
+  }
+  if (boneName === 'LeftUpLeg' && legSigns) {
+    euler.set(
+      legSigns.leftThighFwd === -1
+        ? THREE.MathUtils.clamp(euler.x, -2.35, 0.7)
+        : THREE.MathUtils.clamp(euler.x, -0.7, 2.35),
+      THREE.MathUtils.clamp(euler.y, -0.8, 0.8),
+      THREE.MathUtils.clamp(euler.z, -0.75, 0.9),
+      'XYZ',
+    );
+    return euler;
+  }
+  if (boneName === 'RightUpLeg' && legSigns) {
+    euler.set(
+      legSigns.rightThighFwd === -1
+        ? THREE.MathUtils.clamp(euler.x, -2.35, 0.7)
+        : THREE.MathUtils.clamp(euler.x, -0.7, 2.35),
+      THREE.MathUtils.clamp(euler.y, -0.8, 0.8),
+      THREE.MathUtils.clamp(euler.z, -0.9, 0.75),
+      'XYZ',
+    );
+    return euler;
+  }
   if (boneName === 'LeftArm' && armSigns) {
     euler.set(
       THREE.MathUtils.clamp(euler.x, -2.4, 1.0),
@@ -450,18 +548,29 @@ export class BodyPostureController {
     this.targetPosture = posture;
     const pose = POSTURE_POSES[posture];
     const armSigns = getArmDownSigns(rig);
+    const legSigns = getLegBendSigns(rig);
     for (const boneName of CONTROLLED_BONES) {
       const bone = rig.bones[boneName];
       if (!bone) continue;
       const [rx, ry, rz] = pose[boneName];
+      const mappedRx =
+        boneName === 'LeftLeg'
+          ? Math.abs(rx) * legSigns.leftKnee
+          : boneName === 'RightLeg'
+            ? Math.abs(rx) * legSigns.rightKnee
+            : boneName === 'LeftUpLeg'
+              ? rx * -legSigns.leftThighFwd
+              : boneName === 'RightUpLeg'
+                ? rx * -legSigns.rightThighFwd
+                : rx;
       const mappedRz =
         boneName === 'LeftArm'
           ? Math.abs(rz) * armSigns.left
           : boneName === 'RightArm'
             ? Math.abs(rz) * armSigns.right
             : rz;
-      this.targetEuler.set(rx, ry, mappedRz, 'XYZ');
-      clampEulerToRom(boneName, this.targetEuler, armSigns);
+      this.targetEuler.set(mappedRx, ry, mappedRz, 'XYZ');
+      clampEulerToRom(boneName, this.targetEuler, armSigns, legSigns);
       bone.quaternion.setFromEuler(this.targetEuler);
     }
     const lowestY = computeLowestSupportY(rig, posture);
@@ -482,28 +591,39 @@ export class BodyPostureController {
     const groundAlpha = 1 - Math.exp(-this.groundingSpeed * safeDt);
     const pose = POSTURE_POSES[this.targetPosture];
     const armSigns = getArmDownSigns(rig);
+    const legSigns = getLegBendSigns(rig);
 
     for (const boneName of CONTROLLED_BONES) {
       const bone = rig.bones[boneName];
       if (!bone) continue;
       const [rx, ry, rz] = pose[boneName];
+      const mappedRx =
+        boneName === 'LeftLeg'
+          ? Math.abs(rx) * legSigns.leftKnee
+          : boneName === 'RightLeg'
+            ? Math.abs(rx) * legSigns.rightKnee
+            : boneName === 'LeftUpLeg'
+              ? rx * -legSigns.leftThighFwd
+              : boneName === 'RightUpLeg'
+                ? rx * -legSigns.rightThighFwd
+                : rx;
       const mappedRz =
         boneName === 'LeftArm'
           ? Math.abs(rz) * armSigns.left
           : boneName === 'RightArm'
             ? Math.abs(rz) * armSigns.right
             : rz;
-      this.targetEuler.set(rx, ry, mappedRz, 'XYZ');
-      clampEulerToRom(boneName, this.targetEuler, armSigns);
+      this.targetEuler.set(mappedRx, ry, mappedRz, 'XYZ');
+      clampEulerToRom(boneName, this.targetEuler, armSigns, legSigns);
       this.targetQuat.setFromEuler(this.targetEuler);
       bone.quaternion.slerp(this.targetQuat, rotAlpha);
 
-      // Re-clamp post-slerp to guarantee anatomical invariants (e.g. knees >= 0)
+      // Re-clamp post-slerp to guarantee anatomical invariants (e.g. knees always bend backward)
       this.tempEuler.setFromQuaternion(bone.quaternion, 'XYZ');
       const prevX = this.tempEuler.x;
       const prevY = this.tempEuler.y;
       const prevZ = this.tempEuler.z;
-      clampEulerToRom(boneName, this.tempEuler, armSigns);
+      clampEulerToRom(boneName, this.tempEuler, armSigns, legSigns);
       if (
         this.tempEuler.x !== prevX ||
         this.tempEuler.y !== prevY ||

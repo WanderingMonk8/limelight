@@ -35904,7 +35904,7 @@ const ru = {
   },
   hug: {
     id: "hug",
-    distance: 0.28,
+    distance: 0.24,
     facing: "face_each_other",
     requiresPartner: !0,
     persistence: "linger",
@@ -35914,36 +35914,36 @@ const ru = {
         limb: "leftArm",
         targetAnchor: "upper_back_right",
         targetRole: "partner",
-        poleOffset: [0.7, -0.1, 0.08],
+        poleOffset: [0.68, -0.08, 0.22],
         heightOffset: 0.04,
-        blend: 0.95
+        blend: 0.98
       },
       {
         actorRole: "initiator",
         limb: "rightArm",
         targetAnchor: "upper_back_left",
         targetRole: "partner",
-        poleOffset: [-0.7, -0.1, 0.08],
+        poleOffset: [-0.68, -0.08, 0.22],
         heightOffset: 0.04,
-        blend: 0.95
+        blend: 0.98
       },
       {
         actorRole: "partner",
         limb: "leftArm",
         targetAnchor: "upper_back_right",
         targetRole: "initiator",
-        poleOffset: [0.7, -0.22, 0.08],
-        heightOffset: -0.07,
-        blend: 0.95
+        poleOffset: [0.68, -0.2, 0.22],
+        heightOffset: -0.06,
+        blend: 0.98
       },
       {
         actorRole: "partner",
         limb: "rightArm",
         targetAnchor: "upper_back_left",
         targetRole: "initiator",
-        poleOffset: [-0.7, -0.22, 0.08],
-        heightOffset: -0.07,
-        blend: 0.95
+        poleOffset: [-0.68, -0.2, 0.22],
+        heightOffset: -0.06,
+        blend: 0.98
       }
     ]
   },
@@ -36061,9 +36061,9 @@ function Zs(s, e, t) {
     case "shoulder_right":
       return l("RightArm", 0.82).addScaledVector(a, 0.04 * n);
     case "upper_back_left":
-      return l("Chest", 0.74).addScaledVector(o, 0.07 * n).addScaledVector(r, -0.06 * n).addScaledVector(a, 0.03 * n);
+      return l("Chest", 0.74).addScaledVector(o, 0.02 * n).addScaledVector(r, -0.11 * n).addScaledVector(a, 0.03 * n);
     case "upper_back_right":
-      return l("Chest", 0.74).addScaledVector(o, -0.07 * n).addScaledVector(r, -0.06 * n).addScaledVector(a, 0.03 * n);
+      return l("Chest", 0.74).addScaledVector(o, -0.02 * n).addScaledVector(r, -0.11 * n).addScaledVector(a, 0.03 * n);
     case "chest":
       return l("Chest", 0.72).addScaledVector(r, 0.11 * n);
     case "waist":
