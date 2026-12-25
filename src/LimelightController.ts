@@ -23,7 +23,7 @@ import type { DirectorBeatSheet, SceneDirective } from './director/schemas';
 import { applyWetnessToActor } from './effects/WaterAndWetnessSystem';
 import {
   ContactInteractionEngine,
-  inferContactInteractionFromText,
+  inferContactInteractionsFromText,
 } from './interaction/ContactInteractionEngine';
 import { PairedInteractionController } from './interaction/PairedInteractionController';
 import { LocationRegistry } from './spaces/LocationRegistry';
@@ -1946,12 +1946,13 @@ export class LimelightController {
 
     // Drive ordered multi-action sequence from the beat text & emotion
     const beatEmotion = beat.actors[0]?.emotion;
-    const interactionId = inferContactInteractionFromText(beat.text ?? '');
-    this.contactEngine.setInteraction(interactionId, beat.text ?? '');
-    if (interactionId) {
-      const kissSuffix =
-        interactionId === 'kiss' ? ` target=${this.contactEngine.getKissTarget()}` : '';
-      this.logAction('contact', `interaction=${interactionId}${kissSuffix}`);
+    const interactionIds = inferContactInteractionsFromText(beat.text ?? '');
+    this.contactEngine.setInteractions(interactionIds, beat.text ?? '');
+    if (interactionIds.length > 0) {
+      const kissSuffix = interactionIds.includes('kiss')
+        ? ` target=${this.contactEngine.getKissTarget()}`
+        : '';
+      this.logAction('contact', `interactions=[${interactionIds.join(',')}]${kissSuffix}`);
     }
     const actions = inferActionSequenceFromBeat(beat.text ?? '', beatEmotion);
     this.logAction(

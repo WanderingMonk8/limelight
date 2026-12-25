@@ -292,43 +292,55 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
 /**
  * Infers a declarative `ContactInteractionId` directly from natural RP text.
  */
-export function inferContactInteractionFromText(text: string): ContactInteractionId | null {
+/**
+ * Infers ALL matching declarative `ContactInteractionId`s from natural RP text,
+ * ordered by focal precision so multi-channel beats (e.g. hugging AND kissing,
+ * or holding hands while leaning forehead-to-forehead) compose cleanly.
+ */
+export function inferContactInteractionsFromText(text: string): ContactInteractionId[] {
   const s = text.toLowerCase();
-  // Priority order: highest-precision focal contact actions (kiss / face touch) before broader embraces
+  const out: ContactInteractionId[] = [];
   if (/\b(kiss\w*|peck\w*|press\w*\s+(?:her|his|their)\s+lips?\s+(?:to|against))\b/.test(s)) {
-    return 'kiss';
+    out.push('kiss');
   }
   if (/\b(forehead\w*\s+(?:against|to|touch)|press\w*\s+foreheads?)\b/.test(s)) {
-    return 'forehead_touch';
+    out.push('forehead_touch');
   }
   if (/\b(lift\w*\s+(?:her|his|their)?\s*chin|tilt\w*\s+(?:her|his|their)?\s*chin)\b/.test(s)) {
-    return 'chin_lift';
+    out.push('chin_lift');
   }
   if (/\b(caress\w*|cup\w*\s+(?:her|his|their)?\s*(?:face|cheek)|stroke\w*\s+(?:her|his|their)?\s*cheek)\b/.test(s)) {
-    return 'caress_face';
+    out.push('caress_face');
   }
   if (/\b(pat\w*\s+(?:her|his|their)?\s*head|head[- ]?pat|ruffl\w*\s+(?:her|his|their)?\s*hair)\b/.test(s)) {
-    return 'pat_head';
+    out.push('pat_head');
   }
   if (/\b(hand\w*\s+on\s+(?:her|his|their)?\s*shoulder|squeez\w*\s+(?:her|his|their)?\s*shoulder)\b/.test(s)) {
-    return 'hand_on_shoulder';
+    out.push('hand_on_shoulder');
   }
   if (/\b(handshake|shake\w*\s+hands|shares?\s+a\s+(?:warm\s+)?handshake|takes?\s+\w+'?s\s+hand)\b/.test(s)) {
-    return 'handshake';
+    out.push('handshake');
   }
   if (/\b(hold\w*\s+(?:her|his|their|each\s+other'?s)?\s*hands?|hand[- ]holding|lace\w*\s+fingers)\b/.test(s)) {
-    return 'hand_holding';
+    out.push('hand_holding');
   }
   if (/\b(hug\w*|embrac\w*|pull\w*\s+into\s+a\s+hug)\b/.test(s)) {
-    return 'hug';
+    out.push('hug');
   }
   if (/\b(kick\w*|high\s+kick|lunge\s+kick)\b/.test(s)) {
-    return 'kick';
+    out.push('kick');
   }
   if (/\b(stretch\w*\s+(?:her|his|their|one'?s)?\s*legs?|extends?\s+(?:her|his|their)?\s*leg)\b/.test(s)) {
-    return 'stretch_leg';
+    out.push('stretch_leg');
   }
-  return null;
+  return out;
+}
+
+/**
+ * Infers the primary declarative `ContactInteractionId` directly from natural RP text.
+ */
+export function inferContactInteractionFromText(text: string): ContactInteractionId | null {
+  return inferContactInteractionsFromText(text)[0] ?? null;
 }
 
 /**
@@ -471,16 +483,28 @@ export function resolveSemanticAnchor(
  * across arms (elbow pole vector) and legs (knee pole vector).
  */
 export class ContactInteractionEngine {
-  private activeId: ContactInteractionId | null = null;
+  private activeIds: ContactInteractionId[] = [];
   private kissTarget: SemanticAnchorName = 'lips';
 
   setInteraction(id: ContactInteractionId | null, text = ''): void {
-    this.activeId = id;
-    this.kissTarget = id === 'kiss' ? inferKissTargetFromText(text) : 'lips';
+    this.setInteractions(id ? [id] : [], text);
+  }
+
+  /**
+   * Activates one or more contact interactions simultaneously, composing across body
+   * channels (e.g. `['kiss', 'hug']` aligns heads/lips AND wraps all four arms).
+   */
+  setInteractions(ids: ContactInteractionId[], text = ''): void {
+    this.activeIds = Array.from(new Set(ids));
+    this.kissTarget = this.activeIds.includes('kiss') ? inferKissTargetFromText(text) : 'lips';
   }
 
   getActiveInteraction(): ContactInteractionId | null {
-    return this.activeId;
+    return this.activeIds[0] ?? null;
+  }
+
+  getActiveInteractions(): ContactInteractionId[] {
+    return [...this.activeIds];
   }
 
   getKissTarget(): SemanticAnchorName {
@@ -488,21 +512,33 @@ export class ContactInteractionEngine {
   }
 
   /**
-   * Returns the desired interpersonal separation distance for the active contact
-   * interaction (e.g. `0.26m` for `kiss`, `0.28m` for `hug`), or `null`
-   * when no paired spacing rule is active.
+   * Returns the tightest interpersonal separation distance across all active contact
+   * interactions (e.g. `0.20m` for `kiss` + `hug`), or `null` when none require spacing.
    */
   getMinSeparationDistance(): number | null {
-    if (!this.activeId) return null;
-    if (this.activeId === 'kiss') {
-      return this.kissTarget === 'palm_left' ? 0.36 : this.kissTarget === 'neck_left' || this.kissTarget === 'shoulder_left' ? 0.24 : 0.2;
+    if (this.activeIds.length === 0) return null;
+    let min: number | null = null;
+    for (const id of this.activeIds) {
+      let dist: number | undefined;
+      if (id === 'kiss') {
+        dist =
+          this.kissTarget === 'palm_left'
+            ? 0.36
+            : this.kissTarget === 'neck_left' || this.kissTarget === 'shoulder_left'
+              ? 0.24
+              : 0.2;
+      } else {
+        dist = CONTACT_INTERACTION_SPECS[id]?.distance;
+      }
+      if (dist !== undefined && (min === null || dist < min)) {
+        min = dist;
+      }
     }
-    const spec = CONTACT_INTERACTION_SPECS[this.activeId];
-    return spec?.distance ?? null;
+    return min;
   }
 
   isSoloLegAction(): boolean {
-    return this.activeId === 'stretch_leg' || this.activeId === 'kick';
+    return this.activeIds.some((id) => id === 'stretch_leg' || id === 'kick');
   }
 
   update(
@@ -511,13 +547,18 @@ export class ContactInteractionEngine {
     elapsedSec: number,
     deltaSec: number,
   ): boolean {
-    if (!this.activeId) return false;
-    const spec = CONTACT_INTERACTION_SPECS[this.activeId];
-    if (!spec) return false;
-    if (spec.requiresPartner && !partner) return false;
+    if (this.activeIds.length === 0) return false;
+    const activeSpecs = this.activeIds
+      .map((id) => CONTACT_INTERACTION_SPECS[id])
+      .filter((s): s is ContactInteractionSpec => Boolean(s && (!s.requiresPartner || partner)));
+    if (activeSpecs.length === 0) return false;
 
-    // 1) Staging: smoothly position & face pair for paired interactions
+    const hasKiss = this.activeIds.includes('kiss') && Boolean(partner);
+    const hasHug = this.activeIds.includes('hug') && Boolean(partner);
+
+    // 1) Staging: smoothly position & face pair at the tightest active separation distance
     const desiredDist = this.getMinSeparationDistance();
+    const shouldFace = activeSpecs.some((s) => s.facing === 'face_each_other');
     if (partner && desiredDist !== null) {
       const dx = partner.root.position.x - initiator.root.position.x;
       const dz = partner.root.position.z - initiator.root.position.z;
@@ -531,14 +572,14 @@ export class ContactInteractionEngine {
         partner.root.position.x -= nx * move;
         partner.root.position.z -= nz * move;
       }
-      if (spec.facing === 'face_each_other' && dist > 0.01) {
+      if (shouldFace && dist > 0.01) {
         initiator.root.rotation.y = Math.atan2(dx, dz);
         partner.root.rotation.y = Math.atan2(-dx, -dz);
       }
     }
 
     // 1b) Height-aware head & neck alignment + closed-loop lip contact for `kiss`
-    if (this.activeId === 'kiss' && partner) {
+    if (hasKiss && partner) {
       const targetPos = resolveSemanticAnchor(partner, this.kissTarget, null);
       const initLips = resolveSemanticAnchor(initiator, 'lips', null);
       const dy = targetPos.y - initLips.y;
@@ -602,57 +643,74 @@ export class ContactInteractionEngine {
       }
     }
 
-    // 2) Solve every declared limb (arms & legs) via analytical 2-bone IK + pole vector
-    for (const rule of spec.limbs) {
-      const actor = rule.actorRole === 'initiator' ? initiator : partner;
-      if (!actor) continue;
-      const targetActor =
-        rule.targetRole === 'initiator' ? initiator : rule.targetRole === 'partner' ? partner : initiator;
-      if (!targetActor) continue;
+    // 2) Compose limbs across all active specs without fighting over the same limb channel.
+    // When `hug` and `kiss` are both active, `hug` claims all wrap-around arms while `kiss`
+    // owns the head/neck/lips channel so both happen simultaneously.
+    const claimedLimbs = new Set<string>();
+    const orderedSpecs =
+      hasKiss && hasHug
+        ? [
+            ...activeSpecs.filter((s) => s.id === 'hug'),
+            ...activeSpecs.filter((s) => s.id !== 'hug'),
+          ]
+        : activeSpecs;
 
-      const targetPos = resolveSemanticAnchor(
-        targetActor,
-        rule.targetAnchor,
-        rule.targetRole === 'pair' ? partner : null,
-      );
+    for (const spec of orderedSpecs) {
+      for (const rule of spec.limbs) {
+        const channelKey = `${rule.actorRole}:${rule.limb}`;
+        if (claimedLimbs.has(channelKey)) continue;
+        claimedLimbs.add(channelKey);
 
-      if (rule.heightOffset) {
-        targetPos.y += rule.heightOffset;
-      }
+        const actor = rule.actorRole === 'initiator' ? initiator : partner;
+        if (!actor) continue;
+        const targetActor =
+          rule.targetRole === 'initiator' ? initiator : rule.targetRole === 'partner' ? partner : initiator;
+        if (!targetActor) continue;
 
-      if (rule.oscillate) {
-        const s = Math.sin(elapsedSec * Math.PI * 2 * rule.oscillate.freqHz);
-        const yaw = actor.root.rotation.y;
-        const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-        const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-        targetPos
-          .addScaledVector(left, rule.oscillate.amp[0] * s)
-          .addScaledVector(new THREE.Vector3(0, 1, 0), rule.oscillate.amp[1] * s)
-          .addScaledVector(fwd, rule.oscillate.amp[2] * s);
-      }
+        const targetPos = resolveSemanticAnchor(
+          targetActor,
+          rule.targetAnchor,
+          rule.targetRole === 'pair' ? partner : null,
+        );
 
-      let poleWorldPos: THREE.Vector3 | undefined;
-      if (rule.poleOffset) {
-        const yaw = actor.root.rotation.y;
-        const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-        const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-        const shoulderBone = rule.limb === 'leftArm' ? actor.bones.LeftArm : actor.bones.RightArm;
-        poleWorldPos = new THREE.Vector3();
-        if (shoulderBone) {
-          shoulderBone.getWorldPosition(poleWorldPos);
-        } else {
-          poleWorldPos.copy(actor.root.position).setY(actor.heightMeters * 0.78);
+        if (rule.heightOffset) {
+          targetPos.y += rule.heightOffset;
         }
-        poleWorldPos
-          .addScaledVector(left, rule.poleOffset[0])
-          .addScaledVector(new THREE.Vector3(0, 1, 0), rule.poleOffset[1])
-          .addScaledVector(fwd, rule.poleOffset[2]);
-      }
 
-      solveLimbTwoBoneIK(actor, rule.limb, targetPos, {
-        poleWorldPos,
-        blend: rule.blend ?? 0.85,
-      });
+        if (rule.oscillate) {
+          const s = Math.sin(elapsedSec * Math.PI * 2 * rule.oscillate.freqHz);
+          const yaw = actor.root.rotation.y;
+          const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+          const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+          targetPos
+            .addScaledVector(left, rule.oscillate.amp[0] * s)
+            .addScaledVector(new THREE.Vector3(0, 1, 0), rule.oscillate.amp[1] * s)
+            .addScaledVector(fwd, rule.oscillate.amp[2] * s);
+        }
+
+        let poleWorldPos: THREE.Vector3 | undefined;
+        if (rule.poleOffset) {
+          const yaw = actor.root.rotation.y;
+          const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+          const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+          const shoulderBone = rule.limb === 'leftArm' ? actor.bones.LeftArm : actor.bones.RightArm;
+          poleWorldPos = new THREE.Vector3();
+          if (shoulderBone) {
+            shoulderBone.getWorldPosition(poleWorldPos);
+          } else {
+            poleWorldPos.copy(actor.root.position).setY(actor.heightMeters * 0.78);
+          }
+          poleWorldPos
+            .addScaledVector(left, rule.poleOffset[0])
+            .addScaledVector(new THREE.Vector3(0, 1, 0), rule.poleOffset[1])
+            .addScaledVector(fwd, rule.poleOffset[2]);
+        }
+
+        solveLimbTwoBoneIK(actor, rule.limb, targetPos, {
+          poleWorldPos,
+          blend: rule.blend ?? 0.85,
+        });
+      }
     }
 
     return true;

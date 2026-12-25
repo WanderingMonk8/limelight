@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ContactInteractionEngine,
   inferContactInteractionFromText,
+  inferContactInteractionsFromText,
   inferKissTargetFromText,
 } from '../interaction/ContactInteractionEngine';
 import {
@@ -188,10 +189,23 @@ describe('TwoBoneIKSolver & ContactInteractionEngine', () => {
   it('infers kiss defaulting to lips and supporting alternate targets', () => {
     expect(inferContactInteractionFromText('They close the gap and kiss softly.')).toBe('kiss');
     expect(
-      inferContactInteractionFromText(
+      inferContactInteractionsFromText(
         'They kiss softly as Elena wraps her arms around her in a warm hug.',
       ),
-    ).toBe('kiss');
+    ).toEqual(['kiss', 'hug']);
+    const comboEngine = new ContactInteractionEngine();
+    comboEngine.setInteractions(
+      ['kiss', 'hug'],
+      'They kiss softly as Elena wraps her arms around her in a warm hug.',
+    );
+    expect(comboEngine.getActiveInteractions()).toEqual(['kiss', 'hug']);
+    expect(comboEngine.getMinSeparationDistance()).toBeCloseTo(0.2, 2);
+    const mHead = makeMockActor('maya', -0.4, 0, Math.PI / 2);
+    const eHead = makeMockActor('elena', 0.4, 0, -Math.PI / 2);
+    const prevLeftArm = mHead.bones.LeftArm!.quaternion.clone();
+    expect(comboEngine.update(mHead, eHead, 1.0, 0.1)).toBe(true);
+    expect(mHead.bones.Head!.quaternion.z).not.toBe(0);
+    expect(mHead.bones.LeftArm!.quaternion.equals(prevLeftArm)).toBe(false);
     expect(inferKissTargetFromText('They close the gap and kiss softly.')).toBe('lips');
     expect(inferKissTargetFromText('She places a soft kiss on her forehead.')).toBe('forehead');
     expect(inferKissTargetFromText('She kisses her cheek gently.')).toBe('cheek_left');

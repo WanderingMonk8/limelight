@@ -36002,8 +36002,8 @@ const f0 = {
   }
 };
 function oP(s) {
-  const e = s.toLowerCase();
-  return /\b(kiss\w*|peck\w*|press\w*\s+(?:her|his|their)\s+lips?\s+(?:to|against))\b/.test(e) ? "kiss" : /\b(forehead\w*\s+(?:against|to|touch)|press\w*\s+foreheads?)\b/.test(e) ? "forehead_touch" : /\b(lift\w*\s+(?:her|his|their)?\s*chin|tilt\w*\s+(?:her|his|their)?\s*chin)\b/.test(e) ? "chin_lift" : /\b(caress\w*|cup\w*\s+(?:her|his|their)?\s*(?:face|cheek)|stroke\w*\s+(?:her|his|their)?\s*cheek)\b/.test(e) ? "caress_face" : /\b(pat\w*\s+(?:her|his|their)?\s*head|head[- ]?pat|ruffl\w*\s+(?:her|his|their)?\s*hair)\b/.test(e) ? "pat_head" : /\b(hand\w*\s+on\s+(?:her|his|their)?\s*shoulder|squeez\w*\s+(?:her|his|their)?\s*shoulder)\b/.test(e) ? "hand_on_shoulder" : /\b(handshake|shake\w*\s+hands|shares?\s+a\s+(?:warm\s+)?handshake|takes?\s+\w+'?s\s+hand)\b/.test(e) ? "handshake" : /\b(hold\w*\s+(?:her|his|their|each\s+other'?s)?\s*hands?|hand[- ]holding|lace\w*\s+fingers)\b/.test(e) ? "hand_holding" : /\b(hug\w*|embrac\w*|pull\w*\s+into\s+a\s+hug)\b/.test(e) ? "hug" : /\b(kick\w*|high\s+kick|lunge\s+kick)\b/.test(e) ? "kick" : /\b(stretch\w*\s+(?:her|his|their|one'?s)?\s*legs?|extends?\s+(?:her|his|their)?\s*leg)\b/.test(e) ? "stretch_leg" : null;
+  const e = s.toLowerCase(), t = [];
+  return /\b(kiss\w*|peck\w*|press\w*\s+(?:her|his|their)\s+lips?\s+(?:to|against))\b/.test(e) && t.push("kiss"), /\b(forehead\w*\s+(?:against|to|touch)|press\w*\s+foreheads?)\b/.test(e) && t.push("forehead_touch"), /\b(lift\w*\s+(?:her|his|their)?\s*chin|tilt\w*\s+(?:her|his|their)?\s*chin)\b/.test(e) && t.push("chin_lift"), /\b(caress\w*|cup\w*\s+(?:her|his|their)?\s*(?:face|cheek)|stroke\w*\s+(?:her|his|their)?\s*cheek)\b/.test(e) && t.push("caress_face"), /\b(pat\w*\s+(?:her|his|their)?\s*head|head[- ]?pat|ruffl\w*\s+(?:her|his|their)?\s*hair)\b/.test(e) && t.push("pat_head"), /\b(hand\w*\s+on\s+(?:her|his|their)?\s*shoulder|squeez\w*\s+(?:her|his|their)?\s*shoulder)\b/.test(e) && t.push("hand_on_shoulder"), /\b(handshake|shake\w*\s+hands|shares?\s+a\s+(?:warm\s+)?handshake|takes?\s+\w+'?s\s+hand)\b/.test(e) && t.push("handshake"), /\b(hold\w*\s+(?:her|his|their|each\s+other'?s)?\s*hands?|hand[- ]holding|lace\w*\s+fingers)\b/.test(e) && t.push("hand_holding"), /\b(hug\w*|embrac\w*|pull\w*\s+into\s+a\s+hug)\b/.test(e) && t.push("hug"), /\b(kick\w*|high\s+kick|lunge\s+kick)\b/.test(e) && t.push("kick"), /\b(stretch\w*\s+(?:her|his|their|one'?s)?\s*legs?|extends?\s+(?:her|his|their)?\s*leg)\b/.test(e) && t.push("stretch_leg"), t;
 }
 function aP(s) {
   const e = s.toLowerCase();
@@ -36071,100 +36071,120 @@ function Ko(s, e, t) {
 }
 class lP {
   constructor() {
-    O(this, "activeId", null);
+    O(this, "activeIds", []);
     O(this, "kissTarget", "lips");
   }
   setInteraction(e, t = "") {
-    this.activeId = e, this.kissTarget = e === "kiss" ? aP(t) : "lips";
+    this.setInteractions(e ? [e] : [], t);
+  }
+  /**
+   * Activates one or more contact interactions simultaneously, composing across body
+   * channels (e.g. `['kiss', 'hug']` aligns heads/lips AND wraps all four arms).
+   */
+  setInteractions(e, t = "") {
+    this.activeIds = Array.from(new Set(e)), this.kissTarget = this.activeIds.includes("kiss") ? aP(t) : "lips";
   }
   getActiveInteraction() {
-    return this.activeId;
+    return this.activeIds[0] ?? null;
+  }
+  getActiveInteractions() {
+    return [...this.activeIds];
   }
   getKissTarget() {
     return this.kissTarget;
   }
   /**
-   * Returns the desired interpersonal separation distance for the active contact
-   * interaction (e.g. `0.26m` for `kiss`, `0.28m` for `hug`), or `null`
-   * when no paired spacing rule is active.
+   * Returns the tightest interpersonal separation distance across all active contact
+   * interactions (e.g. `0.20m` for `kiss` + `hug`), or `null` when none require spacing.
    */
   getMinSeparationDistance() {
-    if (!this.activeId) return null;
-    if (this.activeId === "kiss")
-      return this.kissTarget === "palm_left" ? 0.36 : this.kissTarget === "neck_left" || this.kissTarget === "shoulder_left" ? 0.24 : 0.2;
-    const e = f0[this.activeId];
-    return (e == null ? void 0 : e.distance) ?? null;
+    var t;
+    if (this.activeIds.length === 0) return null;
+    let e = null;
+    for (const n of this.activeIds) {
+      let i;
+      n === "kiss" ? i = this.kissTarget === "palm_left" ? 0.36 : this.kissTarget === "neck_left" || this.kissTarget === "shoulder_left" ? 0.24 : 0.2 : i = (t = f0[n]) == null ? void 0 : t.distance, i !== void 0 && (e === null || i < e) && (e = i);
+    }
+    return e;
   }
   isSoloLegAction() {
-    return this.activeId === "stretch_leg" || this.activeId === "kick";
+    return this.activeIds.some((e) => e === "stretch_leg" || e === "kick");
   }
   update(e, t, n, i) {
-    if (!this.activeId) return !1;
-    const r = f0[this.activeId];
-    if (!r || r.requiresPartner && !t) return !1;
-    const o = this.getMinSeparationDistance();
-    if (t && o !== null) {
-      const a = t.root.position.x - e.root.position.x, l = t.root.position.z - e.root.position.z, c = Math.hypot(a, l);
-      if (c > o + 0.015) {
-        const h = Math.min((c - o) * 0.5, 1.35 * i), d = a / c, f = l / c;
-        e.root.position.x += d * h, e.root.position.z += f * h, t.root.position.x -= d * h, t.root.position.z -= f * h;
+    if (this.activeIds.length === 0) return !1;
+    const r = this.activeIds.map((f) => f0[f]).filter((f) => !!(f && (!f.requiresPartner || t)));
+    if (r.length === 0) return !1;
+    const o = this.activeIds.includes("kiss") && !!t, a = this.activeIds.includes("hug") && !!t, l = this.getMinSeparationDistance(), c = r.some((f) => f.facing === "face_each_other");
+    if (t && l !== null) {
+      const f = t.root.position.x - e.root.position.x, u = t.root.position.z - e.root.position.z, m = Math.hypot(f, u);
+      if (m > l + 0.015) {
+        const _ = Math.min((m - l) * 0.5, 1.35 * i), g = f / m, p = u / m;
+        e.root.position.x += g * _, e.root.position.z += p * _, t.root.position.x -= g * _, t.root.position.z -= p * _;
       }
-      r.facing === "face_each_other" && c > 0.01 && (e.root.rotation.y = Math.atan2(a, l), t.root.rotation.y = Math.atan2(-a, -l));
+      c && m > 0.01 && (e.root.rotation.y = Math.atan2(f, u), t.root.rotation.y = Math.atan2(-f, -u));
     }
-    if (this.activeId === "kiss" && t) {
-      const a = Ko(t, this.kissTarget, null), l = Ko(e, "lips", null), c = a.y - l.y, h = Math.max(0.04, Math.hypot(a.x - l.x, a.z - l.z)), d = Math.max(-0.42, Math.min(0.48, Math.atan2(-c, h))), f = this.kissTarget === "lips" ? 0.14 : 0.08, u = Math.min(1, i * 9);
+    if (o && t) {
+      const f = Ko(t, this.kissTarget, null), u = Ko(e, "lips", null), m = f.y - u.y, _ = Math.max(0.04, Math.hypot(f.x - u.x, f.z - u.z)), g = Math.max(-0.42, Math.min(0.48, Math.atan2(-m, _))), p = this.kissTarget === "lips" ? 0.14 : 0.08, v = Math.min(1, i * 9);
       e.bones.Chest && e.bones.Chest.quaternion.slerp(
         new se().setFromEuler(new At(0.14, 0, 0)),
-        u
+        v
       ), e.bones.Neck && e.bones.Neck.quaternion.slerp(
-        new se().setFromEuler(new At(d * 0.35 + 0.08, 0, 0)),
-        u
+        new se().setFromEuler(new At(g * 0.35 + 0.08, 0, 0)),
+        v
       ), e.bones.Head && e.bones.Head.quaternion.slerp(
-        new se().setFromEuler(new At(d * 0.65, 0, f)),
-        u
+        new se().setFromEuler(new At(g * 0.65, 0, p)),
+        v
       ), t.bones.Chest && this.kissTarget === "lips" && t.bones.Chest.quaternion.slerp(
         new se().setFromEuler(new At(0.1, 0, 0)),
-        u
+        v
       ), t.bones.Head && this.kissTarget === "lips" && t.bones.Head.quaternion.slerp(
-        new se().setFromEuler(new At(-d * 0.65, 0, -f)),
-        u
+        new se().setFromEuler(new At(-g * 0.65, 0, -p)),
+        v
       ), e.root.updateMatrixWorld(!0), t.root.updateMatrixWorld(!0);
-      const m = Ko(t, this.kissTarget, null), _ = Ko(e, "lips", null), g = m.x - _.x, p = m.z - _.z, v = Math.hypot(g, p);
-      if (v > 0.025) {
-        const y = Math.hypot(
+      const y = Ko(t, this.kissTarget, null), x = Ko(e, "lips", null), b = y.x - x.x, M = y.z - x.z, w = Math.hypot(b, M);
+      if (w > 0.025) {
+        const E = Math.hypot(
           t.root.position.x - e.root.position.x,
           t.root.position.z - e.root.position.z
         );
-        if (y > 0.2) {
-          const x = Math.min(v * 0.6, y - 0.18, 0.8 * i), b = g / v, M = p / v;
-          e.root.position.x += b * x, e.root.position.z += M * x;
+        if (E > 0.2) {
+          const A = Math.min(w * 0.6, E - 0.18, 0.8 * i), T = b / w, I = M / w;
+          e.root.position.x += T * A, e.root.position.z += I * A;
         }
       }
     }
-    for (const a of r.limbs) {
-      const l = a.actorRole === "initiator" ? e : t;
-      if (!l) continue;
-      const c = a.targetRole === "initiator" ? e : a.targetRole === "partner" ? t : e;
-      if (!c) continue;
-      const h = Ko(
-        c,
-        a.targetAnchor,
-        a.targetRole === "pair" ? t : null
-      );
-      if (a.heightOffset && (h.y += a.heightOffset), a.oscillate) {
-        const f = Math.sin(n * Math.PI * 2 * a.oscillate.freqHz), u = l.root.rotation.y, m = new S(Math.sin(u), 0, Math.cos(u)), _ = new S(Math.cos(u), 0, -Math.sin(u));
-        h.addScaledVector(_, a.oscillate.amp[0] * f).addScaledVector(new S(0, 1, 0), a.oscillate.amp[1] * f).addScaledVector(m, a.oscillate.amp[2] * f);
+    const h = /* @__PURE__ */ new Set(), d = o && a ? [
+      ...r.filter((f) => f.id === "hug"),
+      ...r.filter((f) => f.id !== "hug")
+    ] : r;
+    for (const f of d)
+      for (const u of f.limbs) {
+        const m = `${u.actorRole}:${u.limb}`;
+        if (h.has(m)) continue;
+        h.add(m);
+        const _ = u.actorRole === "initiator" ? e : t;
+        if (!_) continue;
+        const g = u.targetRole === "initiator" ? e : u.targetRole === "partner" ? t : e;
+        if (!g) continue;
+        const p = Ko(
+          g,
+          u.targetAnchor,
+          u.targetRole === "pair" ? t : null
+        );
+        if (u.heightOffset && (p.y += u.heightOffset), u.oscillate) {
+          const y = Math.sin(n * Math.PI * 2 * u.oscillate.freqHz), x = _.root.rotation.y, b = new S(Math.sin(x), 0, Math.cos(x)), M = new S(Math.cos(x), 0, -Math.sin(x));
+          p.addScaledVector(M, u.oscillate.amp[0] * y).addScaledVector(new S(0, 1, 0), u.oscillate.amp[1] * y).addScaledVector(b, u.oscillate.amp[2] * y);
+        }
+        let v;
+        if (u.poleOffset) {
+          const y = _.root.rotation.y, x = new S(Math.sin(y), 0, Math.cos(y)), b = new S(Math.cos(y), 0, -Math.sin(y)), M = u.limb === "leftArm" ? _.bones.LeftArm : _.bones.RightArm;
+          v = new S(), M ? M.getWorldPosition(v) : v.copy(_.root.position).setY(_.heightMeters * 0.78), v.addScaledVector(b, u.poleOffset[0]).addScaledVector(new S(0, 1, 0), u.poleOffset[1]).addScaledVector(x, u.poleOffset[2]);
+        }
+        rP(_, u.limb, p, {
+          poleWorldPos: v,
+          blend: u.blend ?? 0.85
+        });
       }
-      let d;
-      if (a.poleOffset) {
-        const f = l.root.rotation.y, u = new S(Math.sin(f), 0, Math.cos(f)), m = new S(Math.cos(f), 0, -Math.sin(f)), _ = a.limb === "leftArm" ? l.bones.LeftArm : l.bones.RightArm;
-        d = new S(), _ ? _.getWorldPosition(d) : d.copy(l.root.position).setY(l.heightMeters * 0.78), d.addScaledVector(m, a.poleOffset[0]).addScaledVector(new S(0, 1, 0), a.poleOffset[1]).addScaledVector(u, a.poleOffset[2]);
-      }
-      rP(l, a.limb, h, {
-        poleWorldPos: d,
-        blend: a.blend ?? 0.85
-      });
-    }
     return !0;
   }
 }
@@ -41275,9 +41295,9 @@ class YP {
       u && (this.activeActorId = u.actorId, this.poseController.ensureBound(u));
     }
     const n = (f = e.actors[0]) == null ? void 0 : f.emotion, i = oP(e.text ?? "");
-    if (this.contactEngine.setInteraction(i, e.text ?? ""), i) {
-      const u = i === "kiss" ? ` target=${this.contactEngine.getKissTarget()}` : "";
-      this.logAction("contact", `interaction=${i}${u}`);
+    if (this.contactEngine.setInteractions(i, e.text ?? ""), i.length > 0) {
+      const u = i.includes("kiss") ? ` target=${this.contactEngine.getKissTarget()}` : "";
+      this.logAction("contact", `interactions=[${i.join(",")}]${u}`);
     }
     const r = Xu(e.text ?? "", n);
     this.logAction(
