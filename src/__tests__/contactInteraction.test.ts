@@ -200,7 +200,7 @@ describe('TwoBoneIKSolver & ContactInteractionEngine', () => {
     const engine = new ContactInteractionEngine();
     engine.setInteraction('kiss', 'Elena kisses Maya softly.');
     expect(engine.getKissTarget()).toBe('lips');
-    expect(engine.getMinSeparationDistance()).toBeCloseTo(0.26, 2);
+    expect(engine.getMinSeparationDistance()).toBeCloseTo(0.2, 2);
     expect(engine.update(maya, elena, 1.0, 0.1)).toBe(true);
     expect(maya.bones.Head!.quaternion.z).not.toBe(0);
   });

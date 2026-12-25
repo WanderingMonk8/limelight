@@ -113,7 +113,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   caress_face: {
     id: 'caress_face',
-    distance: 0.42,
+    distance: 0.36,
     facing: 'face_each_other',
     requiresPartner: true,
     limbs: [
@@ -122,8 +122,9 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'cheek_left',
         targetRole: 'partner',
-        oscillate: { amp: [0, 0.025, 0.015], freqHz: 0.45 },
-        blend: 0.95,
+        poleOffset: [-0.26, -0.22, 0.28],
+        oscillate: { amp: [0, 0.02, 0.01], freqHz: 0.45 },
+        blend: 0.98,
       },
     ],
   },
@@ -226,7 +227,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   kiss: {
     id: 'kiss',
-    distance: 0.26,
+    distance: 0.2,
     facing: 'face_each_other',
     requiresPartner: true,
     limbs: [
@@ -235,7 +236,8 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'cheek_left',
         targetRole: 'partner',
-        blend: 0.85,
+        poleOffset: [-0.26, -0.22, 0.26],
+        blend: 0.96,
       },
     ],
   },
@@ -492,7 +494,7 @@ export class ContactInteractionEngine {
   getMinSeparationDistance(): number | null {
     if (!this.activeId) return null;
     if (this.activeId === 'kiss') {
-      return this.kissTarget === 'palm_left' ? 0.42 : this.kissTarget === 'neck_left' || this.kissTarget === 'shoulder_left' ? 0.28 : 0.26;
+      return this.kissTarget === 'palm_left' ? 0.36 : this.kissTarget === 'neck_left' || this.kissTarget === 'shoulder_left' ? 0.24 : 0.2;
     }
     const spec = CONTACT_INTERACTION_SPECS[this.activeId];
     return spec?.distance ?? null;
@@ -519,8 +521,8 @@ export class ContactInteractionEngine {
       const dx = partner.root.position.x - initiator.root.position.x;
       const dz = partner.root.position.z - initiator.root.position.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > desiredDist + 0.02) {
-        const move = Math.min((dist - desiredDist) * 0.5, 0.9 * deltaSec);
+      if (dist > desiredDist + 0.015) {
+        const move = Math.min((dist - desiredDist) * 0.5, 1.35 * deltaSec);
         const nx = dx / dist;
         const nz = dz / dist;
         initiator.root.position.x += nx * move;
@@ -534,25 +536,68 @@ export class ContactInteractionEngine {
       }
     }
 
-    // 1b) Height-aware head alignment for `kiss` (defaults to lips-to-lips with gentle tilt)
+    // 1b) Height-aware head & neck alignment + closed-loop lip contact for `kiss`
     if (this.activeId === 'kiss' && partner) {
       const targetPos = resolveSemanticAnchor(partner, this.kissTarget, null);
       const initLips = resolveSemanticAnchor(initiator, 'lips', null);
       const dy = targetPos.y - initLips.y;
-      const horiz = Math.max(0.08, Math.hypot(targetPos.x - initLips.x, targetPos.z - initLips.z));
-      const pitch = Math.max(-0.38, Math.min(0.45, Math.atan2(-dy, horiz)));
+      const horiz = Math.max(0.04, Math.hypot(targetPos.x - initLips.x, targetPos.z - initLips.z));
+      const pitch = Math.max(-0.42, Math.min(0.48, Math.atan2(-dy, horiz)));
       const roll = this.kissTarget === 'lips' ? 0.14 : 0.08;
+      const lerpAlpha = Math.min(1, deltaSec * 9);
+
+      // Gentle upper-body lean forward so lips actually meet without forcing torso roots inside each other
+      if (initiator.bones.Chest) {
+        initiator.bones.Chest.quaternion.slerp(
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0.14, 0, 0)),
+          lerpAlpha,
+        );
+      }
+      if (initiator.bones.Neck) {
+        initiator.bones.Neck.quaternion.slerp(
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.35 + 0.08, 0, 0)),
+          lerpAlpha,
+        );
+      }
       if (initiator.bones.Head) {
         initiator.bones.Head.quaternion.slerp(
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, 0, roll)),
-          Math.min(1, deltaSec * 6),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.65, 0, roll)),
+          lerpAlpha,
+        );
+      }
+      if (partner.bones.Chest && this.kissTarget === 'lips') {
+        partner.bones.Chest.quaternion.slerp(
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, 0, 0)),
+          lerpAlpha,
         );
       }
       if (partner.bones.Head && this.kissTarget === 'lips') {
         partner.bones.Head.quaternion.slerp(
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch * 0.75, 0, -roll)),
-          Math.min(1, deltaSec * 6),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch * 0.65, 0, -roll)),
+          lerpAlpha,
         );
+      }
+
+      // Close any remaining horizontal gap between initiator's lips and the target anchor
+      initiator.root.updateMatrixWorld(true);
+      partner.root.updateMatrixWorld(true);
+      const updatedTarget = resolveSemanticAnchor(partner, this.kissTarget, null);
+      const updatedLips = resolveSemanticAnchor(initiator, 'lips', null);
+      const lipDx = updatedTarget.x - updatedLips.x;
+      const lipDz = updatedTarget.z - updatedLips.z;
+      const lipHoriz = Math.hypot(lipDx, lipDz);
+      if (lipHoriz > 0.025) {
+        const rootDist = Math.hypot(
+          partner.root.position.x - initiator.root.position.x,
+          partner.root.position.z - initiator.root.position.z,
+        );
+        if (rootDist > 0.2) {
+          const step = Math.min(lipHoriz * 0.6, rootDist - 0.18, 0.8 * deltaSec);
+          const nx = lipDx / lipHoriz;
+          const nz = lipDz / lipHoriz;
+          initiator.root.position.x += nx * step;
+          initiator.root.position.z += nz * step;
+        }
       }
     }
 

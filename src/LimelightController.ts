@@ -2106,7 +2106,7 @@ export class LimelightController {
     const list = Array.from(this.actors.values());
     const interactionDist = this.contactEngine.getMinSeparationDistance();
     const minBodyDist =
-      interactionDist !== null ? Math.min(0.56, Math.max(0.22, interactionDist - 0.02)) : 0.56;
+      interactionDist !== null ? Math.min(0.56, Math.max(0.18, interactionDist - 0.02)) : 0.56;
     for (let i = 0; i < list.length; i += 1) {
       for (let j = i + 1; j < list.length; j += 1) {
         const a = list[i].root.position;
