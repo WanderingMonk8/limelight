@@ -170,4 +170,17 @@ describe('TwoBoneIKSolver & ContactInteractionEngine', () => {
     expect(minHugDist).not.toBeNull();
     expect(minHugDist!).toBeLessThan(0.45);
   });
+
+  it('brings hand_on_shoulder within arm reach and grounds standing leg on stretch/kick', () => {
+    const engine = new ContactInteractionEngine();
+    engine.setInteraction('hand_on_shoulder');
+    expect(engine.getMinSeparationDistance()!).toBeLessThanOrEqual(0.48);
+
+    engine.setInteraction('stretch_leg');
+    expect(engine.isSoloLegAction()).toBe(true);
+    engine.setInteraction('kick');
+    expect(engine.isSoloLegAction()).toBe(true);
+    engine.setInteraction('handshake');
+    expect(engine.isSoloLegAction()).toBe(false);
+  });
 });

@@ -35819,7 +35819,7 @@ const u0 = {
   },
   caress_face: {
     id: "caress_face",
-    distance: 0.56,
+    distance: 0.42,
     facing: "face_each_other",
     requiresPartner: !0,
     limbs: [
@@ -35829,13 +35829,13 @@ const u0 = {
         targetAnchor: "cheek_left",
         targetRole: "partner",
         oscillate: { amp: [0, 0.025, 0.015], freqHz: 0.45 },
-        blend: 0.85
+        blend: 0.95
       }
     ]
   },
   pat_head: {
     id: "pat_head",
-    distance: 0.58,
+    distance: 0.44,
     facing: "face_each_other",
     requiresPartner: !0,
     limbs: [
@@ -35845,13 +35845,13 @@ const u0 = {
         targetAnchor: "top_of_head",
         targetRole: "partner",
         oscillate: { amp: [0.025, 0.02, 0], freqHz: 1.1 },
-        blend: 0.85
+        blend: 0.95
       }
     ]
   },
   hand_on_shoulder: {
     id: "hand_on_shoulder",
-    distance: 0.62,
+    distance: 0.46,
     facing: "face_each_other",
     requiresPartner: !0,
     limbs: [
@@ -35860,13 +35860,13 @@ const u0 = {
         limb: "rightArm",
         targetAnchor: "shoulder_left",
         targetRole: "partner",
-        blend: 0.85
+        blend: 0.96
       }
     ]
   },
   chin_lift: {
     id: "chin_lift",
-    distance: 0.56,
+    distance: 0.42,
     facing: "face_each_other",
     requiresPartner: !0,
     limbs: [
@@ -35875,7 +35875,7 @@ const u0 = {
         limb: "rightArm",
         targetAnchor: "chin",
         targetRole: "partner",
-        blend: 0.85
+        blend: 0.95
       }
     ]
   },
@@ -35935,13 +35935,21 @@ const u0 = {
     facing: "solo",
     requiresPartner: !1,
     limbs: [
+      // Plant standing leg firmly on the floor before extending the stretching leg
+      {
+        actorRole: "initiator",
+        limb: "leftLeg",
+        targetAnchor: "ground_left",
+        targetRole: "initiator",
+        blend: 0.98
+      },
       {
         actorRole: "initiator",
         limb: "rightLeg",
         targetAnchor: "front_low",
         targetRole: "initiator",
-        oscillate: { amp: [0, 0.04, 0.06], freqHz: 0.4 },
-        blend: 0.85
+        oscillate: { amp: [0, 0.03, 0.05], freqHz: 0.4 },
+        blend: 0.9
       }
     ]
   },
@@ -35950,13 +35958,21 @@ const u0 = {
     facing: "solo",
     requiresPartner: !1,
     limbs: [
+      // Plant standing leg firmly on the floor as base for the kick
+      {
+        actorRole: "initiator",
+        limb: "leftLeg",
+        targetAnchor: "ground_left",
+        targetRole: "initiator",
+        blend: 0.98
+      },
       {
         actorRole: "initiator",
         limb: "rightLeg",
         targetAnchor: "front_mid",
         targetRole: "initiator",
         oscillate: { amp: [0, 0.08, 0.14], freqHz: 1.4 },
-        blend: 0.9
+        blend: 0.92
       }
     ]
   }
@@ -36002,6 +36018,10 @@ function oP(s, e, t) {
       return l("LeftFoot", 0.06);
     case "foot_right":
       return l("RightFoot", 0.06);
+    case "ground_left": {
+      const c = l("LeftUpLeg", 0.5);
+      return new M(c.x, 0.05 * n, c.z);
+    }
     case "front_low":
       return s.root.position.clone().addScaledVector(r, 0.52 * n).addScaledVector(o, -0.1 * n).addScaledVector(a, 0.34 * n);
     case "front_mid":
@@ -36034,6 +36054,9 @@ class aP {
     if (!this.activeId) return null;
     const e = u0[this.activeId];
     return (e == null ? void 0 : e.distance) ?? null;
+  }
+  isSoloLegAction() {
+    return this.activeId === "stretch_leg" || this.activeId === "kick";
   }
   update(e, t, n, i) {
     if (!this.activeId) return !1;
@@ -41216,11 +41239,11 @@ class XP {
         this.currentRms > 0.01 && r.setLipSync(this.currentRms), this.motionPlayer.isPlayingClip(r.actorId) || this.poseController.update(t, c, this.currentRms, e);
       }
       const o = Array.from(this.actors.values()).find((c) => c !== r) ?? null;
-      r && this.contactEngine.getActiveInteraction() && this.contactEngine.update(r, o, t, e);
+      r && this.contactEngine.getActiveInteraction() && (this.contactEngine.isSoloLegAction() && this.poseController.setActionPose("neutral"), this.contactEngine.update(r, o, t, e));
       const a = this.stage.getPreset().secondaryPhysics, l = this.stage.getPreset().id;
       this.enforceActorBoundsAndSeparation();
       for (const c of this.actors.values()) {
-        zc.enforceTorsoSelfCollision(c);
+        zc.enforceTorsoSelfCollision(c), this.enforceFloorContact(c);
         const h = a && (l === "high" || l === "ultra" || c === r);
         (i = c.update) == null || i.call(c, e, h);
       }
@@ -41240,6 +41263,20 @@ class XP {
       const r = e[i].root.position;
       r.x = Math.max(-1.75, Math.min(1.75, r.x)), r.z = Math.max(-0.55, Math.min(1.35, r.z));
     }
+  }
+  /**
+   * Ensures at least one foot maintains floor contact when an actor is stationary,
+   * preventing floating/mid-air double-leg poses during stretches, kicks, or IK blends.
+   */
+  enforceFloorContact(e) {
+    const t = e.bones.LeftFoot, n = e.bones.RightFoot;
+    if (!t && !n) return;
+    e.root.updateMatrixWorld(!0);
+    const r = 0.05 * Math.max(0.7, Math.min(1.4, e.heightMeters / 1.7)), o = new M();
+    let a = 1 / 0;
+    if (t && (t.getWorldPosition(o), a = Math.min(a, o.y)), n && (n.getWorldPosition(o), a = Math.min(a, o.y)), !Number.isFinite(a)) return;
+    const l = r - a;
+    Math.abs(l) > 4e-3 && (e.root.position.y = Math.max(-0.22, Math.min(0.18, e.root.position.y + l * 0.65)));
   }
   dispose() {
     var e, t, n;

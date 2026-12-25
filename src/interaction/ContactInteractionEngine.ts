@@ -18,6 +18,7 @@ export type SemanticAnchorName =
   | 'waist'
   | 'foot_left'
   | 'foot_right'
+  | 'ground_left'
   | 'front_low'
   | 'front_mid'
   | 'midpoint_chests';
@@ -108,7 +109,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   caress_face: {
     id: 'caress_face',
-    distance: 0.56,
+    distance: 0.42,
     facing: 'face_each_other',
     requiresPartner: true,
     limbs: [
@@ -118,13 +119,13 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         targetAnchor: 'cheek_left',
         targetRole: 'partner',
         oscillate: { amp: [0, 0.025, 0.015], freqHz: 0.45 },
-        blend: 0.85,
+        blend: 0.95,
       },
     ],
   },
   pat_head: {
     id: 'pat_head',
-    distance: 0.58,
+    distance: 0.44,
     facing: 'face_each_other',
     requiresPartner: true,
     limbs: [
@@ -134,13 +135,13 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         targetAnchor: 'top_of_head',
         targetRole: 'partner',
         oscillate: { amp: [0.025, 0.02, 0], freqHz: 1.1 },
-        blend: 0.85,
+        blend: 0.95,
       },
     ],
   },
   hand_on_shoulder: {
     id: 'hand_on_shoulder',
-    distance: 0.62,
+    distance: 0.46,
     facing: 'face_each_other',
     requiresPartner: true,
     limbs: [
@@ -149,13 +150,13 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'shoulder_left',
         targetRole: 'partner',
-        blend: 0.85,
+        blend: 0.96,
       },
     ],
   },
   chin_lift: {
     id: 'chin_lift',
-    distance: 0.56,
+    distance: 0.42,
     facing: 'face_each_other',
     requiresPartner: true,
     limbs: [
@@ -164,7 +165,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'chin',
         targetRole: 'partner',
-        blend: 0.85,
+        blend: 0.95,
       },
     ],
   },
@@ -224,13 +225,21 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
     facing: 'solo',
     requiresPartner: false,
     limbs: [
+      // Plant standing leg firmly on the floor before extending the stretching leg
+      {
+        actorRole: 'initiator',
+        limb: 'leftLeg',
+        targetAnchor: 'ground_left',
+        targetRole: 'initiator',
+        blend: 0.98,
+      },
       {
         actorRole: 'initiator',
         limb: 'rightLeg',
         targetAnchor: 'front_low',
         targetRole: 'initiator',
-        oscillate: { amp: [0, 0.04, 0.06], freqHz: 0.4 },
-        blend: 0.85,
+        oscillate: { amp: [0, 0.03, 0.05], freqHz: 0.4 },
+        blend: 0.9,
       },
     ],
   },
@@ -239,13 +248,21 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
     facing: 'solo',
     requiresPartner: false,
     limbs: [
+      // Plant standing leg firmly on the floor as base for the kick
+      {
+        actorRole: 'initiator',
+        limb: 'leftLeg',
+        targetAnchor: 'ground_left',
+        targetRole: 'initiator',
+        blend: 0.98,
+      },
       {
         actorRole: 'initiator',
         limb: 'rightLeg',
         targetAnchor: 'front_mid',
         targetRole: 'initiator',
         oscillate: { amp: [0, 0.08, 0.14], freqHz: 1.4 },
-        blend: 0.9,
+        blend: 0.92,
       },
     ],
   },
@@ -363,6 +380,10 @@ export function resolveSemanticAnchor(
       return bonePos('LeftFoot', 0.06);
     case 'foot_right':
       return bonePos('RightFoot', 0.06);
+    case 'ground_left': {
+      const hip = bonePos('LeftUpLeg', 0.5);
+      return new THREE.Vector3(hip.x, 0.05 * scale, hip.z);
+    }
     case 'front_low':
       return actor.root.position
         .clone()
@@ -415,6 +436,10 @@ export class ContactInteractionEngine {
     if (!this.activeId) return null;
     const spec = CONTACT_INTERACTION_SPECS[this.activeId];
     return spec?.distance ?? null;
+  }
+
+  isSoloLegAction(): boolean {
+    return this.activeId === 'stretch_leg' || this.activeId === 'kick';
   }
 
   update(

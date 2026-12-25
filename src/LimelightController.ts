@@ -2023,6 +2023,11 @@ export class LimelightController {
       // legs with forward knee pole vector) replacing the legacy hardcoded handshake block.
       const partner = Array.from(this.actors.values()).find((a) => a !== actor) ?? null;
       if (actor && this.contactEngine.getActiveInteraction()) {
+        // When executing a solo leg action (stretch_leg / kick), clear any walk/step pose
+        // so both legs don't swing off the floor simultaneously.
+        if (this.contactEngine.isSoloLegAction()) {
+          this.poseController.setActionPose('neutral');
+        }
         this.contactEngine.update(actor, partner, elapsedSec, deltaSec);
       }
       const presetSpring = this.stage.getPreset().secondaryPhysics;
@@ -2032,6 +2037,8 @@ export class LimelightController {
       for (const rig of this.actors.values()) {
         // Mandatory last-step self-collision rule: no action or IK solver may push arms through torso
         ProceduralPoseController.enforceTorsoSelfCollision(rig);
+        // Always keep at least one foot grounded on the floor when stationary
+        this.enforceFloorContact(rig);
         // Keep secondary spring-bone physics only on the active actor under `balanced` to avoid CPU spikes
         const enableSprings = presetSpring && (presetId === 'high' || presetId === 'ultra' || rig === actor);
         rig.update?.(deltaSec, enableSprings);
@@ -2067,6 +2074,35 @@ export class LimelightController {
       const p = list[i].root.position;
       p.x = Math.max(-1.75, Math.min(1.75, p.x));
       p.z = Math.max(-0.55, Math.min(1.35, p.z));
+    }
+  }
+
+  /**
+   * Ensures at least one foot maintains floor contact when an actor is stationary,
+   * preventing floating/mid-air double-leg poses during stretches, kicks, or IK blends.
+   */
+  private enforceFloorContact(rig: ActorRig): void {
+    const leftFoot = rig.bones.LeftFoot;
+    const rightFoot = rig.bones.RightFoot;
+    if (!leftFoot && !rightFoot) return;
+    rig.root.updateMatrixWorld(true);
+    const scale = Math.max(0.7, Math.min(1.4, rig.heightMeters / 1.7));
+    const groundFootY = 0.05 * scale;
+    const pos = new THREE.Vector3();
+    let lowestY = Infinity;
+    if (leftFoot) {
+      leftFoot.getWorldPosition(pos);
+      lowestY = Math.min(lowestY, pos.y);
+    }
+    if (rightFoot) {
+      rightFoot.getWorldPosition(pos);
+      lowestY = Math.min(lowestY, pos.y);
+    }
+    if (!Number.isFinite(lowestY)) return;
+    const deltaY = groundFootY - lowestY;
+    // Gently shift root vertically so the lowest foot stays planted on the floor (clamped safely)
+    if (Math.abs(deltaY) > 0.004) {
+      rig.root.position.y = Math.max(-0.22, Math.min(0.18, rig.root.position.y + deltaY * 0.65));
     }
   }
 
