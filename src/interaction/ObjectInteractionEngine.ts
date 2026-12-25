@@ -1,0 +1,584 @@
+import * as THREE from 'three';
+import type { ActorRig } from '../types/actor';
+import { getDefaultLimbPoleWorld, solveLimbTwoBoneIK } from './TwoBoneIKSolver';
+
+export type SceneObjectKind = 'cup' | 'ball' | 'book' | 'phone';
+
+export interface SceneObject {
+  id: string;
+  kind: SceneObjectKind;
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  radius: number;
+  heldBy: string | null;
+}
+
+export type ObjectActionId =
+  | 'pick_up_cup'
+  | 'drink_cup'
+  | 'place_cup'
+  | 'kick_ball'
+  | 'reach_object';
+
+export interface ObjectInteractionOptions {
+  /** Optional target surface position for `place_cup`. */
+  surfaceTarget?: THREE.Vector3;
+  /** Grasp attach radius in meters (default: 0.09). */
+  graspRadius?: number;
+}
+
+/**
+ * Infers an object interaction action ID from freeform RP / director text.
+ */
+export function inferObjectActionFromText(text: string): ObjectActionId | null {
+  const s = text.toLowerCase();
+
+  if (
+    /\b(drink|drinks|drinking|sip|sips|sipping|gulp|gulps|take a sip|takes a sip|swallow)\b/.test(
+      s,
+    ) &&
+    /\b(cup|mug|glass|tea|coffee|drink|water|wine|bottle)\b/.test(s)
+  ) {
+    return 'drink_cup';
+  }
+  if (/\b(sip|sips|sipping|take a sip|takes a sip)\b/.test(s)) {
+    return 'drink_cup';
+  }
+
+  if (
+    /\b(place|places|placing|put down|puts down|set down|sets down|return|returns|rest|rests)\b/.test(
+      s,
+    ) &&
+    /\b(cup|mug|glass|tea|coffee|drink|table|counter|desk|surface)\b/.test(s)
+  ) {
+    return 'place_cup';
+  }
+
+  if (
+    /\b(pick up|picks up|picking up|grab|grabs|lift|lifts|take|takes|hold|holds)\b/.test(s) &&
+    /\b(cup|mug|glass|tea|coffee|drink)\b/.test(s)
+  ) {
+    return 'pick_up_cup';
+  }
+
+  if (
+    /\b(kick|kicks|kicking|punt|punts|boot|boots|strike|strikes|shoot|shoots)\b/.test(s) &&
+    /\b(ball|soccer|football|sphere)\b/.test(s)
+  ) {
+    return 'kick_ball';
+  }
+  if (/\bkick\s+(the\s+)?ball\b/.test(s)) {
+    return 'kick_ball';
+  }
+
+  if (
+    /\b(reach|reaches|reaching|touch|touches|grab|grabs|pick up|picks up|take|takes)\b/.test(s) &&
+    /\b(book|phone|object|item|cup|mug|ball|notebook|letter|key)\b/.test(s)
+  ) {
+    return 'reach_object';
+  }
+
+  return null;
+}
+
+const _tmpHand = new THREE.Vector3();
+const _tmpFoot = new THREE.Vector3();
+const _tmpHip = new THREE.Vector3();
+const _tmpHead = new THREE.Vector3();
+const _tmpGoal = new THREE.Vector3();
+const _tmpPole = new THREE.Vector3();
+const _tmpDir = new THREE.Vector3();
+const _tmpLeftFootPlant = new THREE.Vector3();
+const _tmpRightFootRest = new THREE.Vector3();
+const _tmpCarryPos = new THREE.Vector3();
+
+const GRAVITY = 9.81;
+const DEFAULT_GRASP_RADIUS = 0.09;
+const MAX_ARM_DEG_PER_SEC = 420;
+const MAX_LEG_DEG_PER_SEC = 450;
+
+const _savedArmQ = new THREE.Quaternion();
+const _savedForeArmQ = new THREE.Quaternion();
+const _savedLeftUpLegQ = new THREE.Quaternion();
+const _savedLeftLegQ = new THREE.Quaternion();
+const _savedRightUpLegQ = new THREE.Quaternion();
+const _savedRightLegQ = new THREE.Quaternion();
+const _targetBoneQ = new THREE.Quaternion();
+
+function clampBoneAngularDelta(
+  bone: THREE.Bone | undefined,
+  prevQuat: THREE.Quaternion,
+  maxRad: number,
+): void {
+  if (!bone) return;
+  const angle = prevQuat.angleTo(bone.quaternion);
+  if (angle > maxRad && angle > 1e-6) {
+    // Copy target first to avoid Three.js slerpQuaternions aliasing `this === qb`.
+    _targetBoneQ.copy(bone.quaternion);
+    bone.quaternion.slerpQuaternions(prevQuat, _targetBoneQ, maxRad / angle);
+    bone.updateMatrixWorld(true);
+  }
+}
+
+function getActorBasis(actor: ActorRig) {
+  const yaw = actor.root.rotation.y;
+  const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const up = new THREE.Vector3(0, 1, 0);
+  const scale = Math.max(0.7, Math.min(1.4, actor.heightMeters / 1.7));
+  return { fwd, left, up, scale };
+}
+
+function getSafeHandPoleWorld(actor: ActorRig, mode: 'reach' | 'drink' | 'place'): THREE.Vector3 {
+  const { fwd, left, up, scale } = getActorBasis(actor);
+  const shoulder = actor.bones.RightArm;
+  const base = new THREE.Vector3();
+  if (shoulder) {
+    shoulder.getWorldPosition(base);
+  } else {
+    base.copy(actor.root.position).addScaledVector(up, 1.35 * scale);
+  }
+
+  if (mode === 'drink') {
+    // Keep right elbow anatomically down and slightly out to the side.
+    return base
+      .addScaledVector(left, -0.38 * scale)
+      .addScaledVector(up, -0.44 * scale)
+      .addScaledVector(fwd, -0.1 * scale);
+  }
+  if (mode === 'place') {
+    return base
+      .addScaledVector(left, -0.36 * scale)
+      .addScaledVector(up, -0.36 * scale)
+      .addScaledVector(fwd, -0.16 * scale);
+  }
+  return getDefaultLimbPoleWorld(actor, 'rightArm');
+}
+
+function applySoftRightFingerCurl(actor: ActorRig, curlAmount: number): void {
+  const clamped = Math.max(0, Math.min(1, curlAmount));
+  const bones = actor.bones as Record<string, THREE.Bone | undefined>;
+  const fingerNames = [
+    'RightIndexProximal',
+    'RightIndexIntermediate',
+    'RightMiddleProximal',
+    'RightMiddleIntermediate',
+    'RightRingProximal',
+    'RightRingIntermediate',
+    'RightLittleProximal',
+    'RightLittleIntermediate',
+  ];
+  for (const name of fingerNames) {
+    const bone = bones[name];
+    if (bone) {
+      bone.rotation.z = THREE.MathUtils.lerp(bone.rotation.z, clamped * 0.72, 0.25);
+    }
+  }
+  const thumb = bones.RightThumbProximal;
+  if (thumb) {
+    thumb.rotation.y = THREE.MathUtils.lerp(thumb.rotation.y, clamped * 0.45, 0.25);
+  }
+}
+
+/**
+ * Integrates free-moving scene object physics (gravity, floor bounce, ground drag).
+ * Stationary non-ball props (cups, books, phones) stay resting on their supporting
+ * table/shelf until picked up or imparted a non-zero velocity.
+ */
+function stepObjectPhysics(object: SceneObject, dt: number): void {
+  if (object.heldBy !== null) return;
+  if (object.kind !== 'ball' && object.velocity.lengthSq() < 1e-6) return;
+
+  object.position.addScaledVector(object.velocity, dt);
+
+  const floorY = object.radius;
+  if (object.position.y > floorY) {
+    object.velocity.y -= GRAVITY * dt;
+  }
+
+  if (object.position.y <= floorY) {
+    object.position.y = floorY;
+    if (object.velocity.y < -0.15) {
+      object.velocity.y *= -0.35;
+    } else {
+      object.velocity.y = 0;
+    }
+    const drag = Math.exp(-2.2 * dt);
+    object.velocity.x *= drag;
+    object.velocity.z *= drag;
+    if (Math.hypot(object.velocity.x, object.velocity.z) < 0.01) {
+      object.velocity.x = 0;
+      object.velocity.z = 0;
+    }
+  }
+}
+
+/**
+ * Single-actor object manipulation engine built on `solveLimbTwoBoneIK`.
+ * Enforces frame-rate-independent smoothing, anatomical pole vectors, soft finger
+ * curl, grasp/release state transitions, and simple ball kick impulse physics.
+ */
+export class ObjectInteractionEngine {
+  private action: ObjectActionId | null = null;
+  private targetObjectId: string | null = null;
+  private elapsedInAction = 0;
+  private blend = 0;
+  private fingerCurl = 0;
+  private kicked = false;
+  private placed = false;
+  private initializedTargets = false;
+  private currentHandTarget = new THREE.Vector3();
+  private currentRightFootTarget = new THREE.Vector3();
+  private currentLeftFootTarget = new THREE.Vector3();
+  private surfaceTarget: THREE.Vector3 | null = null;
+  private minStrikeGap = Infinity;
+
+  public setAction(
+    action: ObjectActionId | null,
+    targetObjectId: string | null = null,
+    options: ObjectInteractionOptions = {},
+  ): void {
+    this.action = action;
+    this.targetObjectId = targetObjectId;
+    this.elapsedInAction = 0;
+    this.kicked = false;
+    this.placed = false;
+    this.initializedTargets = false;
+    this.minStrikeGap = Infinity;
+    this.surfaceTarget = options.surfaceTarget ? options.surfaceTarget.clone() : null;
+  }
+
+  public getActiveAction(): ObjectActionId | null {
+    return this.action;
+  }
+
+  public getTargetObjectId(): string | null {
+    return this.targetObjectId;
+  }
+
+  public getFingerCurl(): number {
+    return this.fingerCurl;
+  }
+
+  public hasKicked(): boolean {
+    return this.kicked;
+  }
+
+  public getMinStrikeGapMeters(): number {
+    return Number.isFinite(this.minStrikeGap) ? this.minStrikeGap : 0;
+  }
+
+  public update(
+    actor: ActorRig,
+    object: SceneObject,
+    dt: number,
+    options: ObjectInteractionOptions = {},
+  ): void {
+    const safeDt = Math.max(0.001, Math.min(0.05, dt));
+    const graspRadius = options.graspRadius ?? DEFAULT_GRASP_RADIUS;
+    actor.root.updateMatrixWorld(true);
+
+    const { fwd, left, up, scale } = getActorBasis(actor);
+
+    // Seed smooth IK targets from current limb positions on first frame of an action
+    // so there is never an initial teleport or snap.
+    if (!this.initializedTargets) {
+      if (actor.bones.RightHand) {
+        actor.bones.RightHand.getWorldPosition(this.currentHandTarget);
+      } else {
+        this.currentHandTarget.copy(object.position);
+      }
+      if (actor.bones.RightFoot) {
+        actor.bones.RightFoot.getWorldPosition(this.currentRightFootTarget);
+      }
+      if (actor.bones.LeftFoot) {
+        actor.bones.LeftFoot.getWorldPosition(this.currentLeftFootTarget);
+      }
+      if (this.action === 'place_cup' && !this.surfaceTarget) {
+        if (options.surfaceTarget) {
+          this.surfaceTarget = options.surfaceTarget.clone();
+        } else {
+          // Default surface placement slightly in front and to actor's right at table height.
+          this.surfaceTarget = actor.root.position
+            .clone()
+            .addScaledVector(fwd, 0.36 * scale)
+            .addScaledVector(left, -0.14 * scale)
+            .addScaledVector(up, 0.78 * scale);
+        }
+      }
+      this.initializedTargets = true;
+    }
+
+    if (!this.action || (this.targetObjectId && this.targetObjectId !== object.id)) {
+      this.blend = Math.max(0, this.blend - safeDt * 3.0);
+      this.fingerCurl = Math.max(0, this.fingerCurl - safeDt * 3.5);
+      applySoftRightFingerCurl(actor, this.fingerCurl);
+      stepObjectPhysics(object, safeDt);
+      return;
+    }
+
+    this.elapsedInAction += safeDt;
+    const blendRate = this.action === 'kick_ball' ? 3.8 : 2.2;
+    this.blend = Math.min(1, this.blend + safeDt * blendRate);
+    // Smoothstep ease-in avoids high joint acceleration on the opening frames.
+    const smoothBlend = this.blend * this.blend * (3 - 2 * this.blend);
+
+    if (this.action === 'pick_up_cup' || this.action === 'reach_object') {
+      const rightHand = actor.bones.RightHand;
+      if (rightHand) {
+        rightHand.getWorldPosition(_tmpHand);
+
+        if (object.heldBy === actor.actorId && this.action === 'pick_up_cup') {
+          // Smoothly lift cup to a comfortable chest/carrying position in front of actor.
+          _tmpCarryPos
+            .copy(actor.root.position)
+            .addScaledVector(fwd, 0.3 * scale)
+            .addScaledVector(left, -0.14 * scale)
+            .addScaledVector(up, 1.18 * scale);
+          _tmpGoal.copy(_tmpCarryPos);
+        } else {
+          _tmpGoal.copy(object.position);
+        }
+
+        const smooth = 1 - Math.exp(-5.0 * safeDt);
+        this.currentHandTarget.lerp(_tmpGoal, smooth);
+
+        _savedArmQ.copy(actor.bones.RightArm!.quaternion);
+        if (actor.bones.RightForeArm) _savedForeArmQ.copy(actor.bones.RightForeArm.quaternion);
+        _tmpPole.copy(getSafeHandPoleWorld(actor, 'reach'));
+        solveLimbTwoBoneIK(actor, 'rightArm', this.currentHandTarget, {
+          poleWorldPos: _tmpPole,
+          blend: smoothBlend * 0.92,
+        });
+        const maxArmRad = THREE.MathUtils.degToRad(MAX_ARM_DEG_PER_SEC * safeDt);
+        clampBoneAngularDelta(actor.bones.RightArm, _savedArmQ, maxArmRad);
+        clampBoneAngularDelta(actor.bones.RightForeArm, _savedForeArmQ, maxArmRad);
+
+        rightHand.getWorldPosition(_tmpHand);
+        const distToObj = _tmpHand.distanceTo(object.position);
+        if (object.heldBy === null && distToObj <= graspRadius) {
+          object.heldBy = actor.actorId;
+          object.velocity.set(0, 0, 0);
+        }
+
+        const targetCurl =
+          object.heldBy === actor.actorId
+            ? this.action === 'pick_up_cup'
+              ? 0.78
+              : 0.65
+            : distToObj < graspRadius * 2.2
+              ? 0.32
+              : 0.08;
+        this.fingerCurl = THREE.MathUtils.lerp(
+          this.fingerCurl,
+          targetCurl,
+          1 - Math.exp(-6.0 * safeDt),
+        );
+        applySoftRightFingerCurl(actor, this.fingerCurl);
+
+        if (object.heldBy === actor.actorId) {
+          object.position.copy(_tmpHand);
+          object.velocity.set(0, 0, 0);
+        }
+      }
+    } else if (this.action === 'drink_cup') {
+      const rightHand = actor.bones.RightHand;
+      const head = actor.bones.Head;
+      if (rightHand && head) {
+        rightHand.getWorldPosition(_tmpHand);
+        head.getWorldPosition(_tmpHead);
+
+        // If cup isn't held yet, reach for it first; otherwise raise to mouth.
+        if (object.heldBy === actor.actorId) {
+          _tmpGoal
+            .copy(_tmpHead)
+            .addScaledVector(fwd, 0.09 * scale)
+            .addScaledVector(up, -0.05 * scale)
+            .addScaledVector(left, -0.015 * scale);
+        } else {
+          _tmpGoal.copy(object.position);
+        }
+
+        const smooth = 1 - Math.exp(-3.2 * safeDt);
+        this.currentHandTarget.lerp(_tmpGoal, smooth);
+
+        _savedArmQ.copy(actor.bones.RightArm!.quaternion);
+        if (actor.bones.RightForeArm) _savedForeArmQ.copy(actor.bones.RightForeArm.quaternion);
+        _tmpPole.copy(getSafeHandPoleWorld(actor, 'drink'));
+        solveLimbTwoBoneIK(actor, 'rightArm', this.currentHandTarget, {
+          poleWorldPos: _tmpPole,
+          blend: smoothBlend * 0.92,
+        });
+        const maxArmRad = THREE.MathUtils.degToRad(MAX_ARM_DEG_PER_SEC * safeDt);
+        clampBoneAngularDelta(actor.bones.RightArm, _savedArmQ, maxArmRad);
+        clampBoneAngularDelta(actor.bones.RightForeArm, _savedForeArmQ, maxArmRad);
+
+        rightHand.getWorldPosition(_tmpHand);
+        if (object.heldBy === null && _tmpHand.distanceTo(object.position) <= graspRadius) {
+          object.heldBy = actor.actorId;
+          object.velocity.set(0, 0, 0);
+        }
+
+        const targetCurl = object.heldBy === actor.actorId ? 0.82 : 0.25;
+        this.fingerCurl = THREE.MathUtils.lerp(
+          this.fingerCurl,
+          targetCurl,
+          1 - Math.exp(-6.0 * safeDt),
+        );
+        applySoftRightFingerCurl(actor, this.fingerCurl);
+
+        if (object.heldBy === actor.actorId) {
+          object.position.copy(_tmpHand);
+          object.velocity.set(0, 0, 0);
+        }
+      }
+    } else if (this.action === 'place_cup') {
+      const rightHand = actor.bones.RightHand;
+      const surface =
+        this.surfaceTarget ??
+        actor.root.position
+          .clone()
+          .addScaledVector(fwd, 0.36 * scale)
+          .addScaledVector(left, -0.14 * scale)
+          .addScaledVector(up, 0.78 * scale);
+
+      if (rightHand) {
+        if (!this.placed) {
+          _tmpGoal.copy(surface);
+        } else {
+          // Slightly retract hand upward and back after releasing the cup.
+          _tmpGoal
+            .copy(surface)
+            .addScaledVector(up, 0.08 * scale)
+            .addScaledVector(fwd, -0.06 * scale);
+        }
+
+        const smooth = 1 - Math.exp(-4.0 * safeDt);
+        this.currentHandTarget.lerp(_tmpGoal, smooth);
+
+        _savedArmQ.copy(actor.bones.RightArm!.quaternion);
+        if (actor.bones.RightForeArm) _savedForeArmQ.copy(actor.bones.RightForeArm.quaternion);
+        _tmpPole.copy(getSafeHandPoleWorld(actor, 'place'));
+        solveLimbTwoBoneIK(actor, 'rightArm', this.currentHandTarget, {
+          poleWorldPos: _tmpPole,
+          blend: smoothBlend * 0.9,
+        });
+        const maxArmRad = THREE.MathUtils.degToRad(MAX_ARM_DEG_PER_SEC * safeDt);
+        clampBoneAngularDelta(actor.bones.RightArm, _savedArmQ, maxArmRad);
+        clampBoneAngularDelta(actor.bones.RightForeArm, _savedForeArmQ, maxArmRad);
+
+        rightHand.getWorldPosition(_tmpHand);
+        if (object.heldBy === actor.actorId) {
+          object.position.copy(_tmpHand);
+          object.velocity.set(0, 0, 0);
+
+          const distToSurface = _tmpHand.distanceTo(surface);
+          if (distToSurface <= 0.045 || (this.elapsedInAction >= 0.95 && distToSurface <= 0.09)) {
+            object.heldBy = null;
+            object.position.copy(surface);
+            object.velocity.set(0, 0, 0);
+            this.placed = true;
+          }
+        }
+
+        const targetCurl = object.heldBy === actor.actorId ? 0.75 : 0.05;
+        this.fingerCurl = THREE.MathUtils.lerp(
+          this.fingerCurl,
+          targetCurl,
+          1 - Math.exp(-6.0 * safeDt),
+        );
+        applySoftRightFingerCurl(actor, this.fingerCurl);
+      }
+    } else if (this.action === 'kick_ball') {
+      const groundFootY = 0.05 * scale;
+      // 1) Plant left foot firmly on the floor.
+      _tmpLeftFootPlant
+        .copy(actor.root.position)
+        .addScaledVector(left, 0.09 * scale)
+        .addScaledVector(fwd, 0.03 * scale);
+      _tmpLeftFootPlant.y = groundFootY;
+
+      this.currentLeftFootTarget.lerp(_tmpLeftFootPlant, 1 - Math.exp(-8.0 * safeDt));
+      if (actor.bones.LeftUpLeg) _savedLeftUpLegQ.copy(actor.bones.LeftUpLeg.quaternion);
+      if (actor.bones.LeftLeg) _savedLeftLegQ.copy(actor.bones.LeftLeg.quaternion);
+      solveLimbTwoBoneIK(actor, 'leftLeg', this.currentLeftFootTarget, {
+        poleWorldPos: getDefaultLimbPoleWorld(actor, 'leftLeg'),
+        blend: smoothBlend * 0.95,
+      });
+      const maxLegRad = THREE.MathUtils.degToRad(MAX_LEG_DEG_PER_SEC * safeDt);
+      clampBoneAngularDelta(actor.bones.LeftUpLeg, _savedLeftUpLegQ, maxLegRad);
+      clampBoneAngularDelta(actor.bones.LeftLeg, _savedLeftLegQ, maxLegRad);
+
+      // 2) Swing right foot through smooth wind-up -> strike -> follow-through -> return.
+      _tmpRightFootRest
+        .copy(actor.root.position)
+        .addScaledVector(left, -0.09 * scale);
+      _tmpRightFootRest.y = groundFootY;
+
+      const t = this.elapsedInAction;
+      if (t < 0.42) {
+        // Wind-up: swing right foot back and slightly up.
+        _tmpGoal
+          .copy(actor.root.position)
+          .addScaledVector(left, -0.09 * scale)
+          .addScaledVector(fwd, -0.22 * scale);
+        _tmpGoal.y = 0.22 * scale;
+      } else if (t < 0.78) {
+        // Strike: drive right foot forward to meet the ball.
+        _tmpGoal.copy(object.position);
+        _tmpGoal.y = Math.max(groundFootY + 0.05 * scale, object.position.y);
+      } else if (t < 1.05) {
+        // Follow-through: swing slightly past impact.
+        _tmpGoal
+          .copy(actor.root.position)
+          .addScaledVector(left, -0.09 * scale)
+          .addScaledVector(fwd, 0.44 * scale);
+        _tmpGoal.y = 0.28 * scale;
+      } else {
+        // Return gently to grounded stance.
+        _tmpGoal.copy(_tmpRightFootRest);
+      }
+
+      const legRate = t >= 0.42 && t < 0.78 ? 7.5 : 5.0;
+      this.currentRightFootTarget.lerp(_tmpGoal, 1 - Math.exp(-legRate * safeDt));
+      if (actor.bones.RightUpLeg) _savedRightUpLegQ.copy(actor.bones.RightUpLeg.quaternion);
+      if (actor.bones.RightLeg) _savedRightLegQ.copy(actor.bones.RightLeg.quaternion);
+      solveLimbTwoBoneIK(actor, 'rightLeg', this.currentRightFootTarget, {
+        poleWorldPos: getDefaultLimbPoleWorld(actor, 'rightLeg'),
+        blend: smoothBlend * 0.95,
+      });
+      clampBoneAngularDelta(actor.bones.RightUpLeg, _savedRightUpLegQ, maxLegRad);
+      clampBoneAngularDelta(actor.bones.RightLeg, _savedRightLegQ, maxLegRad);
+
+      if (actor.bones.RightFoot) {
+        actor.bones.RightFoot.getWorldPosition(_tmpFoot);
+        const strikeGap = Math.max(0, _tmpFoot.distanceTo(object.position) - object.radius);
+        this.minStrikeGap = Math.min(this.minStrikeGap, strikeGap);
+
+        // Apply forward physics impulse on contact (once per kick action).
+        if (
+          !this.kicked &&
+          t >= 0.4 &&
+          object.heldBy === null &&
+          _tmpFoot.distanceTo(object.position) <= object.radius + 0.16
+        ) {
+          if (actor.bones.RightUpLeg) {
+            actor.bones.RightUpLeg.getWorldPosition(_tmpHip);
+            _tmpDir.subVectors(object.position, _tmpHip);
+            _tmpDir.y = 0;
+          } else {
+            _tmpDir.copy(fwd);
+          }
+          if (_tmpDir.lengthSq() < 1e-4) _tmpDir.copy(fwd);
+          _tmpDir.normalize();
+          object.velocity.copy(_tmpDir).multiplyScalar(4.2);
+          object.velocity.y = 1.25;
+          this.kicked = true;
+        }
+      }
+    }
+
+    // Step object physics whenever the object is not held.
+    stepObjectPhysics(object, safeDt);
+  }
+}

@@ -140,7 +140,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   pat_head: {
     id: 'pat_head',
-    distance: 0.44,
+    distance: 0.36,
     facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'transient',
@@ -150,8 +150,9 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'top_of_head',
         targetRole: 'partner',
+        poleOffset: [-0.28, -0.18, 0.24],
         oscillate: { amp: [0.025, 0.02, 0], freqHz: 1.1 },
-        blend: 0.95,
+        blend: 0.96,
       },
     ],
   },
@@ -685,7 +686,6 @@ export class ContactInteractionEngine {
       const initSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
       const horiz = Math.max(0.04, Math.hypot(targetPos.x - initSelf.x, targetPos.z - initSelf.z));
       const roll = hasKiss && this.kissTarget === 'lips' ? 0.14 : hasForehead ? 0 : 0.08;
-      const lerpAlpha = Math.min(1, deltaSec * 9);
 
       // Height-difference-compensated posture using STABLE standing heights (not live moving lip bones!)
       // to eliminate self-feedback head oscillation/shaking during kiss & forehead_touch.
@@ -695,22 +695,40 @@ export class ContactInteractionEngine {
         partner.root.position.y +
         partner.heightMeters * 0.9 -
         (initiator.root.position.y + initiator.heightMeters * 0.9);
-      const heightGap = Math.max(-0.28, Math.min(0.28, stableDy));
-      const initiatorIsTaller = heightGap < -0.025;
-      const partnerIsTaller = heightGap > 0.025;
-      const absGap = Math.abs(heightGap);
       const stablePitch = Math.max(-0.42, Math.min(0.48, Math.atan2(-stableDy, Math.max(0.2, horiz))));
 
-      if (hasForehead || this.kissTarget === 'lips') {
-        const tallerSpine = -Math.min(0.14, absGap * 0.65);
-        const tallerChest = -Math.min(0.18, 0.08 + absGap * 0.5);
-        const tallerNeck = -Math.min(0.16, 0.06 + absGap * 0.45);
-        const tallerHead = -Math.min(0.24, Math.max(0.08, Math.abs(stablePitch) * 0.6));
-        const shorterNeckUp = Math.min(0.2, 0.08 + absGap * 0.6);
-        const shorterHeadUp = Math.min(0.36, 0.14 + absGap * 1.15);
-        // Drop vertically via gentle knee bend when height gap > 10cm so the taller face
-        // meets the shorter face straight on instead of leaning forward over her head.
-        const extraDip = absGap > 0.1 ? Math.min(0.18, (absGap - 0.1) * 1.05) : 0;
+      if (hasKiss && this.kissTarget === 'palm_left') {
+        // Partner gently raises left hand to meet initiator's lips during a hand kiss
+        const lipsTarget = resolveSemanticAnchor(initiator, 'lips', null);
+        solveLimbTwoBoneIK(partner, 'leftArm', lipsTarget, { blend: 0.95 });
+        this.applySoftFingerCurl(partner, 'left', deltaSec);
+      }
+
+      if (hasForehead || hasKiss) {
+        const targetIsHand = hasKiss && this.kissTarget === 'palm_left';
+        const effectiveTargetY =
+          hasKiss && !targetIsHand
+            ? resolveSemanticAnchor(partner, this.kissTarget, null).y
+            : partner.root.position.y + partner.heightMeters * 0.9;
+        const effectiveGap = targetIsHand
+          ? 0
+          : Math.max(
+              -0.28,
+              Math.min(0.28, effectiveTargetY - (initiator.root.position.y + initiator.heightMeters * 0.9)),
+            );
+        const effInitTaller = effectiveGap < -0.025;
+        const effPartTaller = effectiveGap > 0.025;
+        const effAbsGap = Math.abs(effectiveGap);
+
+        const tallerSpine = -Math.min(0.18, effAbsGap * 0.72);
+        const tallerChest = -Math.min(0.22, 0.08 + effAbsGap * 0.55);
+        const tallerNeck = -Math.min(0.18, 0.06 + effAbsGap * 0.5);
+        const tallerHead = -Math.min(0.28, Math.max(0.08, Math.abs(stablePitch) * 0.65));
+        const shorterNeckUp = Math.min(0.22, 0.08 + effAbsGap * 0.65);
+        const shorterHeadUp = Math.min(0.38, 0.14 + effAbsGap * 1.2);
+        // Drop vertically via gentle knee bend when height gap > 10cm so tall+short pairs
+        // meet cleanly at lips, forehead, OR neck instead of leaning forward over the head.
+        const extraDip = !targetIsHand && effAbsGap > 0.1 ? Math.min(0.2, (effAbsGap - 0.1) * 1.1) : 0;
 
         const applyHeadContactPosture = (
           actor: ActorRig,
@@ -782,26 +800,9 @@ export class ContactInteractionEngine {
           }
         };
 
-        applyHeadContactPosture(initiator, initiatorIsTaller, partnerIsTaller, 1);
-        applyHeadContactPosture(partner, partnerIsTaller, initiatorIsTaller, -1);
-      } else {
-        if (initiator.bones.Chest) {
-          initiator.bones.Chest.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.18, 0, 0)),
-            lerpAlpha,
-          );
-        }
-        if (initiator.bones.Neck) {
-          initiator.bones.Neck.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.min(0, -stablePitch * 0.35 - 0.1), 0, 0)),
-            lerpAlpha,
-          );
-        }
-        if (initiator.bones.Head) {
-          initiator.bones.Head.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(-stablePitch * 0.65, 0, roll)),
-            lerpAlpha,
-          );
+        applyHeadContactPosture(initiator, effInitTaller, effPartTaller, 1);
+        if (!targetIsHand) {
+          applyHeadContactPosture(partner, effPartTaller, effInitTaller, -1);
         }
       }
 
