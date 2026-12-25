@@ -116,6 +116,7 @@ const _tmpLeftFootPlant = new THREE.Vector3();
 const _tmpRightFootRest = new THREE.Vector3();
 const _tmpCarryPos = new THREE.Vector3();
 const _tmpPalm = new THREE.Vector3();
+const _tmpFootSurface = new THREE.Vector3();
 const _tmpGazeEuler = new THREE.Euler(0, 0, 0, 'XYZ');
 const _tmpGazeQ = new THREE.Quaternion();
 
@@ -265,7 +266,7 @@ const PALM_HALF_THICKNESS_M = 0.011;
  * Uses `object.radius + PALM_HALF_THICKNESS_M` along the actor's facing/lateral grip
  * normal — never a fraction smaller than `object.radius`.
  */
-function computeHeldPropOffset(
+export function computeHeldPropOffset(
   actor: ActorRig,
   object: SceneObject,
   out: THREE.Vector3,
@@ -283,6 +284,63 @@ function computeHeldPropOffset(
     .addScaledVector(left, 0.47)
     .normalize()
     .multiplyScalar(surfaceDist);
+}
+
+/**
+ * Computes the world-space kicking surface point (instep / forefoot pad) on the
+ * given foot — using `ToeBase` when available, otherwise offsetting forward along
+ * the actor's facing direction by `0.08 * scale` from the ankle joint.
+ */
+export function computeFootContactWorldPos(
+  actor: ActorRig,
+  side: 'left' | 'right' = 'right',
+  out: THREE.Vector3 = new THREE.Vector3(),
+): THREE.Vector3 {
+  actor.root.updateMatrixWorld(true);
+  const { fwd, scale } = getActorBasis(actor);
+  const foot = side === 'left' ? actor.bones.LeftFoot : actor.bones.RightFoot;
+  const toe = side === 'left' ? actor.bones.LeftToeBase : actor.bones.RightToeBase;
+  if (foot && toe) {
+    foot.getWorldPosition(out);
+    const tPos = _tmpDir;
+    toe.getWorldPosition(tPos);
+    return out.lerp(tPos, 0.65);
+  }
+  if (foot) {
+    foot.getWorldPosition(out);
+    return out.addScaledVector(fwd, 0.08 * scale);
+  }
+  return out.copy(actor.root.position).addScaledVector(fwd, 0.08 * scale);
+}
+
+/**
+ * Signed outer-surface clearance (in millimeters) between the actor's kicking
+ * foot surface (`computeFootContactWorldPos`) and the prop's outer boundary (`object.radius`).
+ * - `[0 mm, +25 mm]`: flush foot-to-ball surface contact (zero hover, zero clipping)
+ * - `< 0 mm`: clipping inside the solid prop mesh
+ */
+export function footToSurfaceSignedGapMm(
+  actor: ActorRig,
+  object: SceneObject,
+  side: 'left' | 'right' = 'right',
+): number {
+  const footSurface = computeFootContactWorldPos(actor, side, _tmpFootSurface);
+  return (footSurface.distanceTo(object.position) - object.radius) * 1000;
+}
+
+/**
+ * Signed outer-surface clearance (in millimeters) between the actor's palm center
+ * (`computePalmWorldPos`) and the solid prop's outer boundary (`object.radius`).
+ * - `[0 mm, +25 mm]`: flush outer-surface contact (zero hover, zero clipping)
+ * - `< 0 mm`: clipping inside the solid prop mesh
+ */
+export function palmToSurfaceSignedGapMm(
+  actor: ActorRig,
+  object: SceneObject,
+  side: 'left' | 'right' = 'right',
+): number {
+  const palm = computePalmWorldPos(actor, side, _tmpPalm);
+  return (palm.distanceTo(object.position) - object.radius) * 1000;
 }
 
 /**
@@ -379,6 +437,7 @@ export class ObjectInteractionEngine {
   private currentLeftFootTarget = new THREE.Vector3();
   private surfaceTarget: THREE.Vector3 | null = null;
   private minStrikeGap = Infinity;
+  private strikeSignedGapMm = Infinity;
 
   public setAction(
     action: ObjectActionId | null,
@@ -392,6 +451,7 @@ export class ObjectInteractionEngine {
     this.placed = false;
     this.initializedTargets = false;
     this.minStrikeGap = Infinity;
+    this.strikeSignedGapMm = Infinity;
     this.surfaceTarget = options.surfaceTarget ? options.surfaceTarget.clone() : null;
   }
 
@@ -413,6 +473,27 @@ export class ObjectInteractionEngine {
 
   public getMinStrikeGapMeters(): number {
     return Number.isFinite(this.minStrikeGap) ? this.minStrikeGap : 0;
+  }
+
+  /** Signed outer-surface clearance (mm) recorded at ball impact (or closest approach). */
+  public getSignedStrikeGapMm(): number {
+    return Number.isFinite(this.strikeSignedGapMm) ? this.strikeSignedGapMm : 0;
+  }
+
+  public footToSurfaceSignedGapMm(
+    actor: ActorRig,
+    object: SceneObject,
+    side: 'left' | 'right' = 'right',
+  ): number {
+    return footToSurfaceSignedGapMm(actor, object, side);
+  }
+
+  public palmToSurfaceSignedGapMm(
+    actor: ActorRig,
+    object: SceneObject,
+    side: 'left' | 'right' = 'right',
+  ): number {
+    return palmToSurfaceSignedGapMm(actor, object, side);
   }
 
   public update(
@@ -494,7 +575,41 @@ export class ObjectInteractionEngine {
             .addScaledVector(up, 1.18 * scale);
           _tmpGoal.copy(_tmpCarryPos);
         } else {
-          _tmpGoal.copy(object.position);
+          // Aim at the prop's outer-surface contact point rather than its center to avoid clipping during approach.
+          const offset = computeHeldPropOffset(actor, object, _tmpDir);
+          _tmpGoal.copy(object.position).sub(offset);
+
+          // For low/floor-level props (e.g. picking up a phone while crouching), gently
+          // hinge Spine/Chest forward so the shoulder lowers enough to reach cleanly.
+          if (object.heldBy === null && object.position.y < actor.heightMeters * 0.38) {
+            const shoulder = actor.bones.RightArm;
+            if (shoulder) {
+              const sPos = new THREE.Vector3();
+              shoulder.getWorldPosition(sPos);
+              const verticalDeficit = Math.max(0, sPos.y - object.position.y - 0.32 * scale);
+              if (verticalDeficit > 0.01) {
+                const leanMag = Math.min(0.45, verticalDeficit * 0.95);
+                const leanAlpha = dampAlpha(6.0, safeDt) * smoothBlend;
+                if (actor.bones.Spine) {
+                  actor.bones.Spine.quaternion.slerp(
+                    new THREE.Quaternion().setFromEuler(
+                      new THREE.Euler(cal.signs.spineFwdX * leanMag * 0.62, 0, 0),
+                    ),
+                    leanAlpha,
+                  );
+                }
+                if (actor.bones.Chest) {
+                  actor.bones.Chest.quaternion.slerp(
+                    new THREE.Quaternion().setFromEuler(
+                      new THREE.Euler(cal.signs.chestFwdX * leanMag * 0.45, 0, 0),
+                    ),
+                    leanAlpha,
+                  );
+                }
+                actor.root.updateMatrixWorld(true);
+              }
+            }
+          }
         }
 
         const smooth = dampAlpha(5.0, safeDt);
@@ -512,7 +627,11 @@ export class ObjectInteractionEngine {
 
         computePalmWorldPos(actor, 'right', _tmpPalm);
         const distToObj = _tmpPalm.distanceTo(object.position);
-        if (object.heldBy === null && distToObj <= graspRadius) {
+        const effectiveGraspRadius = Math.max(
+          graspRadius,
+          object.radius + PALM_HALF_THICKNESS_M + 0.025,
+        );
+        if (object.heldBy === null && distToObj <= effectiveGraspRadius) {
           object.heldBy = actor.actorId;
           object.velocity.set(0, 0, 0);
         }
@@ -552,7 +671,8 @@ export class ObjectInteractionEngine {
             .addScaledVector(up, -0.05 * scale)
             .addScaledVector(left, -0.015 * scale);
         } else {
-          _tmpGoal.copy(object.position);
+          const offset = computeHeldPropOffset(actor, object, _tmpDir);
+          _tmpGoal.copy(object.position).sub(offset);
         }
 
         const smooth = dampAlpha(3.2, safeDt);
@@ -569,7 +689,11 @@ export class ObjectInteractionEngine {
         clampBoneAngularVelocity(actor.bones.RightForeArm, _savedForeArmQ, maxConvDegPerSec, safeDt);
 
         computePalmWorldPos(actor, 'right', _tmpPalm);
-        if (object.heldBy === null && _tmpPalm.distanceTo(object.position) <= graspRadius) {
+        const effectiveGraspRadius = Math.max(
+          graspRadius,
+          object.radius + PALM_HALF_THICKNESS_M + 0.025,
+        );
+        if (object.heldBy === null && _tmpPalm.distanceTo(object.position) <= effectiveGraspRadius) {
           object.heldBy = actor.actorId;
           object.velocity.set(0, 0, 0);
         }
@@ -607,10 +731,11 @@ export class ObjectInteractionEngine {
           const offset = computeHeldPropOffset(actor, object, _tmpDir);
           _tmpGoal.copy(surface).sub(offset);
         } else {
-          // Keep the palm hovering gently right above the released cup instead of retracting far away.
+          // Keep the palm hovering cleanly outside/above the released prop instead of clipping into it.
+          const halfH = getObjectHalfHeight(object);
           _tmpGoal
             .copy(surface)
-            .addScaledVector(up, 0.018 * scale)
+            .addScaledVector(up, halfH + 0.015 * scale)
             .sub(_tmpPalm)
             .add(_tmpHand);
         }
@@ -684,9 +809,22 @@ export class ObjectInteractionEngine {
           .addScaledVector(fwd, -0.22 * scale);
         _tmpGoal.y = 0.22 * scale;
       } else if (t < 0.78) {
-        // Strike: drive right foot forward to meet the ball.
-        _tmpGoal.copy(object.position);
-        _tmpGoal.y = Math.max(groundFootY + 0.05 * scale, object.position.y);
+        // Strike: aim the ankle so the actual foot contact surface meets the OUTER
+        // rear surface of the ball (never driving the ankle into the ball center).
+        if (actor.bones.RightUpLeg) {
+          actor.bones.RightUpLeg.getWorldPosition(_tmpHip);
+          _tmpDir.subVectors(object.position, _tmpHip);
+          _tmpDir.y = 0;
+        } else {
+          _tmpDir.copy(fwd);
+        }
+        if (_tmpDir.lengthSq() < 1e-4) _tmpDir.copy(fwd);
+        _tmpDir.normalize();
+        const footPadOffset = 0.08 * scale;
+        _tmpGoal
+          .copy(object.position)
+          .addScaledVector(_tmpDir, -(object.radius + footPadOffset));
+        _tmpGoal.y = Math.max(groundFootY + 0.04 * scale, object.position.y);
       } else if (t < 1.05) {
         // Follow-through: swing slightly past impact.
         _tmpGoal
@@ -699,7 +837,7 @@ export class ObjectInteractionEngine {
         _tmpGoal.copy(_tmpRightFootRest);
       }
 
-      const legRate = t >= 0.42 && t < 0.78 ? 7.5 : 5.0;
+      const legRate = t >= 0.42 && t < 0.78 ? 10.5 : 5.0;
       this.currentRightFootTarget.lerp(_tmpGoal, dampAlpha(legRate, safeDt));
       if (actor.bones.RightUpLeg) _savedRightUpLegQ.copy(actor.bones.RightUpLeg.quaternion);
       if (actor.bones.RightLeg) _savedRightLegQ.copy(actor.bones.RightLeg.quaternion);
@@ -711,17 +849,23 @@ export class ObjectInteractionEngine {
       clampBoneAngularVelocity(actor.bones.RightLeg, _savedRightLegQ, MAX_LEG_DEG_PER_SEC, safeDt);
 
       if (actor.bones.RightFoot) {
-        actor.bones.RightFoot.getWorldPosition(_tmpFoot);
-        const strikeGap = Math.max(0, _tmpFoot.distanceTo(object.position) - object.radius);
+        computeFootContactWorldPos(actor, 'right', _tmpFoot);
+        const signedGapM = _tmpFoot.distanceTo(object.position) - object.radius;
+        const strikeGap = Math.max(0, signedGapM);
         this.minStrikeGap = Math.min(this.minStrikeGap, strikeGap);
+        if (Math.abs(signedGapM * 1000) < Math.abs(this.strikeSignedGapMm)) {
+          this.strikeSignedGapMm = signedGapM * 1000;
+        }
 
-        // Apply forward physics impulse on contact (once per kick action).
+        // Apply forward physics impulse only when the foot contact surface physically
+        // meets the ball's outer surface (within 25mm — zero premature air-kick).
         if (
           !this.kicked &&
           t >= 0.4 &&
           object.heldBy === null &&
-          _tmpFoot.distanceTo(object.position) <= object.radius + 0.16
+          signedGapM <= 0.025
         ) {
+          this.strikeSignedGapMm = signedGapM * 1000;
           if (actor.bones.RightUpLeg) {
             actor.bones.RightUpLeg.getWorldPosition(_tmpHip);
             _tmpDir.subVectors(object.position, _tmpHip);
@@ -738,7 +882,8 @@ export class ObjectInteractionEngine {
       }
     }
 
-    // Default rule: smoothly look at the object currently being interacted with
+    // Gaze-leads-action anticipation: smoothly orient Neck/Head toward the prop on frame 1
+    // (clamped within human comfort limits: yaw ±55°, pitch ±25°).
     if (this.action && actor.bones.Head) {
       actor.bones.Head.getWorldPosition(_tmpHead);
       const dx = object.position.x - _tmpHead.x;
@@ -749,11 +894,20 @@ export class ObjectInteractionEngine {
       let relYaw = worldYaw - actor.root.rotation.y;
       while (relYaw > Math.PI) relYaw -= Math.PI * 2;
       while (relYaw < -Math.PI) relYaw += Math.PI * 2;
-      relYaw = THREE.MathUtils.clamp(relYaw, -0.75, 0.75);
+      relYaw = THREE.MathUtils.clamp(
+        relYaw,
+        -THREE.MathUtils.degToRad(55),
+        THREE.MathUtils.degToRad(55),
+      );
       // Calibrated pitch sign works identically across standard and sign-inverted rigs.
-      const pitchUp = THREE.MathUtils.clamp(Math.atan2(dy, horiz), -0.42, 0.32);
+      const pitchUp = THREE.MathUtils.clamp(
+        Math.atan2(dy, horiz),
+        -THREE.MathUtils.degToRad(25),
+        THREE.MathUtils.degToRad(25),
+      );
       const pitchDown = -pitchUp;
-      const gazeAlpha = dampAlpha(6.0, safeDt);
+      const gazeRate = this.elapsedInAction < 0.25 ? 12.0 : 6.0;
+      const gazeAlpha = dampAlpha(gazeRate, safeDt);
       if (actor.bones.Neck) {
         _savedNeckQ.copy(actor.bones.Neck.quaternion);
         _tmpGazeEuler.set(pitchDown * 0.35 * cal.signs.neckFwdX, relYaw * 0.45, 0, 'XYZ');

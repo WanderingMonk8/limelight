@@ -1017,20 +1017,30 @@ export class ProceduralPoseController {
     clampAxis(b.LeftArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
     clampAxis(b.RightArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
 
-    // Elbows (strictly one-way hinge on Y using per-rig probed flexion sign so
-    // opposite-sign VRM exports can bend forearms inward instead of locking straight!
-    // Allow modest non-hinge X/Z twist from humeral roll in XYZ Euler decomposition.)
-    clampAxis(
+    // Elbows (strictly 1-DOF hinge on Y using per-rig probed flexion sign).
+    // Use 'YXZ' Euler order so the hinge axis Y is extracted FIRST, eliminating
+    // XYZ gimbal wrap when deep hug bends exceed 90° (1.57 rad)!
+    const clampElbowYXZ = (
+      bone: THREE.Bone | undefined,
+      ry: [number, number],
+    ) => {
+      if (!bone) return;
+      tmpEuler.setFromQuaternion(bone.quaternion, 'YXZ');
+      const cx = Math.max(-0.55, Math.min(0.55, tmpEuler.x));
+      const cy = Math.max(ry[0], Math.min(ry[1], tmpEuler.y));
+      const cz = Math.max(-0.85, Math.min(0.85, tmpEuler.z));
+      if (cx !== tmpEuler.x || cy !== tmpEuler.y || cz !== tmpEuler.z) {
+        tmpEuler.set(cx, cy, cz, 'YXZ');
+        bone.quaternion.setFromEuler(tmpEuler);
+      }
+    };
+    clampElbowYXZ(
       b.LeftForeArm,
-      [-0.55, 0.55],
       signs.leftElbowBendY === -1 ? [-2.25, 0.15] : [-0.15, 2.25],
-      [-0.85, 0.85],
     );
-    clampAxis(
+    clampElbowYXZ(
       b.RightForeArm,
-      [-0.55, 0.55],
       signs.rightElbowBendY === 1 ? [-0.15, 2.25] : [-2.25, 0.15],
-      [-0.85, 0.85],
     );
 
     // Wrists / hands (prevent impossible palm flips/twists)

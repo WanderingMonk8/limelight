@@ -15,6 +15,11 @@ export type SpatialActionId =
   | 'walk_toward'
   | 'walk_away';
 
+export interface SpatialUpdateOptions {
+  /** Leave arm bones untouched when another engine (e.g. ObjectInteractionEngine) owns them. */
+  skipArms?: boolean;
+}
+
 export interface SpatialChoreographyOptions {
   /** Stop distance for `walk_toward` in meters (default: 0.75). */
   stopDist?: number;
@@ -268,7 +273,13 @@ export class SpatialChoreographyEngine {
    * Advances spatial choreography by `dt` seconds.
    * Ensures smooth frame-rate-independent damping and mathematically non-negative knee flexion.
    */
-  update(actor: ActorRig, partner: ActorRig, elapsedSec: number, dt: number): void {
+  update(
+    actor: ActorRig,
+    partner: ActorRig,
+    elapsedSec: number,
+    dt: number,
+    options: SpatialUpdateOptions = {},
+  ): void {
     if (!this.action) return;
 
     const safeDt = Math.max(0.001, Math.min(0.1, dt));
@@ -339,8 +350,10 @@ export class SpatialChoreographyEngine {
         slerpBoneEuler(actor.bones.Spine, 0, 0, 0, relaxAlpha);
         slerpBoneEuler(actor.bones.Chest, 0, 0, 0, relaxAlpha);
         this.applyNeutralLegs(actor, relaxAlpha, safeDt);
-        this.relaxArmDown(actor, 'left', relaxAlpha, 0, safeDt);
-        this.relaxArmDown(actor, 'right', relaxAlpha, 0, safeDt);
+        if (!options.skipArms) {
+          this.relaxArmDown(actor, 'left', relaxAlpha, 0, safeDt);
+          this.relaxArmDown(actor, 'right', relaxAlpha, 0, safeDt);
+        }
         break;
       }
 
