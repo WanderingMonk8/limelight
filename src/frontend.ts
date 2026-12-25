@@ -219,6 +219,88 @@ export function setup(
     const subEnded = ctx.events.on('GENERATION_ENDED', onMsg);
     if (typeof subEnded === 'function') unsubEvents.push(subEnded);
 
+    const fetchLastAssistantMessage = async (
+      chatId: string | null,
+    ): Promise<{ messageId: string; swipeId: string; text: string } | null> => {
+      if (chatId && typeof fetch === 'function') {
+        const url = `/api/v1/chats/${encodeURIComponent(chatId)}/messages`;
+        try {
+          const res = await fetch(url, { credentials: 'include' });
+          if (res.ok) {
+            const body = (await res.json()) as unknown;
+            const list = Array.isArray(body)
+              ? body
+              : body && typeof body === 'object'
+                ? Array.isArray((body as { messages?: unknown }).messages)
+                  ? ((body as { messages: unknown[] }).messages)
+                  : Array.isArray((body as { data?: unknown }).data)
+                    ? ((body as { data: unknown[] }).data)
+                    : null
+                : null;
+            if (list && list.length > 0) {
+              for (let i = list.length - 1; i >= 0; i -= 1) {
+                const m = list[i] as {
+                  id?: unknown;
+                  messageId?: unknown;
+                  swipeId?: unknown;
+                  role?: string;
+                  is_user?: boolean;
+                  isUser?: boolean;
+                  content?: string;
+                  text?: string;
+                  mes?: string;
+                };
+                if (!m || m.is_user || m.isUser || m.role === 'user') continue;
+                const id = m.id ?? m.messageId;
+                const txt = String(m.content ?? m.text ?? m.mes ?? '').trim();
+                if (id && txt) {
+                  return {
+                    messageId: String(id),
+                    swipeId: m.swipeId !== undefined ? String(m.swipeId) : '0',
+                    text: txt,
+                  };
+                }
+              }
+            }
+          }
+        } catch {
+          // Fall back to DOM/pending message
+        }
+      }
+      if (typeof document !== 'undefined') {
+        const nodes = document.querySelectorAll('[data-message-id], [data-id]');
+        for (let i = nodes.length - 1; i >= 0; i -= 1) {
+          const el = nodes[i] as HTMLElement;
+          const id = el.getAttribute('data-message-id') ?? el.getAttribute('data-id');
+          const txt = el.textContent?.trim() ?? '';
+          if (id && txt) {
+            return { messageId: id, swipeId: '0', text: txt };
+          }
+        }
+      }
+      const pending = ctrl.getPendingMessage();
+      if (pending) {
+        return {
+          messageId: pending.messageId,
+          swipeId: pending.swipeId ?? '0',
+          text: pending.text,
+        };
+      }
+      return null;
+    };
+
+    const unsubReload = ctrl.bus.on('limelight:reload-last-message', () => {
+      lastTriggeredMessageId = null;
+      lastTriggeredAt = 0;
+      const chatId = ctx.getActiveChat?.()?.chatId ?? null;
+      void fetchLastAssistantMessage(chatId).then((msg) => {
+        if (!msg) return;
+        ctrl.clearMessageCache(msg.messageId);
+        void ctrl.handleIncomingMessage(msg, { forceFullPipeline: true });
+      });
+    });
+    if (typeof unsubReload === 'function') unsubEvents.push(unsubReload);
+
     const subChatSwitched = ctx.events.on('CHAT_SWITCHED', (raw: unknown) => {
       const switchedId = (raw as { chatId?: string | null } | undefined)?.chatId;
       void ctrl.switchChat(switchedId?.trim() || 'default');

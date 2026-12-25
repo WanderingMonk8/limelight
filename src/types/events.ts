@@ -114,6 +114,7 @@ export interface LimelightEvents {
   'limelight:actor-loaded': LimelightActorLoadedPayload;
   'limelight:camera-mode': LimelightCameraModePayload;
   'limelight:redirect-requested': { messageId: string | null };
+  'limelight:reload-last-message': { messageId: string | null };
   'limelight:privacy-toggled': { keepClothed: boolean };
   'limelight:snapshot-taken': { dataUrl: string; width: number; height: number };
 }

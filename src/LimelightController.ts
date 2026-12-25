@@ -1054,23 +1054,34 @@ export class LimelightController {
    * Handles an incoming chat message from Lumiverse (`CHARACTER_MESSAGE_RENDERED` / `GENERATION_ENDED`).
    * Respects `playbackTrigger` (`manual` / `auto` / `snapshot`).
    */
-  async handleIncomingMessage(msg: {
-    messageId: string;
-    swipeId?: string;
-    text: string;
-    castNames?: string[];
-  }): Promise<void> {
+  async handleIncomingMessage(
+    msg: {
+      messageId: string;
+      swipeId?: string;
+      text: string;
+      castNames?: string[];
+    },
+    options: { forceFullPipeline?: boolean } = {},
+  ): Promise<void> {
     if (!msg.messageId) return;
-    this.logAction('msg', `incoming id=${msg.messageId} trigger=${this.settings.playbackTrigger} textLen=${msg.text.length}`);
+    this.logAction(
+      'msg',
+      `incoming id=${msg.messageId} trigger=${this.settings.playbackTrigger} force=${Boolean(options.forceFullPipeline)} textLen=${msg.text.length}`,
+    );
     this.pendingMessage = msg;
     this.playbackMessageId = msg.messageId;
 
-    if (this.settings.playbackTrigger === 'manual') {
+    if (!options.forceFullPipeline && this.settings.playbackTrigger === 'manual') {
       return;
     }
 
+    if (options.forceFullPipeline) {
+      this.cachedBeatSheets.delete(msg.messageId);
+      this.voicePlanReceivedForMessage = null;
+    }
+
     const sheet = await this.directMessageOrFallback(msg);
-    if (this.settings.playbackTrigger === 'snapshot') {
+    if (!options.forceFullPipeline && this.settings.playbackTrigger === 'snapshot') {
       if (sheet.scenes[0]) {
         this.enterScene(sheet.scenes[0], 0);
         if (sheet.scenes[0].beats[0]) this.enterBeat(sheet.scenes[0].beats[0]);
@@ -1081,7 +1092,22 @@ export class LimelightController {
       return;
     }
 
-    this.playBeatSheet(sheet, undefined, { triggerVoice: true });
+    this.playBeatSheet(sheet, undefined, {
+      triggerVoice: true,
+      preferSavedAudio: !options.forceFullPipeline,
+    });
+  }
+
+  getPendingMessage(): { messageId: string; swipeId?: string; text: string; castNames?: string[] } | null {
+    return this.pendingMessage;
+  }
+
+  clearMessageCache(messageId?: string): void {
+    if (messageId) {
+      this.cachedBeatSheets.delete(messageId);
+    } else {
+      this.cachedBeatSheets.clear();
+    }
   }
 
   private async directMessageOrFallback(msg: {
@@ -1409,26 +1435,26 @@ export class LimelightController {
   }
 
   /**
-   * Reloads the last message and runs it through the full direction + playback pipeline
-   * from scratch (bypassing cached beat sheets and saved-audio replay).
+   * Reloads the last message and replicates the full new-message playback pipeline
+   * from scratch (delegating to the host bridge when available so it works even after
+   * a page refresh when `pendingMessage` is null).
    */
   async reloadLastMessage(): Promise<void> {
-    if (!this.pendingMessage) {
-      this.logAction('reload', 'no pending message to reload');
-      return;
-    }
-    const msg = this.pendingMessage;
     this.clearVoicePlanWait();
     this.cutsceneRunner.stop();
     this.contactEngine.setInteraction(null);
     this.voiceBridge.stopSimulation();
     this.resetAllLipSync();
-    this.cachedBeatSheets.delete(msg.messageId);
     this.voicePlanReceivedForMessage = null;
-    this.logAction('reload', `re-running full pipeline for msg=${msg.messageId}`);
 
-    const sheet = await this.directMessageOrFallback(msg);
-    this.playBeatSheet(sheet, undefined, { triggerVoice: true, preferSavedAudio: false });
+    if (this.pendingMessage) {
+      this.cachedBeatSheets.delete(this.pendingMessage.messageId);
+    }
+
+    this.logAction('reload', `emitting limelight:reload-last-message (pending=${this.pendingMessage?.messageId ?? 'none'})`);
+    this.bus.emit('limelight:reload-last-message', {
+      messageId: this.pendingMessage?.messageId ?? this.playbackMessageId ?? null,
+    });
   }
 
   togglePlayPause(): void {
