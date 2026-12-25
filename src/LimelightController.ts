@@ -297,9 +297,11 @@ export class LimelightController {
           }
         }
         // Subtle natural head pitch so a taller model lowers her head gently & shorter lifts slightly
-        // (Three-VRM normalized bone space after rotateVRM0: NEGATIVE X = look down, POSITIVE X = look up)
+        // (Three-VRM normalized bone space after rotateVRM0: NEGATIVE X = look down, POSITIVE X = look up).
+        // Skip while ContactInteractionEngine owns the head/neck channel (`kiss` / `forehead_touch`)
+        // to prevent 10 Hz lookAt from fighting the contact posture and causing head shaking.
         const headBone = actor.bones.Head;
-        if (headBone && dist >= 0.35 && dot > 0.2) {
+        if (headBone && !this.contactEngine.isControllingHead() && dist >= 0.35 && dot > 0.2) {
           const dy = partnerEyeY - ownEyeY;
           const desiredPitch = Math.max(-0.32, Math.min(0.22, Math.atan2(dy, dist)));
           headBone.quaternion.slerp(

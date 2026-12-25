@@ -36148,6 +36148,13 @@ class cP {
   isSoloLegAction() {
     return this.activeIds.some((e) => e === "stretch_leg" || e === "kick");
   }
+  /**
+   * Returns true when the engine owns the Head/Neck channel (`kiss` or `forehead_touch`),
+   * so `updateAllActorsBlinkingAndLookAt` does not fight it at 10 Hz.
+   */
+  isControllingHead() {
+    return this.activeIds.some((e) => e === "kiss" || e === "forehead_touch");
+  }
   update(e, t, n, i) {
     if (this.activeIds.length === 0) return !1;
     const r = this.activeIds.map((f) => ru[f]).filter((f) => !!(f && (!f.requiresPartner || t)));
@@ -36162,46 +36169,46 @@ class cP {
       h && _ > 0.01 && (e.root.rotation.y = Math.atan2(f, m), t.root.rotation.y = Math.atan2(-f, -m));
     }
     if ((o || a) && t) {
-      const f = o ? this.kissTarget : "forehead", m = o ? "lips" : "forehead", _ = Ko(t, f, null), g = Ko(e, m, null), p = _.y - g.y, x = Math.max(0.04, Math.hypot(_.x - g.x, _.z - g.z)), v = Math.max(-0.42, Math.min(0.48, Math.atan2(-p, x))), y = o && this.kissTarget === "lips" ? 0.14 : a ? 0 : 0.08, b = Math.min(1, i * 9), M = Math.max(-0.28, Math.min(0.28, p)), S = M < -0.025, E = M > 0.025, A = Math.abs(M);
+      const f = o ? this.kissTarget : "forehead", m = o ? "lips" : "forehead", _ = Ko(t, f, null), g = Ko(e, m, null), p = Math.max(0.04, Math.hypot(_.x - g.x, _.z - g.z)), x = o && this.kissTarget === "lips" ? 0.14 : a ? 0 : 0.08, v = Math.min(1, i * 9), y = t.root.position.y + t.heightMeters * 0.9 - (e.root.position.y + e.heightMeters * 0.9), b = Math.max(-0.28, Math.min(0.28, y)), M = b < -0.025, S = b > 0.025, E = Math.abs(b), A = Math.max(-0.42, Math.min(0.48, Math.atan2(-y, Math.max(0.2, p))));
       if (a || this.kissTarget === "lips") {
-        const z = -Math.min(0.22, A * 1.05), F = -Math.min(0.3, 0.14 + A * 0.9), $ = -Math.min(0.26, 0.1 + A * 0.8), W = -Math.min(0.38, Math.max(0.12, Math.abs(v) * 0.8)), se = Math.min(0.24, 0.08 + A * 0.75), ee = Math.min(0.44, 0.16 + A * 1.45), ce = (me, Te, q, re) => {
+        const z = -Math.min(0.22, E * 1.05), F = -Math.min(0.3, 0.14 + E * 0.9), $ = -Math.min(0.26, 0.1 + E * 0.8), W = -Math.min(0.38, Math.max(0.12, Math.abs(A) * 0.8)), se = Math.min(0.24, 0.08 + E * 0.75), ee = Math.min(0.44, 0.16 + E * 1.45), ce = (me, Te, q, re) => {
           me.bones.Spine && me.bones.Spine.quaternion.slerp(
             new ie().setFromEuler(
               new _t(Te ? z : -0.06, 0, 0)
             ),
-            b
+            v
           ), me.bones.Chest && me.bones.Chest.quaternion.slerp(
             new ie().setFromEuler(
               new _t(Te ? F : -0.12, 0, 0)
             ),
-            b
+            v
           ), me.bones.Neck && me.bones.Neck.quaternion.slerp(
             new ie().setFromEuler(
               new _t(Te ? $ : q ? se : -0.08, 0, 0)
             ),
-            b
+            v
           ), me.bones.Head && me.bones.Head.quaternion.slerp(
             new ie().setFromEuler(
               new _t(
-                Te ? W : q ? ee : -v * 0.35,
+                Te ? W : q ? ee : -A * 0.35,
                 0,
-                y * re
+                x * re
               )
             ),
-            b
+            v
           );
         };
-        ce(e, S, E, 1), ce(t, E, S, -1);
+        ce(e, M, S, 1), ce(t, S, M, -1);
       } else
         e.bones.Chest && e.bones.Chest.quaternion.slerp(
           new ie().setFromEuler(new _t(-0.18, 0, 0)),
-          b
+          v
         ), e.bones.Neck && e.bones.Neck.quaternion.slerp(
-          new ie().setFromEuler(new _t(Math.min(0, -v * 0.35 - 0.1), 0, 0)),
-          b
+          new ie().setFromEuler(new _t(Math.min(0, -A * 0.35 - 0.1), 0, 0)),
+          v
         ), e.bones.Head && e.bones.Head.quaternion.slerp(
-          new ie().setFromEuler(new _t(-v * 0.65, 0, y)),
-          b
+          new ie().setFromEuler(new _t(-A * 0.65, 0, x)),
+          v
         );
       e.root.updateMatrixWorld(!0), t.root.updateMatrixWorld(!0);
       const T = Ko(t, f, null), I = Ko(e, m, null), k = T.x - I.x, U = T.z - I.z, D = Math.hypot(k, U);
@@ -40646,7 +40653,7 @@ class qP {
         const c = t[(i + 1) % t.length], h = r.root.position, d = c.root.position.x - h.x, u = c.root.position.z - h.z, f = Math.hypot(d, u), m = Math.sin(r.root.rotation.y), _ = Math.cos(r.root.rotation.y), g = f > 0.01 ? (m * d + _ * u) / f : 0, p = h.y + r.heightMeters * 0.9, x = c.root.position.y + c.heightMeters * 0.9;
         r.setLookAtTarget && (f >= 0.45 && g > 0.2 ? (this.tmpLookAtPos.set(c.root.position.x, x, c.root.position.z), r.setLookAtTarget(this.tmpLookAtPos)) : (this.tmpLookAtPos.set(h.x + m * 1.5, p, h.z + _ * 1.5), r.setLookAtTarget(this.tmpLookAtPos)));
         const v = r.bones.Head;
-        if (v && f >= 0.35 && g > 0.2) {
+        if (v && !this.contactEngine.isControllingHead() && f >= 0.35 && g > 0.2) {
           const y = x - p, b = Math.max(-0.32, Math.min(0.22, Math.atan2(y, f)));
           v.quaternion.slerp(
             new ie().setFromEuler(new _t(b, 0, 0)),

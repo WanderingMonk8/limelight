@@ -598,6 +598,14 @@ export class ContactInteractionEngine {
     return this.activeIds.some((id) => id === 'stretch_leg' || id === 'kick');
   }
 
+  /**
+   * Returns true when the engine owns the Head/Neck channel (`kiss` or `forehead_touch`),
+   * so `updateAllActorsBlinkingAndLookAt` does not fight it at 10 Hz.
+   */
+  isControllingHead(): boolean {
+    return this.activeIds.some((id) => id === 'kiss' || id === 'forehead_touch');
+  }
+
   update(
     initiator: ActorRig,
     partner: ActorRig | null,
@@ -642,25 +650,29 @@ export class ContactInteractionEngine {
       const selfAnchor: SemanticAnchorName = hasKiss ? 'lips' : 'forehead';
       const targetPos = resolveSemanticAnchor(partner, activeHeadTarget, null);
       const initSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
-      const dy = targetPos.y - initSelf.y;
       const horiz = Math.max(0.04, Math.hypot(targetPos.x - initSelf.x, targetPos.z - initSelf.z));
-      const pitch = Math.max(-0.42, Math.min(0.48, Math.atan2(-dy, horiz)));
       const roll = hasKiss && this.kissTarget === 'lips' ? 0.14 : hasForehead ? 0 : 0.08;
       const lerpAlpha = Math.min(1, deltaSec * 9);
 
-      // Height-difference-compensated posture so taller bends down & shorter lifts chin to meet cleanly.
+      // Height-difference-compensated posture using STABLE standing heights (not live moving lip bones!)
+      // to eliminate self-feedback head oscillation/shaking during kiss & forehead_touch.
       // Note: in Three-VRM normalized bone space after rotateVRM0, NEGATIVE X leans FORWARD / nods DOWN
       // and POSITIVE X leans BACKWARD / looks UP.
-      const heightGap = Math.max(-0.28, Math.min(0.28, dy));
+      const stableDy =
+        partner.root.position.y +
+        partner.heightMeters * 0.9 -
+        (initiator.root.position.y + initiator.heightMeters * 0.9);
+      const heightGap = Math.max(-0.28, Math.min(0.28, stableDy));
       const initiatorIsTaller = heightGap < -0.025;
       const partnerIsTaller = heightGap > 0.025;
       const absGap = Math.abs(heightGap);
+      const stablePitch = Math.max(-0.42, Math.min(0.48, Math.atan2(-stableDy, Math.max(0.2, horiz))));
 
       if (hasForehead || this.kissTarget === 'lips') {
         const tallerSpine = -Math.min(0.22, absGap * 1.05);
         const tallerChest = -Math.min(0.3, 0.14 + absGap * 0.9);
         const tallerNeck = -Math.min(0.26, 0.1 + absGap * 0.8);
-        const tallerHead = -Math.min(0.38, Math.max(0.12, Math.abs(pitch) * 0.8));
+        const tallerHead = -Math.min(0.38, Math.max(0.12, Math.abs(stablePitch) * 0.8));
         const shorterNeckUp = Math.min(0.24, 0.08 + absGap * 0.75);
         const shorterHeadUp = Math.min(0.44, 0.16 + absGap * 1.45);
 
@@ -698,7 +710,7 @@ export class ContactInteractionEngine {
             actor.bones.Head.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
                 new THREE.Euler(
-                  isTaller ? tallerHead : isShorter ? shorterHeadUp : -pitch * 0.35,
+                  isTaller ? tallerHead : isShorter ? shorterHeadUp : -stablePitch * 0.35,
                   0,
                   roll * rollSign,
                 ),
@@ -719,13 +731,13 @@ export class ContactInteractionEngine {
         }
         if (initiator.bones.Neck) {
           initiator.bones.Neck.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.min(0, -pitch * 0.35 - 0.1), 0, 0)),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.min(0, -stablePitch * 0.35 - 0.1), 0, 0)),
             lerpAlpha,
           );
         }
         if (initiator.bones.Head) {
           initiator.bones.Head.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch * 0.65, 0, roll)),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(-stablePitch * 0.65, 0, roll)),
             lerpAlpha,
           );
         }
