@@ -255,11 +255,39 @@ function resolveNearestSurfacePlacement(
   return bestPoint;
 }
 
+const PALM_HALF_THICKNESS_M = 0.011;
+
 /**
- * Offsets a held prop outward from the palm center along the actor's facing vector
- * so the prop's outer wall sits flush against the wrapped palm instead of clipping
- * straight through the hand mesh.
- * Capped at <= 36 mm so palm-to-prop center stays well within the 40 mm grip gate.
+ * Computes the world-space outward offset vector from the inner palm plane to the
+ * center of a held prop so the prop's OUTER SURFACE rests flush against the palm
+ * instead of clipping inside the hand mesh.
+ *
+ * Uses `object.radius + PALM_HALF_THICKNESS_M` along the actor's facing/lateral grip
+ * normal — never a fraction smaller than `object.radius`.
+ */
+function computeHeldPropOffset(
+  actor: ActorRig,
+  object: SceneObject,
+  out: THREE.Vector3,
+): THREE.Vector3 {
+  const { fwd, left } = getActorBasis(actor);
+  if (object.kind !== 'cup' && object.kind !== 'book' && object.kind !== 'phone') {
+    return out.set(0, 0, 0);
+  }
+  const surfaceDist = object.radius + PALM_HALF_THICKNESS_M;
+  // Blend forward + slightly lateral toward the actor's right side so the right palm
+  // wraps around the back-right exterior wall of the cup/mug/book.
+  return out
+    .copy(fwd)
+    .multiplyScalar(0.88)
+    .addScaledVector(left, 0.47)
+    .normalize()
+    .multiplyScalar(surfaceDist);
+}
+
+/**
+ * Positions a held prop so its outer surface sits flush against the actor's inner
+ * cupped palm (`palmPos + computeHeldPropOffset`).
  */
 function computeHeldPropPosition(
   actor: ActorRig,
@@ -267,33 +295,8 @@ function computeHeldPropPosition(
   palmPos: THREE.Vector3,
   out: THREE.Vector3,
 ): THREE.Vector3 {
-  const { fwd, left } = getActorBasis(actor);
-  // Nestle the prop against the inner cupped palm (along the actor's facing/lateral hand
-  // normal rather than pushed past the fingertips), so the wrapped palm meets the prop's
-  // outer wall while keeping the grip center tight inside the curled fingers.
-  const outwardOffset =
-    object.kind === 'cup' || object.kind === 'book' || object.kind === 'phone'
-      ? Math.min(0.024, object.radius * 0.54)
-      : 0;
-  // Pull slightly back along the wrist-to-palm direction if this rig has an extra-long palm offset
-  // so small props never drift past the knuckle/finger wrap line.
-  const wrist = actor.bones.RightHand;
-  if (wrist && outwardOffset > 0) {
-    const wPos = new THREE.Vector3();
-    wrist.getWorldPosition(wPos);
-    const dir = palmPos.clone().sub(wPos);
-    const palmLen = dir.length();
-    if (palmLen > 0.062) {
-      out.copy(wPos).addScaledVector(dir.normalize(), 0.062);
-    } else {
-      out.copy(palmPos);
-    }
-  } else {
-    out.copy(palmPos);
-  }
-  return out
-    .addScaledVector(fwd, outwardOffset * 0.85)
-    .addScaledVector(left, outwardOffset * 0.52);
+  const offset = computeHeldPropOffset(actor, object, _tmpDir);
+  return out.copy(palmPos).add(offset);
 }
 
 /**
@@ -599,16 +602,10 @@ export class ObjectInteractionEngine {
         computePalmWorldPos(actor, 'right', _tmpPalm);
 
         if (!this.placed) {
-          // Aim the palm behind the surface target by the prop's outer-surface offset
-          // so the CUP ITSELF lands cleanly on `surface` rather than overshooting by radius.
-          const outwardOffset =
-            object.kind === 'cup' || object.kind === 'book' || object.kind === 'phone'
-              ? Math.min(0.024, object.radius * 0.54)
-              : 0;
-          _tmpGoal
-            .copy(surface)
-            .addScaledVector(fwd, -outwardOffset * 0.85)
-            .addScaledVector(left, -outwardOffset * 0.52);
+          // Aim the palm behind the surface target by the prop's exact outer-surface offset
+          // (`object.radius + PALM_HALF_THICKNESS_M`) so the cup itself lands on `surface`.
+          const offset = computeHeldPropOffset(actor, object, _tmpDir);
+          _tmpGoal.copy(surface).sub(offset);
         } else {
           // Keep the palm hovering gently right above the released cup instead of retracting far away.
           _tmpGoal

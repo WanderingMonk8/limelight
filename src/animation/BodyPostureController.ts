@@ -390,6 +390,28 @@ export interface BodyPostureControllerOptions {
   groundingSpeed?: number;
 }
 
+export interface BodyPostureUpdateOptions {
+  /** Leave arm bones untouched so a contact/object/wave engine owns them without fighting. */
+  skipArms?: boolean;
+  /** Leave Spine/Chest/Neck/Head untouched so a contact/object engine owns gaze & lean. */
+  skipTorsoHead?: boolean;
+}
+
+const ARM_BONES = new Set<PostureBoneName>(['LeftArm', 'RightArm']);
+const TORSO_HEAD_BONES = new Set<PostureBoneName>(['Spine', 'Chest', 'Neck', 'Head']);
+
+function mapPostureBoneEulerX(boneName: PostureBoneName, rx: number, signs: RigSigns): number {
+  if (boneName === 'LeftLeg') return Math.abs(rx) * signs.leftKneeBackX;
+  if (boneName === 'RightLeg') return Math.abs(rx) * signs.rightKneeBackX;
+  if (boneName === 'LeftFoot') return rx * signs.leftKneeBackX;
+  if (boneName === 'RightFoot') return rx * signs.rightKneeBackX;
+  if (boneName === 'LeftUpLeg') return rx * -signs.leftThighFwdX;
+  if (boneName === 'RightUpLeg') return rx * -signs.rightThighFwdX;
+  if (boneName === 'Spine') return rx * -signs.spineFwdX;
+  if (boneName === 'Chest') return rx * -signs.chestFwdX;
+  return rx;
+}
+
 /**
  * Computes the world-space Y coordinate of the lowest anatomical support point
  * for the given posture:
@@ -480,16 +502,7 @@ export class BodyPostureController {
       const bone = rig.bones[boneName];
       if (!bone) continue;
       const [rx, ry, rz] = pose[boneName];
-      const mappedRx =
-        boneName === 'LeftLeg'
-          ? Math.abs(rx) * signs.leftKneeBackX
-          : boneName === 'RightLeg'
-            ? Math.abs(rx) * signs.rightKneeBackX
-            : boneName === 'LeftUpLeg'
-              ? rx * -signs.leftThighFwdX
-              : boneName === 'RightUpLeg'
-                ? rx * -signs.rightThighFwdX
-                : rx;
+      const mappedRx = mapPostureBoneEulerX(boneName, rx, signs);
       const mappedRz =
         boneName === 'LeftArm'
           ? Math.abs(rz) * signs.leftArmDownZ
@@ -511,7 +524,7 @@ export class BodyPostureController {
    * velocity-capped vertical floor grounding so the lowest anatomical support
    * transitions smoothly onto `y = 0`.
    */
-  update(rig: ActorRig, dt: number): void {
+  update(rig: ActorRig, dt: number, options: BodyPostureUpdateOptions = {}): void {
     const safeDt = Math.max(0, Math.min(0.1, dt));
     if (safeDt === 0) return;
 
@@ -522,19 +535,12 @@ export class BodyPostureController {
     const { signs } = calibrateRig(rig);
 
     for (const boneName of CONTROLLED_BONES) {
+      if (options.skipArms && ARM_BONES.has(boneName)) continue;
+      if (options.skipTorsoHead && TORSO_HEAD_BONES.has(boneName)) continue;
       const bone = rig.bones[boneName];
       if (!bone) continue;
       const [rx, ry, rz] = pose[boneName];
-      const mappedRx =
-        boneName === 'LeftLeg'
-          ? Math.abs(rx) * signs.leftKneeBackX
-          : boneName === 'RightLeg'
-            ? Math.abs(rx) * signs.rightKneeBackX
-            : boneName === 'LeftUpLeg'
-              ? rx * -signs.leftThighFwdX
-              : boneName === 'RightUpLeg'
-                ? rx * -signs.rightThighFwdX
-                : rx;
+      const mappedRx = mapPostureBoneEulerX(boneName, rx, signs);
       const mappedRz =
         boneName === 'LeftArm'
           ? Math.abs(rz) * signs.leftArmDownZ

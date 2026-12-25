@@ -52,7 +52,7 @@ const PALM_AIM_ANCHORS = new Set<SemanticAnchorName>([
   'midpoint_hands',
 ]);
 
-const MAX_FINE_ROOT_SPEED_MPS = 0.135; // <= 4.5 mm/frame @ 30 FPS
+const MAX_FINE_ROOT_SPEED_MPS = 0.28; // crisp natural step pace to close final contact gap before settle
 const REST_SNAP_EPS_RAD = 0.004;
 
 function classifyEnergyClass(ids: readonly ContactInteractionId[]): EnergyClass {
@@ -777,18 +777,12 @@ export class ContactInteractionEngine {
             initiator.root.position.z += nz * move;
             partner.root.position.x -= nx * move;
             partner.root.position.z -= nz * move;
-            // Drive real subtle stepping only while meaningfully closing (> 0.22m gap),
-            // transitioning smoothly to planted-foot forward lean during final close-in
-            // so characters neither slide stiffly across the floor nor fidget-step at contact.
+            // Rule: ALWAYS step while translating horizontally (never freeze legs while sliding).
+            // Only blend out once the pair has virtually arrived (`gap -> 0`).
             if (!hasFaceTouch && !hasKiss && !hasForehead) {
-              if (gap > 0.22) {
-                const strideBlend = THREE.MathUtils.clamp((gap - 0.22) / 0.16, 0, 1);
-                this.applyClosingStepCycle(initiator, move, strideBlend, safeDt, markDriven);
-                this.applyClosingStepCycle(partner, move, strideBlend, safeDt, markDriven);
-              } else {
-                this.applyForwardReachLean(initiator, gap * 0.5, safeDt, markDriven);
-                this.applyForwardReachLean(partner, gap * 0.5, safeDt, markDriven);
-              }
+              const strideBlend = THREE.MathUtils.clamp((gap - 0.015) / 0.12, 0.15, 1);
+              this.applyClosingStepCycle(initiator, move, strideBlend, safeDt, markDriven);
+              this.applyClosingStepCycle(partner, move, strideBlend, safeDt, markDriven);
             }
           }
         }
@@ -1336,9 +1330,9 @@ export class ContactInteractionEngine {
     this.stepPhases.set(actor, nextPhase);
 
     const s = Math.sin(nextPhase) * blend;
-    const alpha = dampAlpha(10, deltaSec);
-    const thighAmp = 0.08 * blend;
-    const kneeAmp = 0.11;
+    const alpha = dampAlpha(12, deltaSec);
+    const thighAmp = 0.22 * blend;
+    const kneeAmp = 0.3;
 
     const lThigh = s * thighAmp;
     const rThigh = -s * thighAmp;

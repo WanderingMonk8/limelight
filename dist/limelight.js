@@ -36049,7 +36049,7 @@ const OP = [
   "palm_right",
   "midpoint_chests",
   "midpoint_hands"
-]), P0 = 0.135, DP = 4e-3;
+]), P0 = 0.28, DP = 4e-3;
 function NP(s) {
   return s.some((e) => kP.has(e)) ? "intimate" : "conversational";
 }
@@ -36469,12 +36469,10 @@ class zP {
             !x && !v && (this.applyForwardReachLean(e, he, r, f), k && y && this.applyForwardReachLean(t, he * 0.7, r, f));
           } else {
             const he = Math.min($ * 0.5, P0 * r);
-            if (e.root.position.x += Q * he, e.root.position.z += ie * he, t.root.position.x -= Q * he, t.root.position.z -= ie * he, !M && !x && !v)
-              if ($ > 0.22) {
-                const xe = gt.clamp(($ - 0.22) / 0.16, 0, 1);
-                this.applyClosingStepCycle(e, he, xe, r, f), this.applyClosingStepCycle(t, he, xe, r, f);
-              } else
-                this.applyForwardReachLean(e, $ * 0.5, r, f), this.applyForwardReachLean(t, $ * 0.5, r, f);
+            if (e.root.position.x += Q * he, e.root.position.z += ie * he, t.root.position.x -= Q * he, t.root.position.z -= ie * he, !M && !x && !v) {
+              const xe = gt.clamp(($ - 0.015) / 0.12, 0.15, 1);
+              this.applyClosingStepCycle(e, he, xe, r, f), this.applyClosingStepCycle(t, he, xe, r, f);
+            }
           }
         }
         if (A && B > 0.01) {
@@ -36735,7 +36733,7 @@ class zP {
     if (t <= 2e-4) return;
     const o = Wi(e), l = (this.stepPhases.get(e) ?? 0) + t / 0.22 * Math.PI;
     this.stepPhases.set(e, l);
-    const c = Math.sin(l) * n, h = ra(10, i), d = 0.08 * n, u = 0.11, f = c * d, m = -c * d, _ = Math.max(0, Math.sin(l + 0.55)) * u * n, g = Math.max(0, Math.sin(l + Math.PI + 0.55)) * u * n;
+    const c = Math.sin(l) * n, h = ra(12, i), d = 0.22 * n, u = 0.3, f = c * d, m = -c * d, _ = Math.max(0, Math.sin(l + 0.55)) * u * n, g = Math.max(0, Math.sin(l + Math.PI + 0.55)) * u * n;
     e.bones.LeftUpLeg && (e.bones.LeftUpLeg.quaternion.slerp(
       new J().setFromEuler(
         new Xe(o.signs.leftThighFwdX * f, 0, 0)
