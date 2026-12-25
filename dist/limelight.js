@@ -36157,26 +36157,26 @@ class cP {
     if (o && t) {
       const u = Ko(t, this.kissTarget, null), f = Ko(e, "lips", null), m = u.y - f.y, _ = Math.max(0.04, Math.hypot(u.x - f.x, u.z - f.z)), g = Math.max(-0.42, Math.min(0.48, Math.atan2(-m, _))), p = this.kissTarget === "lips" ? 0.14 : 0.08, x = Math.min(1, i * 9), v = Math.max(-0.28, Math.min(0.28, m)), y = v < -0.025, b = v > 0.025, M = Math.abs(v);
       if (this.kissTarget === "lips") {
-        const k = Math.min(0.22, M * 1.15), U = Math.min(0.32, 0.16 + M * 0.9), D = Math.min(0.26, 0.1 + M * 0.8), H = Math.min(0.34, Math.max(0.08, Math.abs(g) * 0.72)), F = -Math.min(0.42, 0.14 + M * 1.45), $ = -Math.min(0.2, 0.06 + M * 0.65), W = (ne, Q, ce, _e) => {
+        const k = -Math.min(0.18, M * 0.95), U = -Math.min(0.26, 0.12 + M * 0.8), D = -Math.min(0.22, 0.08 + M * 0.7), H = -Math.min(0.32, Math.max(0.08, Math.abs(g) * 0.72)), F = Math.min(0.18, 0.06 + M * 0.6), $ = Math.min(0.36, 0.12 + M * 1.3), W = (ne, Q, ce, _e) => {
           ne.bones.Spine && ne.bones.Spine.quaternion.slerp(
             new se().setFromEuler(
-              new yt(Q ? k : 0.06, 0, 0)
+              new yt(Q ? k : -0.05, 0, 0)
             ),
             x
           ), ne.bones.Chest && ne.bones.Chest.quaternion.slerp(
             new se().setFromEuler(
-              new yt(Q ? U : 0.12, 0, 0)
+              new yt(Q ? U : -0.1, 0, 0)
             ),
             x
           ), ne.bones.Neck && ne.bones.Neck.quaternion.slerp(
             new se().setFromEuler(
-              new yt(Q ? D : ce ? $ : 0.06, 0, 0)
+              new yt(Q ? D : ce ? F : -0.06, 0, 0)
             ),
             x
           ), ne.bones.Head && ne.bones.Head.quaternion.slerp(
             new se().setFromEuler(
               new yt(
-                Q ? H : ce ? F : g * 0.35,
+                Q ? H : ce ? $ : -g * 0.35,
                 0,
                 p * _e
               )
@@ -36187,13 +36187,13 @@ class cP {
         W(e, y, b, 1), W(t, b, y, -1);
       } else
         e.bones.Chest && e.bones.Chest.quaternion.slerp(
-          new se().setFromEuler(new yt(0.2, 0, 0)),
+          new se().setFromEuler(new yt(-0.18, 0, 0)),
           x
         ), e.bones.Neck && e.bones.Neck.quaternion.slerp(
-          new se().setFromEuler(new yt(Math.max(0, g * 0.35 + 0.12), 0, 0)),
+          new se().setFromEuler(new yt(Math.min(0, -g * 0.35 - 0.1), 0, 0)),
           x
         ), e.bones.Head && e.bones.Head.quaternion.slerp(
-          new se().setFromEuler(new yt(g * 0.65, 0, p)),
+          new se().setFromEuler(new yt(-g * 0.65, 0, p)),
           x
         );
       e.root.updateMatrixWorld(!0), t.root.updateMatrixWorld(!0);
@@ -40623,7 +40623,7 @@ class qP {
         r.setLookAtTarget && (f >= 0.45 && g > 0.2 ? (this.tmpLookAtPos.set(c.root.position.x, x, c.root.position.z), r.setLookAtTarget(this.tmpLookAtPos)) : (this.tmpLookAtPos.set(h.x + m * 1.5, p, h.z + _ * 1.5), r.setLookAtTarget(this.tmpLookAtPos)));
         const v = r.bones.Head;
         if (v && f >= 0.35 && g > 0.2) {
-          const y = x - p, b = Math.max(-0.22, Math.min(0.32, -Math.atan2(y, f)));
+          const y = x - p, b = Math.max(-0.32, Math.min(0.22, Math.atan2(y, f)));
           v.quaternion.slerp(
             new se().setFromEuler(new yt(b, 0, 0)),
             0.25

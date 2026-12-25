@@ -631,19 +631,21 @@ export class ContactInteractionEngine {
       const roll = this.kissTarget === 'lips' ? 0.14 : 0.08;
       const lerpAlpha = Math.min(1, deltaSec * 9);
 
-      // Height-difference-compensated posture so taller bends down & shorter lifts chin to meet lips-to-lips
+      // Height-difference-compensated posture so taller bends down & shorter lifts chin to meet lips-to-lips.
+      // Note: in Three-VRM normalized bone space after rotateVRM0, NEGATIVE X leans FORWARD / nods DOWN
+      // and POSITIVE X leans BACKWARD / looks UP.
       const heightGap = Math.max(-0.28, Math.min(0.28, dy));
       const initiatorIsTaller = heightGap < -0.025;
       const partnerIsTaller = heightGap > 0.025;
       const absGap = Math.abs(heightGap);
 
       if (this.kissTarget === 'lips') {
-        const tallerSpine = Math.min(0.22, absGap * 1.15);
-        const tallerChest = Math.min(0.32, 0.16 + absGap * 0.9);
-        const tallerNeck = Math.min(0.26, 0.1 + absGap * 0.8);
-        const tallerHead = Math.min(0.34, Math.max(0.08, Math.abs(pitch) * 0.72));
-        const shorterHeadUp = -Math.min(0.42, 0.14 + absGap * 1.45);
-        const shorterNeckUp = -Math.min(0.2, 0.06 + absGap * 0.65);
+        const tallerSpine = -Math.min(0.18, absGap * 0.95);
+        const tallerChest = -Math.min(0.26, 0.12 + absGap * 0.8);
+        const tallerNeck = -Math.min(0.22, 0.08 + absGap * 0.7);
+        const tallerHead = -Math.min(0.32, Math.max(0.08, Math.abs(pitch) * 0.72));
+        const shorterNeckUp = Math.min(0.18, 0.06 + absGap * 0.6);
+        const shorterHeadUp = Math.min(0.36, 0.12 + absGap * 1.3);
 
         const applyKissPosture = (
           actor: ActorRig,
@@ -654,7 +656,7 @@ export class ContactInteractionEngine {
           if (actor.bones.Spine) {
             actor.bones.Spine.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
-                new THREE.Euler(isTaller ? tallerSpine : 0.06, 0, 0),
+                new THREE.Euler(isTaller ? tallerSpine : -0.05, 0, 0),
               ),
               lerpAlpha,
             );
@@ -662,7 +664,7 @@ export class ContactInteractionEngine {
           if (actor.bones.Chest) {
             actor.bones.Chest.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
-                new THREE.Euler(isTaller ? tallerChest : 0.12, 0, 0),
+                new THREE.Euler(isTaller ? tallerChest : -0.1, 0, 0),
               ),
               lerpAlpha,
             );
@@ -670,7 +672,7 @@ export class ContactInteractionEngine {
           if (actor.bones.Neck) {
             actor.bones.Neck.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
-                new THREE.Euler(isTaller ? tallerNeck : isShorter ? shorterNeckUp : 0.06, 0, 0),
+                new THREE.Euler(isTaller ? tallerNeck : isShorter ? shorterNeckUp : -0.06, 0, 0),
               ),
               lerpAlpha,
             );
@@ -679,7 +681,7 @@ export class ContactInteractionEngine {
             actor.bones.Head.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
                 new THREE.Euler(
-                  isTaller ? tallerHead : isShorter ? shorterHeadUp : pitch * 0.35,
+                  isTaller ? tallerHead : isShorter ? shorterHeadUp : -pitch * 0.35,
                   0,
                   roll * rollSign,
                 ),
@@ -694,19 +696,19 @@ export class ContactInteractionEngine {
       } else {
         if (initiator.bones.Chest) {
           initiator.bones.Chest.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, 0, 0)),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.18, 0, 0)),
             lerpAlpha,
           );
         }
         if (initiator.bones.Neck) {
           initiator.bones.Neck.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.max(0, pitch * 0.35 + 0.12), 0, 0)),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.min(0, -pitch * 0.35 - 0.1), 0, 0)),
             lerpAlpha,
           );
         }
         if (initiator.bones.Head) {
           initiator.bones.Head.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.65, 0, roll)),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch * 0.65, 0, roll)),
             lerpAlpha,
           );
         }

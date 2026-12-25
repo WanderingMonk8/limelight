@@ -297,11 +297,11 @@ export class LimelightController {
           }
         }
         // Subtle natural head pitch so a taller model lowers her head gently & shorter lifts slightly
-        // (applied to BOTH characters — never skip the active/bound actor — while keeping Spine/Chest upright)
+        // (Three-VRM normalized bone space after rotateVRM0: NEGATIVE X = look down, POSITIVE X = look up)
         const headBone = actor.bones.Head;
         if (headBone && dist >= 0.35 && dot > 0.2) {
           const dy = partnerEyeY - ownEyeY;
-          const desiredPitch = Math.max(-0.22, Math.min(0.32, -Math.atan2(dy, dist)));
+          const desiredPitch = Math.max(-0.32, Math.min(0.22, Math.atan2(dy, dist)));
           headBone.quaternion.slerp(
             new THREE.Quaternion().setFromEuler(new THREE.Euler(desiredPitch, 0, 0)),
             0.25,
