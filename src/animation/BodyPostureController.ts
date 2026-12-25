@@ -291,7 +291,72 @@ export function inferBodyPostureFromText(text: string): BodyPostureId | null {
   return null;
 }
 
-function clampEulerToRom(boneName: PostureBoneName, euler: THREE.Euler): THREE.Euler {
+const armSignCache = new WeakMap<ActorRig, { left: 1 | -1; right: 1 | -1 }>();
+const _probeOrigQ = new THREE.Quaternion();
+const _probeDeltaQ = new THREE.Quaternion();
+const _probeBefore = new THREE.Vector3();
+const _probeAfter = new THREE.Vector3();
+
+/**
+ * Generalized, rig-agnostic probe that determines once per actor whether `+Z` or `-Z`
+ * lowers `LeftArm` and `RightArm` in world space. Works identically across VRM 0.x,
+ * VRM 1.0, and custom GLBs without hardcoding version-specific sign assumptions.
+ */
+function getArmDownSigns(actor: ActorRig): { left: 1 | -1; right: 1 | -1 } {
+  const cached = armSignCache.get(actor);
+  if (cached) return cached;
+
+  const probeSide = (upper?: THREE.Bone, child?: THREE.Bone, fallback: 1 | -1 = 1): 1 | -1 => {
+    if (!upper || !child) return fallback;
+    actor.root.updateMatrixWorld(true);
+    _probeOrigQ.copy(upper.quaternion);
+    child.getWorldPosition(_probeBefore);
+    _probeDeltaQ.setFromEuler(new THREE.Euler(0, 0, 0.2));
+    upper.quaternion.multiply(_probeDeltaQ);
+    actor.root.updateMatrixWorld(true);
+    child.getWorldPosition(_probeAfter);
+    upper.quaternion.copy(_probeOrigQ);
+    actor.root.updateMatrixWorld(true);
+    const dy = _probeAfter.y - _probeBefore.y;
+    if (Math.abs(dy) < 1e-4) return fallback;
+    return dy < 0 ? 1 : -1;
+  };
+
+  const signs = {
+    left: probeSide(actor.bones.LeftArm, actor.bones.LeftForeArm, 1),
+    right: probeSide(actor.bones.RightArm, actor.bones.RightForeArm, -1),
+  };
+  armSignCache.set(actor, signs);
+  return signs;
+}
+
+function clampEulerToRom(
+  boneName: PostureBoneName,
+  euler: THREE.Euler,
+  armSigns?: { left: 1 | -1; right: 1 | -1 },
+): THREE.Euler {
+  if (boneName === 'LeftArm' && armSigns) {
+    euler.set(
+      THREE.MathUtils.clamp(euler.x, -2.4, 1.0),
+      THREE.MathUtils.clamp(euler.y, -1.2, 1.2),
+      armSigns.left === 1
+        ? THREE.MathUtils.clamp(euler.z, -0.8, 1.65)
+        : THREE.MathUtils.clamp(euler.z, -1.65, 0.8),
+      'XYZ',
+    );
+    return euler;
+  }
+  if (boneName === 'RightArm' && armSigns) {
+    euler.set(
+      THREE.MathUtils.clamp(euler.x, -2.4, 1.0),
+      THREE.MathUtils.clamp(euler.y, -1.2, 1.2),
+      armSigns.right === -1
+        ? THREE.MathUtils.clamp(euler.z, -1.65, 0.8)
+        : THREE.MathUtils.clamp(euler.z, -0.8, 1.65),
+      'XYZ',
+    );
+    return euler;
+  }
   const limits = BONE_ROM_LIMITS[boneName];
   if (!limits) return euler;
   euler.set(
@@ -384,12 +449,19 @@ export class BodyPostureController {
   snapToPosture(rig: ActorRig, posture: BodyPostureId): void {
     this.targetPosture = posture;
     const pose = POSTURE_POSES[posture];
+    const armSigns = getArmDownSigns(rig);
     for (const boneName of CONTROLLED_BONES) {
       const bone = rig.bones[boneName];
       if (!bone) continue;
       const [rx, ry, rz] = pose[boneName];
-      this.targetEuler.set(rx, ry, rz, 'XYZ');
-      clampEulerToRom(boneName, this.targetEuler);
+      const mappedRz =
+        boneName === 'LeftArm'
+          ? Math.abs(rz) * armSigns.left
+          : boneName === 'RightArm'
+            ? Math.abs(rz) * armSigns.right
+            : rz;
+      this.targetEuler.set(rx, ry, mappedRz, 'XYZ');
+      clampEulerToRom(boneName, this.targetEuler, armSigns);
       bone.quaternion.setFromEuler(this.targetEuler);
     }
     const lowestY = computeLowestSupportY(rig, posture);
@@ -409,38 +481,35 @@ export class BodyPostureController {
     const rotAlpha = 1 - Math.exp(-this.transitionSpeed * safeDt);
     const groundAlpha = 1 - Math.exp(-this.groundingSpeed * safeDt);
     const pose = POSTURE_POSES[this.targetPosture];
+    const armSigns = getArmDownSigns(rig);
 
     for (const boneName of CONTROLLED_BONES) {
       const bone = rig.bones[boneName];
       if (!bone) continue;
       const [rx, ry, rz] = pose[boneName];
-      this.targetEuler.set(rx, ry, rz, 'XYZ');
-      clampEulerToRom(boneName, this.targetEuler);
+      const mappedRz =
+        boneName === 'LeftArm'
+          ? Math.abs(rz) * armSigns.left
+          : boneName === 'RightArm'
+            ? Math.abs(rz) * armSigns.right
+            : rz;
+      this.targetEuler.set(rx, ry, mappedRz, 'XYZ');
+      clampEulerToRom(boneName, this.targetEuler, armSigns);
       this.targetQuat.setFromEuler(this.targetEuler);
       bone.quaternion.slerp(this.targetQuat, rotAlpha);
 
       // Re-clamp post-slerp to guarantee anatomical invariants (e.g. knees >= 0)
-      if (BONE_ROM_LIMITS[boneName]) {
-        this.tempEuler.setFromQuaternion(bone.quaternion, 'XYZ');
-        const cx = THREE.MathUtils.clamp(
-          this.tempEuler.x,
-          BONE_ROM_LIMITS[boneName]!.x[0],
-          BONE_ROM_LIMITS[boneName]!.x[1],
-        );
-        const cy = THREE.MathUtils.clamp(
-          this.tempEuler.y,
-          BONE_ROM_LIMITS[boneName]!.y[0],
-          BONE_ROM_LIMITS[boneName]!.y[1],
-        );
-        const cz = THREE.MathUtils.clamp(
-          this.tempEuler.z,
-          BONE_ROM_LIMITS[boneName]!.z[0],
-          BONE_ROM_LIMITS[boneName]!.z[1],
-        );
-        if (cx !== this.tempEuler.x || cy !== this.tempEuler.y || cz !== this.tempEuler.z) {
-          this.tempEuler.set(cx, cy, cz, 'XYZ');
-          bone.quaternion.setFromEuler(this.tempEuler);
-        }
+      this.tempEuler.setFromQuaternion(bone.quaternion, 'XYZ');
+      const prevX = this.tempEuler.x;
+      const prevY = this.tempEuler.y;
+      const prevZ = this.tempEuler.z;
+      clampEulerToRom(boneName, this.tempEuler, armSigns);
+      if (
+        this.tempEuler.x !== prevX ||
+        this.tempEuler.y !== prevY ||
+        this.tempEuler.z !== prevZ
+      ) {
+        bone.quaternion.setFromEuler(this.tempEuler);
       }
     }
 
