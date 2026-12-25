@@ -24,7 +24,8 @@ export type SemanticAnchorName =
   | 'ground_left'
   | 'front_low'
   | 'front_mid'
-  | 'midpoint_chests';
+  | 'midpoint_chests'
+  | 'midpoint_hands';
 
 export type ContactInteractionId =
   | 'handshake'
@@ -96,26 +97,26 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   hand_holding: {
     id: 'hand_holding',
-    distance: 0.56,
-    facing: 'side_by_side',
+    distance: 0.52,
+    facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'linger',
     limbs: [
       {
         actorRole: 'initiator',
         limb: 'rightArm',
-        targetAnchor: 'palm_left',
-        targetRole: 'partner',
-        oscillate: { amp: [0, 0.015, 0.03], freqHz: 0.55 },
-        blend: 0.8,
+        targetAnchor: 'midpoint_hands',
+        targetRole: 'pair',
+        oscillate: { amp: [0, 0.015, 0.02], freqHz: 0.55 },
+        blend: 0.9,
       },
       {
         actorRole: 'partner',
         limb: 'leftArm',
-        targetAnchor: 'palm_right',
-        targetRole: 'initiator',
-        oscillate: { amp: [0, 0.015, 0.03], freqHz: 0.55 },
-        blend: 0.8,
+        targetAnchor: 'midpoint_hands',
+        targetRole: 'pair',
+        oscillate: { amp: [0, 0.015, 0.02], freqHz: 0.55 },
+        blend: 0.9,
       },
     ],
   },
@@ -188,7 +189,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   forehead_touch: {
     id: 'forehead_touch',
-    distance: 0.46,
+    distance: 0.22,
     facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'linger',
@@ -424,14 +425,14 @@ export function resolveSemanticAnchor(
         .addScaledVector(up, -0.04 * scale);
     case 'cheek_left':
       return bonePos('Head', 0.9)
-        .addScaledVector(left, 0.075 * scale)
-        .addScaledVector(fwd, 0.08 * scale)
-        .addScaledVector(up, -0.02 * scale);
+        .addScaledVector(left, 0.068 * scale)
+        .addScaledVector(fwd, 0.065 * scale)
+        .addScaledVector(up, 0.022 * scale);
     case 'cheek_right':
       return bonePos('Head', 0.9)
-        .addScaledVector(left, -0.075 * scale)
-        .addScaledVector(fwd, 0.08 * scale)
-        .addScaledVector(up, -0.02 * scale);
+        .addScaledVector(left, -0.068 * scale)
+        .addScaledVector(fwd, 0.065 * scale)
+        .addScaledVector(up, 0.022 * scale);
     case 'neck_left':
       return bonePos('Neck', 0.84)
         .addScaledVector(left, 0.055 * scale)
@@ -444,8 +445,8 @@ export function resolveSemanticAnchor(
         .addScaledVector(up, -0.01 * scale);
     case 'chin':
       return bonePos('Head', 0.88)
-        .addScaledVector(fwd, 0.095 * scale)
-        .addScaledVector(up, -0.065 * scale);
+        .addScaledVector(fwd, 0.088 * scale)
+        .addScaledVector(up, -0.035 * scale);
     case 'forehead':
       return bonePos('Head', 0.93)
         .addScaledVector(fwd, 0.095 * scale)
@@ -458,13 +459,13 @@ export function resolveSemanticAnchor(
       return bonePos('RightArm', 0.82).addScaledVector(up, 0.04 * scale);
     case 'upper_back_left':
       return bonePos('Chest', 0.74)
-        .addScaledVector(left, 0.02 * scale)
-        .addScaledVector(fwd, -0.12 * scale)
+        .addScaledVector(left, 0.07 * scale)
+        .addScaledVector(fwd, -0.06 * scale)
         .addScaledVector(up, 0.03 * scale);
     case 'upper_back_right':
       return bonePos('Chest', 0.74)
-        .addScaledVector(left, -0.02 * scale)
-        .addScaledVector(fwd, -0.12 * scale)
+        .addScaledVector(left, -0.07 * scale)
+        .addScaledVector(fwd, -0.06 * scale)
         .addScaledVector(up, 0.03 * scale);
     case 'chest':
       return bonePos('Chest', 0.72).addScaledVector(fwd, 0.11 * scale);
@@ -502,6 +503,19 @@ export function resolveSemanticAnchor(
         b.copy(partner.root.position).addScaledVector(up, partner.heightMeters * 0.72);
       }
       return a.add(b).multiplyScalar(0.5).addScaledVector(up, -0.16 * scale);
+    }
+    case 'midpoint_hands': {
+      const a = bonePos('Hips', 0.56);
+      if (!partner) return a.addScaledVector(fwd, 0.28 * scale).addScaledVector(up, 0.04 * scale);
+      partner.root.updateMatrixWorld(true);
+      const b = new THREE.Vector3();
+      const pHips = partner.bones.Hips;
+      if (pHips) {
+        pHips.getWorldPosition(b);
+      } else {
+        b.copy(partner.root.position).addScaledVector(up, partner.heightMeters * 0.56);
+      }
+      return a.add(b).multiplyScalar(0.5).addScaledVector(up, 0.04 * scale);
     }
   }
 }
@@ -597,6 +611,7 @@ export class ContactInteractionEngine {
     if (activeSpecs.length === 0) return false;
 
     const hasKiss = this.activeIds.includes('kiss') && Boolean(partner);
+    const hasForehead = this.activeIds.includes('forehead_touch') && Boolean(partner);
     const hasHug = this.activeIds.includes('hug') && Boolean(partner);
 
     // 1) Staging: smoothly position & face pair at the tightest active separation distance
@@ -621,17 +636,19 @@ export class ContactInteractionEngine {
       }
     }
 
-    // 1b) Height-aware head & neck alignment + closed-loop lip contact for `kiss`
-    if (hasKiss && partner) {
-      const targetPos = resolveSemanticAnchor(partner, this.kissTarget, null);
-      const initLips = resolveSemanticAnchor(initiator, 'lips', null);
-      const dy = targetPos.y - initLips.y;
-      const horiz = Math.max(0.04, Math.hypot(targetPos.x - initLips.x, targetPos.z - initLips.z));
+    // 1b) Height-aware head & neck alignment + closed-loop contact for `kiss` and `forehead_touch`
+    if ((hasKiss || hasForehead) && partner) {
+      const activeHeadTarget = hasKiss ? this.kissTarget : 'forehead';
+      const selfAnchor: SemanticAnchorName = hasKiss ? 'lips' : 'forehead';
+      const targetPos = resolveSemanticAnchor(partner, activeHeadTarget, null);
+      const initSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
+      const dy = targetPos.y - initSelf.y;
+      const horiz = Math.max(0.04, Math.hypot(targetPos.x - initSelf.x, targetPos.z - initSelf.z));
       const pitch = Math.max(-0.42, Math.min(0.48, Math.atan2(-dy, horiz)));
-      const roll = this.kissTarget === 'lips' ? 0.14 : 0.08;
+      const roll = hasKiss && this.kissTarget === 'lips' ? 0.14 : hasForehead ? 0 : 0.08;
       const lerpAlpha = Math.min(1, deltaSec * 9);
 
-      // Height-difference-compensated posture so taller bends down & shorter lifts chin to meet lips-to-lips.
+      // Height-difference-compensated posture so taller bends down & shorter lifts chin to meet cleanly.
       // Note: in Three-VRM normalized bone space after rotateVRM0, NEGATIVE X leans FORWARD / nods DOWN
       // and POSITIVE X leans BACKWARD / looks UP.
       const heightGap = Math.max(-0.28, Math.min(0.28, dy));
@@ -639,15 +656,15 @@ export class ContactInteractionEngine {
       const partnerIsTaller = heightGap > 0.025;
       const absGap = Math.abs(heightGap);
 
-      if (this.kissTarget === 'lips') {
-        const tallerSpine = -Math.min(0.18, absGap * 0.95);
-        const tallerChest = -Math.min(0.26, 0.12 + absGap * 0.8);
-        const tallerNeck = -Math.min(0.22, 0.08 + absGap * 0.7);
-        const tallerHead = -Math.min(0.32, Math.max(0.08, Math.abs(pitch) * 0.72));
-        const shorterNeckUp = Math.min(0.18, 0.06 + absGap * 0.6);
-        const shorterHeadUp = Math.min(0.36, 0.12 + absGap * 1.3);
+      if (hasForehead || this.kissTarget === 'lips') {
+        const tallerSpine = -Math.min(0.22, absGap * 1.05);
+        const tallerChest = -Math.min(0.3, 0.14 + absGap * 0.9);
+        const tallerNeck = -Math.min(0.26, 0.1 + absGap * 0.8);
+        const tallerHead = -Math.min(0.38, Math.max(0.12, Math.abs(pitch) * 0.8));
+        const shorterNeckUp = Math.min(0.24, 0.08 + absGap * 0.75);
+        const shorterHeadUp = Math.min(0.44, 0.16 + absGap * 1.45);
 
-        const applyKissPosture = (
+        const applyHeadContactPosture = (
           actor: ActorRig,
           isTaller: boolean,
           isShorter: boolean,
@@ -656,7 +673,7 @@ export class ContactInteractionEngine {
           if (actor.bones.Spine) {
             actor.bones.Spine.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
-                new THREE.Euler(isTaller ? tallerSpine : -0.05, 0, 0),
+                new THREE.Euler(isTaller ? tallerSpine : -0.06, 0, 0),
               ),
               lerpAlpha,
             );
@@ -664,7 +681,7 @@ export class ContactInteractionEngine {
           if (actor.bones.Chest) {
             actor.bones.Chest.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
-                new THREE.Euler(isTaller ? tallerChest : -0.1, 0, 0),
+                new THREE.Euler(isTaller ? tallerChest : -0.12, 0, 0),
               ),
               lerpAlpha,
             );
@@ -672,7 +689,7 @@ export class ContactInteractionEngine {
           if (actor.bones.Neck) {
             actor.bones.Neck.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
-                new THREE.Euler(isTaller ? tallerNeck : isShorter ? shorterNeckUp : -0.06, 0, 0),
+                new THREE.Euler(isTaller ? tallerNeck : isShorter ? shorterNeckUp : -0.08, 0, 0),
               ),
               lerpAlpha,
             );
@@ -691,8 +708,8 @@ export class ContactInteractionEngine {
           }
         };
 
-        applyKissPosture(initiator, initiatorIsTaller, partnerIsTaller, 1);
-        applyKissPosture(partner, partnerIsTaller, initiatorIsTaller, -1);
+        applyHeadContactPosture(initiator, initiatorIsTaller, partnerIsTaller, 1);
+        applyHeadContactPosture(partner, partnerIsTaller, initiatorIsTaller, -1);
       } else {
         if (initiator.bones.Chest) {
           initiator.bones.Chest.quaternion.slerp(
@@ -714,13 +731,13 @@ export class ContactInteractionEngine {
         }
       }
 
-      // Close any remaining horizontal gap between initiator's lips and the target anchor
+      // Close any remaining horizontal gap between initiator's anchor and the target anchor
       initiator.root.updateMatrixWorld(true);
       partner.root.updateMatrixWorld(true);
-      const updatedTarget = resolveSemanticAnchor(partner, this.kissTarget, null);
-      const updatedLips = resolveSemanticAnchor(initiator, 'lips', null);
-      const lipDx = updatedTarget.x - updatedLips.x;
-      const lipDz = updatedTarget.z - updatedLips.z;
+      const updatedTarget = resolveSemanticAnchor(partner, activeHeadTarget, null);
+      const updatedSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
+      const lipDx = updatedTarget.x - updatedSelf.x;
+      const lipDz = updatedTarget.z - updatedSelf.z;
       const lipHoriz = Math.hypot(lipDx, lipDz);
       if (lipHoriz > 0.02) {
         const rootDist = Math.hypot(
@@ -804,9 +821,41 @@ export class ContactInteractionEngine {
           poleWorldPos,
           blend: rule.blend ?? 0.85,
         });
+
+        // Soften fingers on hands participating in contact so palms never look rigidly flat
+        if (rule.limb === 'leftArm' || rule.limb === 'rightArm') {
+          this.applySoftFingerCurl(actor, rule.limb === 'leftArm' ? 'left' : 'right', deltaSec);
+        }
       }
     }
 
     return true;
+  }
+
+  private applySoftFingerCurl(actor: ActorRig, side: 'left' | 'right', deltaSec: number): void {
+    const vrm = actor.vrm as
+      | { humanoid?: { getNormalizedBoneNode: (name: string) => THREE.Object3D | null } }
+      | undefined;
+    const humanoid = vrm?.humanoid;
+    if (!humanoid) return;
+    const sign = side === 'left' ? -1 : 1;
+    const prefix = side === 'left' ? 'left' : 'right';
+    const alpha = Math.min(1, deltaSec * 8);
+    const fingers = ['Index', 'Middle', 'Ring', 'Little'] as const;
+    const segs = ['Proximal', 'Intermediate', 'Distal'] as const;
+    for (let f = 0; f < fingers.length; f += 1) {
+      const curlScale = 0.24 + f * 0.04;
+      for (let s = 0; s < segs.length; s += 1) {
+        const bone = humanoid.getNormalizedBoneNode(`${prefix}${fingers[f]}${segs[s]}`);
+        if (bone) {
+          bone.quaternion.slerp(
+            new THREE.Quaternion().setFromEuler(
+              new THREE.Euler(0, 0, sign * curlScale * (s === 0 ? 0.9 : 0.75)),
+            ),
+            alpha,
+          );
+        }
+      }
+    }
   }
 }
