@@ -1017,9 +1017,21 @@ export class ProceduralPoseController {
     clampAxis(b.LeftArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
     clampAxis(b.RightArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
 
-    // Elbows (strictly one-way hinge on Y in VRM space; prevent backward hyper-extension)
-    clampAxis(b.LeftForeArm, [-0.25, 0.25], [-1.95, 0.15], [-0.75, 0.75]);
-    clampAxis(b.RightForeArm, [-0.25, 0.25], [-0.15, 1.95], [-0.75, 0.75]);
+    // Elbows (strictly one-way hinge on Y using per-rig probed flexion sign so
+    // opposite-sign VRM exports can bend forearms inward instead of locking straight!
+    // Allow modest non-hinge X/Z twist from humeral roll in XYZ Euler decomposition.)
+    clampAxis(
+      b.LeftForeArm,
+      [-0.55, 0.55],
+      signs.leftElbowBendY === -1 ? [-2.25, 0.15] : [-0.15, 2.25],
+      [-0.85, 0.85],
+    );
+    clampAxis(
+      b.RightForeArm,
+      [-0.55, 0.55],
+      signs.rightElbowBendY === 1 ? [-0.15, 2.25] : [-2.25, 0.15],
+      [-0.85, 0.85],
+    );
 
     // Wrists / hands (prevent impossible palm flips/twists)
     clampAxis(b.LeftHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);

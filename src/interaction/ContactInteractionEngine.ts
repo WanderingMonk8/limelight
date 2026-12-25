@@ -598,6 +598,18 @@ export class ContactInteractionEngine {
   }
 
   /**
+   * Clears all active interactions and cached per-actor bone ownership (e.g. when
+   * resetting or switching scenes) so stale bones never pull a kneeling/seated actor
+   * back toward standing rest pose.
+   */
+  reset(): void {
+    this.activeIds = [];
+    this.kissTarget = 'lips';
+    this.drivenBones.clear();
+    this.stepPhases = new WeakMap<ActorRig, number>();
+  }
+
+  /**
    * Activates one or more contact interactions simultaneously, composing across body
    * channels (e.g. `['kiss', 'hug']` aligns heads/lips AND wraps all four arms).
    */
@@ -1413,12 +1425,24 @@ export class ContactInteractionEngine {
     if (!tracked || tracked.size === 0) return false;
     const cal = calibrateRig(actor);
     const alpha = dampAlpha(6.0, deltaSec);
+    const yieldLegs = this.isGroundedLowPosture(actor);
     let stillRelaxing = false;
     const remaining: CanonicalBoneName[] = [];
 
     for (const name of tracked) {
       if (drivenThisFrame.has(name)) {
         remaining.push(name);
+        continue;
+      }
+      // Never pull a kneeling/sitting/lying actor's legs back toward standing rest pose —
+      // release ownership immediately so BodyPostureController keeps them pinned cleanly.
+      if (
+        yieldLegs &&
+        (name === 'LeftUpLeg' ||
+          name === 'RightUpLeg' ||
+          name === 'LeftLeg' ||
+          name === 'RightLeg')
+      ) {
         continue;
       }
       const bone = actor.bones[name];

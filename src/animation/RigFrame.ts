@@ -28,6 +28,8 @@ export function getMaxAngularVelocityDegPerFrame(energy: EnergyClass, fps = 30):
 export interface RigSigns {
   leftArmDownZ: 1 | -1;
   rightArmDownZ: 1 | -1;
+  leftElbowBendY: 1 | -1;
+  rightElbowBendY: 1 | -1;
   leftKneeBackX: 1 | -1;
   rightKneeBackX: 1 | -1;
   leftThighFwdX: 1 | -1;
@@ -222,6 +224,22 @@ export function calibrateRig(actor: ActorRig): RigCalibration {
       'z',
       _worldDown,
       _tmpV4.set(-0.25, 0, 0),
+      1,
+    ),
+    leftElbowBendY: probeBoneAxisSign(
+      b.LeftForeArm,
+      b.LeftHand,
+      'y',
+      _tmpFwd,
+      _tmpV4.set(0.22, 0, 0),
+      -1,
+    ),
+    rightElbowBendY: probeBoneAxisSign(
+      b.RightForeArm,
+      b.RightHand,
+      'y',
+      _tmpFwd,
+      _tmpV4.set(-0.22, 0, 0),
       1,
     ),
     leftKneeBackX: probeBoneAxisSign(
