@@ -21,6 +21,10 @@ import {
 } from './director/DirectorService';
 import type { DirectorBeatSheet, SceneDirective } from './director/schemas';
 import { applyWetnessToActor } from './effects/WaterAndWetnessSystem';
+import {
+  ContactInteractionEngine,
+  inferContactInteractionFromText,
+} from './interaction/ContactInteractionEngine';
 import { PairedInteractionController } from './interaction/PairedInteractionController';
 import { LocationRegistry } from './spaces/LocationRegistry';
 import { buildRoomTemplate, type MountedRoom } from './spaces/RoomTemplateLoader';
@@ -152,6 +156,7 @@ export class LimelightController {
   readonly poseController: ProceduralPoseController;
   readonly cutsceneRunner: CutsceneRunner;
   readonly pairedInteraction: PairedInteractionController;
+  readonly contactEngine: ContactInteractionEngine;
   readonly idleGuard: IdleUnloadGuard;
   readonly referenceGallery: ReferenceGallery;
   readonly referenceOverlay: ReferenceOverlay;
@@ -348,6 +353,7 @@ export class LimelightController {
     this.motionProvider = new HybridMotionProvider();
     this.poseController = new ProceduralPoseController();
     this.pairedInteraction = new PairedInteractionController();
+    this.contactEngine = new ContactInteractionEngine();
     this.wardrobeManager = new WardrobeManager();
     // Default 10-minute idle VRAM guard; protects local LLM memory when stage is unused
     this.idleGuard = new IdleUnloadGuard(10 * 60 * 1000, () => {
@@ -501,6 +507,7 @@ export class LimelightController {
           return;
         }
         this.resetAllLipSync();
+        this.contactEngine.setInteraction(null);
         this.widget.setFadeBlack(false);
         this.setPlaybackStatus('ended');
       },
@@ -762,6 +769,7 @@ export class LimelightController {
     this.cutsceneRunner.stop();
     this.voiceBridge.stopSimulation();
     this.pairedInteraction.stop();
+    this.contactEngine.setInteraction(null);
 
     // Clear live actors from the stage
     for (const actor of this.actors.values()) {
@@ -1401,6 +1409,7 @@ export class LimelightController {
     if (this.playbackStatus === 'playing') {
       this.clearVoicePlanWait();
       this.cutsceneRunner.pause();
+      this.contactEngine.setInteraction(null);
       this.voiceBridge.stopSimulation();
       this.resetAllLipSync();
       this.setPlaybackStatus('paused');
@@ -1812,6 +1821,7 @@ export class LimelightController {
       }
     } else if (this.pairedInteraction.isActive()) {
       this.pairedInteraction.stop();
+    this.contactEngine.setInteraction(null);
     }
 
     // Schedule micro-expression impulses
@@ -1884,6 +1894,11 @@ export class LimelightController {
 
     // Drive ordered multi-action sequence from the beat text & emotion
     const beatEmotion = beat.actors[0]?.emotion;
+    const interactionId = inferContactInteractionFromText(beat.text ?? '');
+    this.contactEngine.setInteraction(interactionId);
+    if (interactionId) {
+      this.logAction('contact', `interaction=${interactionId}`);
+    }
     const actions = inferActionSequenceFromBeat(beat.text ?? '', beatEmotion);
     this.logAction(
       'beat',
@@ -2004,60 +2019,11 @@ export class LimelightController {
           this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
         }
       }
-      // Paired handshake: clean canonical forward-reach arm angles (guaranteed zero backward twist
-      // or shoulder dislocation on any VRM) with synchronized up/down shake oscillation.
-      if (this.poseController.getActionPose() === 'handshake' && this.actors.size >= 2) {
-        const pair = Array.from(this.actors.values());
-        const a = pair[0];
-        const b = pair[1];
-        const dx = b.root.position.x - a.root.position.x;
-        const dz = b.root.position.z - a.root.position.z;
-        const dist = Math.hypot(dx, dz);
-        const targetDist = 0.78;
-        if (dist > targetDist + 0.02) {
-          const move = Math.min((dist - targetDist) * 0.5, 0.9 * deltaSec);
-          const nx = dx / dist;
-          const nz = dz / dist;
-          a.root.position.x += nx * move;
-          a.root.position.z += nz * move;
-          b.root.position.x -= nx * move;
-          b.root.position.z -= nz * move;
-        }
-        // Keep both facing each other directly, torsos strictly upright
-        a.root.rotation.y = Math.atan2(dx, dz);
-        b.root.rotation.y = Math.atan2(-dx, -dz);
-
-        const shake = Math.sin(elapsedSec * 7.2) * 0.14;
-        const applyShakePose = (rig: ActorRig) => {
-          // Right upper arm swings cleanly forward (+Y/forward in VRM space) and slightly down
-          if (rig.bones.RightArm) {
-            rig.bones.RightArm.quaternion.slerp(
-              new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05 + shake * 0.45, -1.25, 0.85)),
-              0.22,
-            );
-          }
-          if (rig.bones.RightForeArm) {
-            rig.bones.RightForeArm.quaternion.slerp(
-              new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.35 + shake * 0.4, 0)),
-              0.22,
-            );
-          }
-          // Vertical handshake palm orientation (palm-to-palm facing inward across midline)
-          if (rig.bones.RightHand) {
-            rig.bones.RightHand.quaternion.slerp(
-              new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.42)),
-              0.22,
-            );
-          }
-          if (rig.bones.Spine) {
-            rig.bones.Spine.quaternion.slerp(new THREE.Quaternion(), 0.25);
-          }
-          if (rig.bones.Chest) {
-            rig.bones.Chest.quaternion.slerp(new THREE.Quaternion(), 0.25);
-          }
-        };
-        applyShakePose(a);
-        applyShakePose(b);
+      // Generalized analytical 2-bone IK contact interaction engine (arms with elbow pole vector,
+      // legs with forward knee pole vector) replacing the legacy hardcoded handshake block.
+      const partner = Array.from(this.actors.values()).find((a) => a !== actor) ?? null;
+      if (actor && this.contactEngine.getActiveInteraction()) {
+        this.contactEngine.update(actor, partner, elapsedSec, deltaSec);
       }
       const presetSpring = this.stage.getPreset().secondaryPhysics;
       const presetId = this.stage.getPreset().id;
@@ -2113,6 +2079,7 @@ export class LimelightController {
     this.referenceGallery.revokeObjectUrls();
     this.idleGuard.dispose();
     this.pairedInteraction.stop();
+    this.contactEngine.setInteraction(null);
     this.motionPlayer.dispose();
     this.cutsceneRunner.dispose();
     this.voiceBridge.dispose();

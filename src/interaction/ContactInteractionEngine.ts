@@ -1,0 +1,446 @@
+import * as THREE from 'three';
+import type { ActorRig } from '../types/actor';
+import { solveLimbTwoBoneIK, type LimbId } from './TwoBoneIKSolver';
+
+export type SemanticAnchorName =
+  | 'palm_left'
+  | 'palm_right'
+  | 'cheek_left'
+  | 'cheek_right'
+  | 'chin'
+  | 'forehead'
+  | 'top_of_head'
+  | 'shoulder_left'
+  | 'shoulder_right'
+  | 'chest'
+  | 'waist'
+  | 'foot_left'
+  | 'foot_right'
+  | 'front_low'
+  | 'front_mid'
+  | 'midpoint_chests';
+
+export type ContactInteractionId =
+  | 'handshake'
+  | 'hand_holding'
+  | 'caress_face'
+  | 'pat_head'
+  | 'hand_on_shoulder'
+  | 'chin_lift'
+  | 'forehead_touch'
+  | 'hug'
+  | 'stretch_leg'
+  | 'kick';
+
+export interface LimbContactRule {
+  actorRole: 'initiator' | 'partner';
+  limb: LimbId;
+  targetAnchor: SemanticAnchorName;
+  targetRole: 'initiator' | 'partner' | 'pair';
+  /** Optional oscillation/stroke offset in meters `[xSide, yUp, zForward]`. */
+  oscillate?: { amp: [number, number, number]; freqHz: number };
+  blend?: number;
+}
+
+export interface ContactInteractionSpec {
+  id: ContactInteractionId;
+  /** Target spacing in meters between initiator & partner (ignored for solo leg actions). */
+  distance?: number;
+  facing: 'face_each_other' | 'side_by_side' | 'solo';
+  requiresPartner: boolean;
+  limbs: LimbContactRule[];
+}
+
+export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInteractionSpec> = {
+  handshake: {
+    id: 'handshake',
+    distance: 0.78,
+    facing: 'face_each_other',
+    requiresPartner: true,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'rightArm',
+        targetAnchor: 'midpoint_chests',
+        targetRole: 'pair',
+        oscillate: { amp: [0, 0.04, 0], freqHz: 1.15 },
+        blend: 0.85,
+      },
+      {
+        actorRole: 'partner',
+        limb: 'rightArm',
+        targetAnchor: 'midpoint_chests',
+        targetRole: 'pair',
+        oscillate: { amp: [0, 0.04, 0], freqHz: 1.15 },
+        blend: 0.85,
+      },
+    ],
+  },
+  hand_holding: {
+    id: 'hand_holding',
+    distance: 0.56,
+    facing: 'side_by_side',
+    requiresPartner: true,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'rightArm',
+        targetAnchor: 'palm_left',
+        targetRole: 'partner',
+        oscillate: { amp: [0, 0.015, 0.03], freqHz: 0.55 },
+        blend: 0.8,
+      },
+      {
+        actorRole: 'partner',
+        limb: 'leftArm',
+        targetAnchor: 'palm_right',
+        targetRole: 'initiator',
+        oscillate: { amp: [0, 0.015, 0.03], freqHz: 0.55 },
+        blend: 0.8,
+      },
+    ],
+  },
+  caress_face: {
+    id: 'caress_face',
+    distance: 0.56,
+    facing: 'face_each_other',
+    requiresPartner: true,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'rightArm',
+        targetAnchor: 'cheek_left',
+        targetRole: 'partner',
+        oscillate: { amp: [0, 0.025, 0.015], freqHz: 0.45 },
+        blend: 0.85,
+      },
+    ],
+  },
+  pat_head: {
+    id: 'pat_head',
+    distance: 0.58,
+    facing: 'face_each_other',
+    requiresPartner: true,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'rightArm',
+        targetAnchor: 'top_of_head',
+        targetRole: 'partner',
+        oscillate: { amp: [0.025, 0.02, 0], freqHz: 1.1 },
+        blend: 0.85,
+      },
+    ],
+  },
+  hand_on_shoulder: {
+    id: 'hand_on_shoulder',
+    distance: 0.62,
+    facing: 'face_each_other',
+    requiresPartner: true,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'rightArm',
+        targetAnchor: 'shoulder_left',
+        targetRole: 'partner',
+        blend: 0.85,
+      },
+    ],
+  },
+  chin_lift: {
+    id: 'chin_lift',
+    distance: 0.56,
+    facing: 'face_each_other',
+    requiresPartner: true,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'rightArm',
+        targetAnchor: 'chin',
+        targetRole: 'partner',
+        blend: 0.85,
+      },
+    ],
+  },
+  forehead_touch: {
+    id: 'forehead_touch',
+    distance: 0.46,
+    facing: 'face_each_other',
+    requiresPartner: true,
+    limbs: [],
+  },
+  hug: {
+    id: 'hug',
+    distance: 0.44,
+    facing: 'face_each_other',
+    requiresPartner: true,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'leftArm',
+        targetAnchor: 'shoulder_right',
+        targetRole: 'partner',
+        blend: 0.78,
+      },
+      {
+        actorRole: 'initiator',
+        limb: 'rightArm',
+        targetAnchor: 'shoulder_left',
+        targetRole: 'partner',
+        blend: 0.78,
+      },
+      {
+        actorRole: 'partner',
+        limb: 'leftArm',
+        targetAnchor: 'shoulder_right',
+        targetRole: 'initiator',
+        blend: 0.78,
+      },
+      {
+        actorRole: 'partner',
+        limb: 'rightArm',
+        targetAnchor: 'shoulder_left',
+        targetRole: 'initiator',
+        blend: 0.78,
+      },
+    ],
+  },
+  stretch_leg: {
+    id: 'stretch_leg',
+    facing: 'solo',
+    requiresPartner: false,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'rightLeg',
+        targetAnchor: 'front_low',
+        targetRole: 'initiator',
+        oscillate: { amp: [0, 0.04, 0.06], freqHz: 0.4 },
+        blend: 0.85,
+      },
+    ],
+  },
+  kick: {
+    id: 'kick',
+    facing: 'solo',
+    requiresPartner: false,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'rightLeg',
+        targetAnchor: 'front_mid',
+        targetRole: 'initiator',
+        oscillate: { amp: [0, 0.08, 0.14], freqHz: 1.4 },
+        blend: 0.9,
+      },
+    ],
+  },
+};
+
+/**
+ * Infers a declarative `ContactInteractionId` directly from natural RP text.
+ */
+export function inferContactInteractionFromText(text: string): ContactInteractionId | null {
+  const s = text.toLowerCase();
+  if (/\b(handshake|shake\w*\s+hands|shares?\s+a\s+(?:warm\s+)?handshake|takes?\s+\w+'?s\s+hand)\b/.test(s)) {
+    return 'handshake';
+  }
+  if (/\b(hold\w*\s+(?:her|his|their|each\s+other'?s)?\s*hands?|hand[- ]holding|lace\w*\s+fingers)\b/.test(s)) {
+    return 'hand_holding';
+  }
+  if (/\b(caress\w*|cup\w*\s+(?:her|his|their)?\s*(?:face|cheek)|stroke\w*\s+(?:her|his|their)?\s*cheek)\b/.test(s)) {
+    return 'caress_face';
+  }
+  if (/\b(pat\w*\s+(?:her|his|their)?\s*head|head[- ]?pat|ruffl\w*\s+(?:her|his|their)?\s*hair)\b/.test(s)) {
+    return 'pat_head';
+  }
+  if (/\b(hand\w*\s+on\s+(?:her|his|their)?\s*shoulder|squeez\w*\s+(?:her|his|their)?\s*shoulder)\b/.test(s)) {
+    return 'hand_on_shoulder';
+  }
+  if (/\b(lift\w*\s+(?:her|his|their)?\s*chin|tilt\w*\s+(?:her|his|their)?\s*chin)\b/.test(s)) {
+    return 'chin_lift';
+  }
+  if (/\b(forehead\w*\s+(?:against|to|touch)|press\w*\s+foreheads?)\b/.test(s)) {
+    return 'forehead_touch';
+  }
+  if (/\b(hug\w*|embrac\w*|pull\w*\s+into\s+a\s+hug)\b/.test(s)) {
+    return 'hug';
+  }
+  if (/\b(stretch\w*\s+(?:her|his|their|one'?s)?\s*legs?|extends?\s+(?:her|his|their)?\s*leg)\b/.test(s)) {
+    return 'stretch_leg';
+  }
+  if (/\b(kick\w*|high\s+kick|lunge\s+kick)\b/.test(s)) {
+    return 'kick';
+  }
+  return null;
+}
+
+/**
+ * Resolves a named semantic body anchor to a real world-space `THREE.Vector3`
+ * on any VRM/canonical rig, adapting automatically to height & proportions.
+ */
+export function resolveSemanticAnchor(
+  actor: ActorRig,
+  anchor: SemanticAnchorName,
+  partner?: ActorRig | null,
+): THREE.Vector3 {
+  actor.root.updateMatrixWorld(true);
+  const scale = Math.max(0.7, Math.min(1.4, actor.heightMeters / 1.7));
+  const yaw = actor.root.rotation.y;
+  const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const up = new THREE.Vector3(0, 1, 0);
+
+  const bonePos = (name: keyof ActorRig['bones'], fallbackYRatio: number): THREE.Vector3 => {
+    const out = new THREE.Vector3();
+    const bone = actor.bones[name];
+    if (bone) {
+      bone.getWorldPosition(out);
+    } else {
+      out.copy(actor.root.position).addScaledVector(up, actor.heightMeters * fallbackYRatio);
+    }
+    return out;
+  };
+
+  switch (anchor) {
+    case 'palm_left':
+      return bonePos('LeftHand', 0.5).addScaledVector(fwd, 0.05 * scale);
+    case 'palm_right':
+      return bonePos('RightHand', 0.5).addScaledVector(fwd, 0.05 * scale);
+    case 'cheek_left':
+      return bonePos('Head', 0.9)
+        .addScaledVector(left, 0.075 * scale)
+        .addScaledVector(fwd, 0.08 * scale)
+        .addScaledVector(up, -0.02 * scale);
+    case 'cheek_right':
+      return bonePos('Head', 0.9)
+        .addScaledVector(left, -0.075 * scale)
+        .addScaledVector(fwd, 0.08 * scale)
+        .addScaledVector(up, -0.02 * scale);
+    case 'chin':
+      return bonePos('Head', 0.88)
+        .addScaledVector(fwd, 0.095 * scale)
+        .addScaledVector(up, -0.065 * scale);
+    case 'forehead':
+      return bonePos('Head', 0.93)
+        .addScaledVector(fwd, 0.095 * scale)
+        .addScaledVector(up, 0.055 * scale);
+    case 'top_of_head':
+      return bonePos('Head', 0.95).addScaledVector(up, 0.125 * scale);
+    case 'shoulder_left':
+      return bonePos('LeftArm', 0.82).addScaledVector(up, 0.04 * scale);
+    case 'shoulder_right':
+      return bonePos('RightArm', 0.82).addScaledVector(up, 0.04 * scale);
+    case 'chest':
+      return bonePos('Chest', 0.72).addScaledVector(fwd, 0.11 * scale);
+    case 'waist':
+      return bonePos('Spine', 0.58).addScaledVector(fwd, 0.08 * scale);
+    case 'foot_left':
+      return bonePos('LeftFoot', 0.06);
+    case 'foot_right':
+      return bonePos('RightFoot', 0.06);
+    case 'front_low':
+      return actor.root.position
+        .clone()
+        .addScaledVector(fwd, 0.52 * scale)
+        .addScaledVector(left, -0.1 * scale)
+        .addScaledVector(up, 0.34 * scale);
+    case 'front_mid':
+      return actor.root.position
+        .clone()
+        .addScaledVector(fwd, 0.62 * scale)
+        .addScaledVector(left, -0.08 * scale)
+        .addScaledVector(up, 0.78 * scale);
+    case 'midpoint_chests': {
+      const a = bonePos('Chest', 0.72);
+      if (!partner) return a.addScaledVector(fwd, 0.35 * scale);
+      partner.root.updateMatrixWorld(true);
+      const b = new THREE.Vector3();
+      const pChest = partner.bones.Chest ?? partner.bones.Spine;
+      if (pChest) {
+        pChest.getWorldPosition(b);
+      } else {
+        b.copy(partner.root.position).addScaledVector(up, partner.heightMeters * 0.72);
+      }
+      return a.add(b).multiplyScalar(0.5).addScaledVector(up, -0.16 * scale);
+    }
+  }
+}
+
+/**
+ * Generalized runtime engine that stages & solves any `ContactInteractionSpec`
+ * across arms (elbow pole vector) and legs (knee pole vector).
+ */
+export class ContactInteractionEngine {
+  private activeId: ContactInteractionId | null = null;
+
+  setInteraction(id: ContactInteractionId | null): void {
+    this.activeId = id;
+  }
+
+  getActiveInteraction(): ContactInteractionId | null {
+    return this.activeId;
+  }
+
+  update(
+    initiator: ActorRig,
+    partner: ActorRig | null,
+    elapsedSec: number,
+    deltaSec: number,
+  ): boolean {
+    if (!this.activeId) return false;
+    const spec = CONTACT_INTERACTION_SPECS[this.activeId];
+    if (!spec) return false;
+    if (spec.requiresPartner && !partner) return false;
+
+    // 1) Staging: smoothly position & face pair for paired interactions
+    if (partner && spec.distance !== undefined) {
+      const dx = partner.root.position.x - initiator.root.position.x;
+      const dz = partner.root.position.z - initiator.root.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > spec.distance + 0.02) {
+        const move = Math.min((dist - spec.distance) * 0.5, 0.9 * deltaSec);
+        const nx = dx / dist;
+        const nz = dz / dist;
+        initiator.root.position.x += nx * move;
+        initiator.root.position.z += nz * move;
+        partner.root.position.x -= nx * move;
+        partner.root.position.z -= nz * move;
+      }
+      if (spec.facing === 'face_each_other' && dist > 0.01) {
+        initiator.root.rotation.y = Math.atan2(dx, dz);
+        partner.root.rotation.y = Math.atan2(-dx, -dz);
+      }
+    }
+
+    // 2) Solve every declared limb (arms & legs) via analytical 2-bone IK + pole vector
+    for (const rule of spec.limbs) {
+      const actor = rule.actorRole === 'initiator' ? initiator : partner;
+      if (!actor) continue;
+      const targetActor =
+        rule.targetRole === 'initiator' ? initiator : rule.targetRole === 'partner' ? partner : initiator;
+      if (!targetActor) continue;
+
+      const targetPos = resolveSemanticAnchor(
+        targetActor,
+        rule.targetAnchor,
+        rule.targetRole === 'pair' ? partner : null,
+      );
+
+      if (rule.oscillate) {
+        const s = Math.sin(elapsedSec * Math.PI * 2 * rule.oscillate.freqHz);
+        const yaw = actor.root.rotation.y;
+        const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+        const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        targetPos
+          .addScaledVector(left, rule.oscillate.amp[0] * s)
+          .addScaledVector(new THREE.Vector3(0, 1, 0), rule.oscillate.amp[1] * s)
+          .addScaledVector(fwd, rule.oscillate.amp[2] * s);
+      }
+
+      solveLimbTwoBoneIK(actor, rule.limb, targetPos, { blend: rule.blend ?? 0.85 });
+    }
+
+    return true;
+  }
+}
