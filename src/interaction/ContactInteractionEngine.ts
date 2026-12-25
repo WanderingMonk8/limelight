@@ -72,7 +72,7 @@ export interface ContactInteractionSpec {
 export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInteractionSpec> = {
   handshake: {
     id: 'handshake',
-    distance: 0.78,
+    distance: 0.58,
     facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'transient',
@@ -97,7 +97,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   hand_holding: {
     id: 'hand_holding',
-    distance: 0.4,
+    distance: 0.34,
     facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'linger',
@@ -122,7 +122,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   caress_face: {
     id: 'caress_face',
-    distance: 0.36,
+    distance: 0.35,
     facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'linger',
@@ -157,7 +157,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   hand_on_shoulder: {
     id: 'hand_on_shoulder',
-    distance: 0.46,
+    distance: 0.38,
     facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'linger',
@@ -321,7 +321,11 @@ export function inferContactInteractionsFromText(text: string): ContactInteracti
   if (/\b(kiss\w*|peck\w*|press\w*\s+(?:her|his|their)\s+lips?\s+(?:to|against))\b/.test(s)) {
     out.push('kiss');
   }
-  if (/\b(forehead\w*\s+(?:against|to|touch)|press\w*\s+foreheads?)\b/.test(s)) {
+  if (
+    /\b(forehead\w*\s+(?:against|to|touch\w*|together)|press\w*\s+(?:their|her|his)?\s*foreheads?)\b/.test(
+      s,
+    )
+  ) {
     out.push('forehead_touch');
   }
   if (/\b(lift\w*\s+(?:her|his|their)?\s*chin|tilt\w*\s+(?:her|his|their)?\s*chin)\b/.test(s)) {
@@ -419,20 +423,18 @@ export function resolveSemanticAnchor(
       return bonePos('LeftHand', 0.5).addScaledVector(fwd, 0.05 * scale);
     case 'palm_right':
       return bonePos('RightHand', 0.5).addScaledVector(fwd, 0.05 * scale);
-    case 'lips':
-      return bonePos('Head', 0.89)
-        .addScaledVector(fwd, 0.095 * scale)
-        .addScaledVector(up, -0.04 * scale);
+    case 'lips': {
+      const headPos = bonePos('Head', 0.89);
+      return headPos.addScaledVector(fwd, 0.095 * scale).addScaledVector(up, 0.03 * scale);
+    }
     case 'cheek_left':
       return bonePos('Head', 0.9)
         .addScaledVector(left, 0.068 * scale)
-        .addScaledVector(fwd, 0.065 * scale)
-        .addScaledVector(up, 0.022 * scale);
+        .addScaledVector(fwd, 0.06 * scale);
     case 'cheek_right':
       return bonePos('Head', 0.9)
         .addScaledVector(left, -0.068 * scale)
-        .addScaledVector(fwd, 0.065 * scale)
-        .addScaledVector(up, 0.022 * scale);
+        .addScaledVector(fwd, 0.06 * scale);
     case 'neck_left':
       return bonePos('Neck', 0.84)
         .addScaledVector(left, 0.055 * scale)
@@ -447,10 +449,10 @@ export function resolveSemanticAnchor(
       return bonePos('Head', 0.88)
         .addScaledVector(fwd, 0.088 * scale)
         .addScaledVector(up, -0.035 * scale);
-    case 'forehead':
-      return bonePos('Head', 0.93)
-        .addScaledVector(fwd, 0.095 * scale)
-        .addScaledVector(up, 0.055 * scale);
+    case 'forehead': {
+      const headPos = bonePos('Head', 0.93);
+      return headPos.addScaledVector(fwd, 0.095 * scale).addScaledVector(up, 0.1 * scale);
+    }
     case 'top_of_head':
       return bonePos('Head', 0.95).addScaledVector(up, 0.125 * scale);
     case 'shoulder_left':
@@ -621,6 +623,9 @@ export class ContactInteractionEngine {
     const hasKiss = this.activeIds.includes('kiss') && Boolean(partner);
     const hasForehead = this.activeIds.includes('forehead_touch') && Boolean(partner);
     const hasHug = this.activeIds.includes('hug') && Boolean(partner);
+    const hasFaceTouch = this.activeIds.some(
+      (id) => id === 'caress_face' || id === 'chin_lift' || id === 'pat_head',
+    );
 
     // 1) Staging: smoothly position & face pair at the tightest active separation distance
     const desiredDist = this.getMinSeparationDistance();
@@ -644,7 +649,35 @@ export class ContactInteractionEngine {
       }
     }
 
-    // 1b) Height-aware head & neck alignment + closed-loop contact for `kiss` and `forehead_touch`
+    // 1b) If a shorter character reaches for a taller partner's face/head, gently lower the
+    // taller partner's head/chest so contact is physically reachable without arm dislocation.
+    if (hasFaceTouch && !hasKiss && !hasForehead && partner) {
+      const heightDiff = partner.heightMeters - initiator.heightMeters;
+      if (heightDiff > 0.1) {
+        const lean = Math.min(0.24, (heightDiff - 0.08) * 1.15);
+        const alpha = Math.min(1, Math.max(0.25, deltaSec * 8));
+        if (partner.bones.Chest) {
+          partner.bones.Chest.quaternion.slerp(
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean * 0.75, 0, 0)),
+            alpha,
+          );
+        }
+        if (partner.bones.Neck) {
+          partner.bones.Neck.quaternion.slerp(
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean * 0.65, 0, 0)),
+            alpha,
+          );
+        }
+        if (partner.bones.Head) {
+          partner.bones.Head.quaternion.slerp(
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean * 0.85, 0, 0)),
+            alpha,
+          );
+        }
+      }
+    }
+
+    // 1c) Height-aware head & neck alignment + closed-loop contact for `kiss` and `forehead_touch`
     if ((hasKiss || hasForehead) && partner) {
       const activeHeadTarget = hasKiss ? this.kissTarget : 'forehead';
       const selfAnchor: SemanticAnchorName = hasKiss ? 'lips' : 'forehead';
@@ -669,12 +702,15 @@ export class ContactInteractionEngine {
       const stablePitch = Math.max(-0.42, Math.min(0.48, Math.atan2(-stableDy, Math.max(0.2, horiz))));
 
       if (hasForehead || this.kissTarget === 'lips') {
-        const tallerSpine = -Math.min(0.2, absGap * 0.95);
-        const tallerChest = -Math.min(0.26, 0.12 + absGap * 0.85);
-        const tallerNeck = -Math.min(0.24, 0.09 + absGap * 0.75);
-        const tallerHead = -Math.min(0.36, Math.max(0.12, Math.abs(stablePitch) * 0.78));
-        const shorterNeckUp = Math.min(0.22, 0.07 + absGap * 0.7);
-        const shorterHeadUp = Math.min(0.42, 0.14 + absGap * 1.4);
+        const tallerSpine = -Math.min(0.14, absGap * 0.65);
+        const tallerChest = -Math.min(0.18, 0.08 + absGap * 0.5);
+        const tallerNeck = -Math.min(0.16, 0.06 + absGap * 0.45);
+        const tallerHead = -Math.min(0.24, Math.max(0.08, Math.abs(stablePitch) * 0.6));
+        const shorterNeckUp = Math.min(0.2, 0.08 + absGap * 0.6);
+        const shorterHeadUp = Math.min(0.36, 0.14 + absGap * 1.15);
+        // Drop vertically via gentle knee bend when height gap > 10cm so the taller face
+        // meets the shorter face straight on instead of leaning forward over her head.
+        const extraDip = absGap > 0.1 ? Math.min(0.18, (absGap - 0.1) * 1.05) : 0;
 
         const applyHeadContactPosture = (
           actor: ActorRig,
@@ -685,6 +721,29 @@ export class ContactInteractionEngine {
           // Use a firm monotonic blend directly toward the stable target Euler so residual
           // idle/breathing writes from poseController cannot cause head-shake jitter.
           const headAlpha = Math.min(1, Math.max(0.35, deltaSec * 12));
+          if (isTaller && extraDip > 0.005) {
+            actor.root.position.y = THREE.MathUtils.lerp(actor.root.position.y, -extraDip, headAlpha);
+            if (actor.bones.LeftUpLeg && actor.bones.LeftLeg) {
+              actor.bones.LeftUpLeg.quaternion.slerp(
+                new THREE.Quaternion().setFromEuler(new THREE.Euler(-extraDip * 2.2, 0, 0)),
+                headAlpha,
+              );
+              actor.bones.LeftLeg.quaternion.slerp(
+                new THREE.Quaternion().setFromEuler(new THREE.Euler(extraDip * 4.0, 0, 0)),
+                headAlpha,
+              );
+            }
+            if (actor.bones.RightUpLeg && actor.bones.RightLeg) {
+              actor.bones.RightUpLeg.quaternion.slerp(
+                new THREE.Quaternion().setFromEuler(new THREE.Euler(-extraDip * 2.2, 0, 0)),
+                headAlpha,
+              );
+              actor.bones.RightLeg.quaternion.slerp(
+                new THREE.Quaternion().setFromEuler(new THREE.Euler(extraDip * 4.0, 0, 0)),
+                headAlpha,
+              );
+            }
+          }
           if (actor.bones.Spine) {
             actor.bones.Spine.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
@@ -746,23 +805,22 @@ export class ContactInteractionEngine {
         }
       }
 
-      // Close any remaining horizontal gap between initiator's anchor and the target anchor
-      initiator.root.updateMatrixWorld(true);
-      partner.root.updateMatrixWorld(true);
-      const updatedTarget = resolveSemanticAnchor(partner, activeHeadTarget, null);
-      const updatedSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
-      const lipDx = updatedTarget.x - updatedSelf.x;
-      const lipDz = updatedTarget.z - updatedSelf.z;
-      const lipHoriz = Math.hypot(lipDx, lipDz);
-      if (lipHoriz > 0.02) {
-        const rootDist = Math.hypot(
-          partner.root.position.x - initiator.root.position.x,
-          partner.root.position.z - initiator.root.position.z,
-        );
-        if (rootDist > 0.17) {
-          const step = Math.min(lipHoriz * 0.75, rootDist - 0.16, 1.1 * deltaSec);
-          const nx = lipDx / lipHoriz;
-          const nz = lipDz / lipHoriz;
+      // Close any remaining horizontal gap strictly along the pair's facing axis
+      // (prevents sideways drift like walking off-camera during forehead_touch).
+      const axisDx = partner.root.position.x - initiator.root.position.x;
+      const axisDz = partner.root.position.z - initiator.root.position.z;
+      const rootDist = Math.hypot(axisDx, axisDz);
+      if (rootDist > 0.175) {
+        initiator.root.updateMatrixWorld(true);
+        partner.root.updateMatrixWorld(true);
+        const updatedTarget = resolveSemanticAnchor(partner, activeHeadTarget, null);
+        const updatedSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
+        const nx = axisDx / rootDist;
+        const nz = axisDz / rootDist;
+        const forwardGap =
+          (updatedTarget.x - updatedSelf.x) * nx + (updatedTarget.z - updatedSelf.z) * nz;
+        if (forwardGap > 0.02) {
+          const step = Math.min(forwardGap * 0.65, rootDist - 0.16, 1.0 * deltaSec);
           initiator.root.position.x += nx * step;
           initiator.root.position.z += nz * step;
         }
