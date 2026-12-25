@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ContactInteractionEngine,
   inferContactInteractionFromText,
+  inferKissTargetFromText,
 } from '../interaction/ContactInteractionEngine';
 import {
   computeAnalyticalMidJoint,
@@ -182,5 +183,25 @@ describe('TwoBoneIKSolver & ContactInteractionEngine', () => {
     expect(engine.isSoloLegAction()).toBe(true);
     engine.setInteraction('handshake');
     expect(engine.isSoloLegAction()).toBe(false);
+  });
+
+  it('infers kiss defaulting to lips and supporting alternate targets', () => {
+    expect(inferContactInteractionFromText('They close the gap and kiss softly.')).toBe('kiss');
+    expect(inferKissTargetFromText('They close the gap and kiss softly.')).toBe('lips');
+    expect(inferKissTargetFromText('She places a soft kiss on her forehead.')).toBe('forehead');
+    expect(inferKissTargetFromText('She kisses her cheek gently.')).toBe('cheek_left');
+    expect(inferKissTargetFromText('She kisses along her neck.')).toBe('neck_left');
+    expect(inferKissTargetFromText('She raises and kisses her hand.')).toBe('palm_left');
+    expect(inferKissTargetFromText('She kisses her shoulder.')).toBe('shoulder_left');
+    expect(inferKissTargetFromText('She kisses her collarbone.')).toBe('chest');
+
+    const maya = makeMockActor('maya', -0.4, 0, Math.PI / 2);
+    const elena = makeMockActor('elena', 0.4, 0, -Math.PI / 2);
+    const engine = new ContactInteractionEngine();
+    engine.setInteraction('kiss', 'Elena kisses Maya softly.');
+    expect(engine.getKissTarget()).toBe('lips');
+    expect(engine.getMinSeparationDistance()).toBeCloseTo(0.26, 2);
+    expect(engine.update(maya, elena, 1.0, 0.1)).toBe(true);
+    expect(maya.bones.Head!.quaternion.z).not.toBe(0);
   });
 });

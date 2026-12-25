@@ -1947,9 +1947,11 @@ export class LimelightController {
     // Drive ordered multi-action sequence from the beat text & emotion
     const beatEmotion = beat.actors[0]?.emotion;
     const interactionId = inferContactInteractionFromText(beat.text ?? '');
-    this.contactEngine.setInteraction(interactionId);
+    this.contactEngine.setInteraction(interactionId, beat.text ?? '');
     if (interactionId) {
-      this.logAction('contact', `interaction=${interactionId}`);
+      const kissSuffix =
+        interactionId === 'kiss' ? ` target=${this.contactEngine.getKissTarget()}` : '';
+      this.logAction('contact', `interaction=${interactionId}${kissSuffix}`);
     }
     const actions = inferActionSequenceFromBeat(beat.text ?? '', beatEmotion);
     this.logAction(
@@ -2104,7 +2106,7 @@ export class LimelightController {
     const list = Array.from(this.actors.values());
     const interactionDist = this.contactEngine.getMinSeparationDistance();
     const minBodyDist =
-      interactionDist !== null ? Math.min(0.56, Math.max(0.24, interactionDist - 0.02)) : 0.56;
+      interactionDist !== null ? Math.min(0.56, Math.max(0.22, interactionDist - 0.02)) : 0.56;
     for (let i = 0; i < list.length; i += 1) {
       for (let j = i + 1; j < list.length; j += 1) {
         const a = list[i].root.position;

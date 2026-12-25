@@ -5,8 +5,11 @@ import { solveLimbTwoBoneIK, type LimbId } from './TwoBoneIKSolver';
 export type SemanticAnchorName =
   | 'palm_left'
   | 'palm_right'
+  | 'lips'
   | 'cheek_left'
   | 'cheek_right'
+  | 'neck_left'
+  | 'neck_right'
   | 'chin'
   | 'forehead'
   | 'top_of_head'
@@ -32,6 +35,7 @@ export type ContactInteractionId =
   | 'chin_lift'
   | 'forehead_touch'
   | 'hug'
+  | 'kiss'
   | 'stretch_leg'
   | 'kick';
 
@@ -220,6 +224,21 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
       },
     ],
   },
+  kiss: {
+    id: 'kiss',
+    distance: 0.26,
+    facing: 'face_each_other',
+    requiresPartner: true,
+    limbs: [
+      {
+        actorRole: 'initiator',
+        limb: 'rightArm',
+        targetAnchor: 'cheek_left',
+        targetRole: 'partner',
+        blend: 0.85,
+      },
+    ],
+  },
   stretch_leg: {
     id: 'stretch_leg',
     facing: 'solo',
@@ -297,6 +316,9 @@ export function inferContactInteractionFromText(text: string): ContactInteractio
   if (/\b(hug\w*|embrac\w*|pull\w*\s+into\s+a\s+hug)\b/.test(s)) {
     return 'hug';
   }
+  if (/\b(kiss\w*|peck\w*|press\w*\s+(?:her|his|their)\s+lips?\s+(?:to|against))\b/.test(s)) {
+    return 'kiss';
+  }
   if (/\b(stretch\w*\s+(?:her|his|their|one'?s)?\s*legs?|extends?\s+(?:her|his|their)?\s*leg)\b/.test(s)) {
     return 'stretch_leg';
   }
@@ -304,6 +326,21 @@ export function inferContactInteractionFromText(text: string): ContactInteractio
     return 'kick';
   }
   return null;
+}
+
+/**
+ * Infers the anatomical target anchor for a `kiss` interaction from natural RP text.
+ * Defaults to `'lips'` (lips-to-lips) when no alternate body location is specified.
+ */
+export function inferKissTargetFromText(text: string): SemanticAnchorName {
+  const s = text.toLowerCase();
+  if (/\b(forehead|brow)\b/.test(s)) return 'forehead';
+  if (/\b(cheek|temple)\b/.test(s)) return 'cheek_left';
+  if (/\b(neck|throat|jaw)\b/.test(s)) return 'neck_left';
+  if (/\b(hand|knuckle|wrist|fingers?|palm)\b/.test(s)) return 'palm_left';
+  if (/\b(shoulder)\b/.test(s)) return 'shoulder_left';
+  if (/\b(chest|collarbone|clavicle)\b/.test(s)) return 'chest';
+  return 'lips';
 }
 
 /**
@@ -338,6 +375,10 @@ export function resolveSemanticAnchor(
       return bonePos('LeftHand', 0.5).addScaledVector(fwd, 0.05 * scale);
     case 'palm_right':
       return bonePos('RightHand', 0.5).addScaledVector(fwd, 0.05 * scale);
+    case 'lips':
+      return bonePos('Head', 0.89)
+        .addScaledVector(fwd, 0.095 * scale)
+        .addScaledVector(up, -0.04 * scale);
     case 'cheek_left':
       return bonePos('Head', 0.9)
         .addScaledVector(left, 0.075 * scale)
@@ -348,6 +389,16 @@ export function resolveSemanticAnchor(
         .addScaledVector(left, -0.075 * scale)
         .addScaledVector(fwd, 0.08 * scale)
         .addScaledVector(up, -0.02 * scale);
+    case 'neck_left':
+      return bonePos('Neck', 0.84)
+        .addScaledVector(left, 0.055 * scale)
+        .addScaledVector(fwd, 0.02 * scale)
+        .addScaledVector(up, -0.01 * scale);
+    case 'neck_right':
+      return bonePos('Neck', 0.84)
+        .addScaledVector(left, -0.055 * scale)
+        .addScaledVector(fwd, 0.02 * scale)
+        .addScaledVector(up, -0.01 * scale);
     case 'chin':
       return bonePos('Head', 0.88)
         .addScaledVector(fwd, 0.095 * scale)
@@ -418,22 +469,31 @@ export function resolveSemanticAnchor(
  */
 export class ContactInteractionEngine {
   private activeId: ContactInteractionId | null = null;
+  private kissTarget: SemanticAnchorName = 'lips';
 
-  setInteraction(id: ContactInteractionId | null): void {
+  setInteraction(id: ContactInteractionId | null, text = ''): void {
     this.activeId = id;
+    this.kissTarget = id === 'kiss' ? inferKissTargetFromText(text) : 'lips';
   }
 
   getActiveInteraction(): ContactInteractionId | null {
     return this.activeId;
   }
 
+  getKissTarget(): SemanticAnchorName {
+    return this.kissTarget;
+  }
+
   /**
    * Returns the desired interpersonal separation distance for the active contact
-   * interaction (e.g. `0.34m` for `hug`, `0.46m` for `forehead_touch`), or `null`
+   * interaction (e.g. `0.26m` for `kiss`, `0.28m` for `hug`), or `null`
    * when no paired spacing rule is active.
    */
   getMinSeparationDistance(): number | null {
     if (!this.activeId) return null;
+    if (this.activeId === 'kiss') {
+      return this.kissTarget === 'palm_left' ? 0.42 : this.kissTarget === 'neck_left' || this.kissTarget === 'shoulder_left' ? 0.28 : 0.26;
+    }
     const spec = CONTACT_INTERACTION_SPECS[this.activeId];
     return spec?.distance ?? null;
   }
@@ -454,12 +514,13 @@ export class ContactInteractionEngine {
     if (spec.requiresPartner && !partner) return false;
 
     // 1) Staging: smoothly position & face pair for paired interactions
-    if (partner && spec.distance !== undefined) {
+    const desiredDist = this.getMinSeparationDistance();
+    if (partner && desiredDist !== null) {
       const dx = partner.root.position.x - initiator.root.position.x;
       const dz = partner.root.position.z - initiator.root.position.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > spec.distance + 0.02) {
-        const move = Math.min((dist - spec.distance) * 0.5, 0.9 * deltaSec);
+      if (dist > desiredDist + 0.02) {
+        const move = Math.min((dist - desiredDist) * 0.5, 0.9 * deltaSec);
         const nx = dx / dist;
         const nz = dz / dist;
         initiator.root.position.x += nx * move;
@@ -470,6 +531,28 @@ export class ContactInteractionEngine {
       if (spec.facing === 'face_each_other' && dist > 0.01) {
         initiator.root.rotation.y = Math.atan2(dx, dz);
         partner.root.rotation.y = Math.atan2(-dx, -dz);
+      }
+    }
+
+    // 1b) Height-aware head alignment for `kiss` (defaults to lips-to-lips with gentle tilt)
+    if (this.activeId === 'kiss' && partner) {
+      const targetPos = resolveSemanticAnchor(partner, this.kissTarget, null);
+      const initLips = resolveSemanticAnchor(initiator, 'lips', null);
+      const dy = targetPos.y - initLips.y;
+      const horiz = Math.max(0.08, Math.hypot(targetPos.x - initLips.x, targetPos.z - initLips.z));
+      const pitch = Math.max(-0.38, Math.min(0.45, Math.atan2(-dy, horiz)));
+      const roll = this.kissTarget === 'lips' ? 0.14 : 0.08;
+      if (initiator.bones.Head) {
+        initiator.bones.Head.quaternion.slerp(
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, 0, roll)),
+          Math.min(1, deltaSec * 6),
+        );
+      }
+      if (partner.bones.Head && this.kissTarget === 'lips') {
+        partner.bones.Head.quaternion.slerp(
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch * 0.75, 0, -roll)),
+          Math.min(1, deltaSec * 6),
+        );
       }
     }
 
