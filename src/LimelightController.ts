@@ -24,6 +24,7 @@ import { applyWetnessToActor } from './effects/WaterAndWetnessSystem';
 import {
   ContactInteractionEngine,
   inferContactInteractionsFromText,
+  inferContactReleaseFromText,
 } from './interaction/ContactInteractionEngine';
 import { PairedInteractionController } from './interaction/PairedInteractionController';
 import { LocationRegistry } from './spaces/LocationRegistry';
@@ -296,10 +297,11 @@ export class LimelightController {
           }
         }
         // Subtle natural head pitch so a taller model lowers her head gently & shorter lifts slightly
+        // (applied to BOTH characters — never skip the active/bound actor — while keeping Spine/Chest upright)
         const headBone = actor.bones.Head;
-        if (headBone && actor !== this.poseController.getBoundActor() && dist >= 0.4 && dot > 0.2) {
+        if (headBone && dist >= 0.35 && dot > 0.2) {
           const dy = partnerEyeY - ownEyeY;
-          const desiredPitch = Math.max(-0.24, Math.min(0.28, -Math.atan2(dy, dist)));
+          const desiredPitch = Math.max(-0.22, Math.min(0.32, -Math.atan2(dy, dist)));
           headBone.quaternion.slerp(
             new THREE.Quaternion().setFromEuler(new THREE.Euler(desiredPitch, 0, 0)),
             0.25,
@@ -1094,7 +1096,7 @@ export class LimelightController {
 
     this.playBeatSheet(sheet, undefined, {
       triggerVoice: true,
-      preferSavedAudio: !options.forceFullPipeline,
+      preferSavedAudio: false,
     });
   }
 
@@ -1380,10 +1382,19 @@ export class LimelightController {
     options: { triggerVoice?: boolean; preferSavedAudio?: boolean } = {},
   ): void {
     this.clearVoicePlanWait();
+    this.voiceAudioActive = false;
+    this.pendingSceneEnd = false;
+    if (this.pendingSceneEndTimer !== null) {
+      globalThis.clearTimeout(this.pendingSceneEndTimer);
+      this.pendingSceneEndTimer = null;
+    }
     this.playbackMessageId = sheet.messageId;
     this.voicePlanReceivedForMessage = null;
     this.pendingDialogueSegmentIndices = [];
     this.waitingForDialogueSegment = false;
+    if (options.triggerVoice !== false) {
+      this.emitVoiceMode();
+    }
     const prev = this.stateStore.get(sheet.messageId, sheet.swipeId);
     this.currentStageState = this.stateStore.createOrClone(sheet.messageId, sheet.swipeId, prev);
 
@@ -1946,13 +1957,22 @@ export class LimelightController {
 
     // Drive ordered multi-action sequence from the beat text & emotion
     const beatEmotion = beat.actors[0]?.emotion;
-    const interactionIds = inferContactInteractionsFromText(beat.text ?? '');
-    this.contactEngine.setInteractions(interactionIds, beat.text ?? '');
+    const beatText = beat.text ?? '';
+    const interactionIds = inferContactInteractionsFromText(beatText);
+    const shouldRelease = inferContactReleaseFromText(beatText);
     if (interactionIds.length > 0) {
+      this.contactEngine.setInteractions(interactionIds, beatText);
       const kissSuffix = interactionIds.includes('kiss')
         ? ` target=${this.contactEngine.getKissTarget()}`
         : '';
       this.logAction('contact', `interactions=[${interactionIds.join(',')}]${kissSuffix}`);
+    } else if (shouldRelease) {
+      this.contactEngine.setInteractions([]);
+      this.logAction('contact', 'released lingering contact interactions');
+    } else {
+      // Keep lingering interactions (e.g. caress, hug, kiss) held across dialogue beats;
+      // drop transient ones (e.g. handshake, pat_head, stretch_leg, kick).
+      this.contactEngine.retainLingeringOnly();
     }
     const actions = inferActionSequenceFromBeat(beat.text ?? '', beatEmotion);
     this.logAction(
@@ -2107,7 +2127,7 @@ export class LimelightController {
     const list = Array.from(this.actors.values());
     const interactionDist = this.contactEngine.getMinSeparationDistance();
     const minBodyDist =
-      interactionDist !== null ? Math.min(0.56, Math.max(0.18, interactionDist - 0.02)) : 0.56;
+      interactionDist !== null ? Math.min(0.56, Math.max(0.16, interactionDist - 0.02)) : 0.56;
     for (let i = 0; i < list.length; i += 1) {
       for (let j = i + 1; j < list.length; j += 1) {
         const a = list[i].root.position;

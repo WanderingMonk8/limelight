@@ -4,6 +4,7 @@ import {
   ContactInteractionEngine,
   inferContactInteractionFromText,
   inferContactInteractionsFromText,
+  inferContactReleaseFromText,
   inferKissTargetFromText,
 } from '../interaction/ContactInteractionEngine';
 import {
@@ -199,7 +200,7 @@ describe('TwoBoneIKSolver & ContactInteractionEngine', () => {
       'They kiss softly as Elena wraps her arms around her in a warm hug.',
     );
     expect(comboEngine.getActiveInteractions()).toEqual(['kiss', 'hug']);
-    expect(comboEngine.getMinSeparationDistance()).toBeCloseTo(0.2, 2);
+    expect(comboEngine.getMinSeparationDistance()).toBeCloseTo(0.18, 2);
     const mHead = makeMockActor('maya', -0.4, 0, Math.PI / 2);
     const eHead = makeMockActor('elena', 0.4, 0, -Math.PI / 2);
     const prevLeftArm = mHead.bones.LeftArm!.quaternion.clone();
@@ -219,8 +220,18 @@ describe('TwoBoneIKSolver & ContactInteractionEngine', () => {
     const engine = new ContactInteractionEngine();
     engine.setInteraction('kiss', 'Elena kisses Maya softly.');
     expect(engine.getKissTarget()).toBe('lips');
-    expect(engine.getMinSeparationDistance()).toBeCloseTo(0.2, 2);
+    expect(engine.getMinSeparationDistance()).toBeCloseTo(0.18, 2);
     expect(engine.update(maya, elena, 1.0, 0.1)).toBe(true);
     expect(maya.bones.Head!.quaternion.z).not.toBe(0);
+  });
+
+  it('lingers contact poses like caress/hug across beats while clearing transient ones', () => {
+    const engine = new ContactInteractionEngine();
+    engine.setInteractions(['caress_face', 'pat_head']);
+    engine.retainLingeringOnly();
+    expect(engine.getActiveInteractions()).toEqual(['caress_face']);
+
+    expect(inferContactReleaseFromText('She lowers her hand and steps back.')).toBe(true);
+    expect(inferContactReleaseFromText('"I missed you today."')).toBe(false);
   });
 });
