@@ -31958,8 +31958,10 @@ class Hc {
     if (e === "step_forward" && t !== "step_forward") {
       const i = n.stepZ ?? 0.55;
       if (this.stepTargetWorld && this.boundActor) {
-        const r = this.anchorRootX + this.persistentStepX, o = this.anchorRootZ + this.persistentStepZ, a = this.stepTargetWorld.x - r, l = this.stepTargetWorld.z - o, c = Math.hypot(a, l), h = Math.max(0, c - this.stepTargetWorld.minDist), d = Math.min(i, h);
-        c > 0.01 && d > 0.01 && (this.persistentStepX += a / c * d, this.persistentStepZ += l / c * d);
+        const r = this.boundActor.root.position.x, o = this.boundActor.root.position.z;
+        this.persistentStepX = r - this.anchorRootX, this.persistentStepZ = o - this.anchorRootZ, this.currentStepX = this.persistentStepX, this.currentStepZ = this.persistentStepZ;
+        const a = this.stepTargetWorld.x - r, l = this.stepTargetWorld.z - o, c = Math.hypot(a, l), h = Math.max(0, c - this.stepTargetWorld.minDist), d = Math.min(i, h);
+        c > 0.01 && d > 0.04 && (this.persistentStepX += a / c * d, this.persistentStepZ += l / c * d);
       } else
         this.persistentStepZ = Math.min(1.1, this.persistentStepZ + i);
     } else if (e === "step_back" && t !== "step_back") {
@@ -32056,10 +32058,15 @@ class Hc {
     this.lastElapsedSec = e;
     const a = 1 - Math.exp(-5.2 * o), l = 1 - Math.exp(-3 * o);
     this.actionBlend += (this.actionTargetBlend - this.actionBlend) * a;
-    const c = Xg[this.currentAction], h = Math.max(0, e - this.actionStartedAt), d = this.persistentStepX - this.currentStepX, f = this.persistentStepZ - this.currentStepZ, u = Math.hypot(d, f), m = 0.62 * o;
+    const c = Xg[this.currentAction], h = Math.max(0, e - this.actionStartedAt);
+    this.currentAction === "step_forward" && this.stepTargetWorld && Math.hypot(
+      this.stepTargetWorld.x - r.root.position.x,
+      this.stepTargetWorld.z - r.root.position.z
+    ) <= this.stepTargetWorld.minDist + 0.03 && (this.persistentStepX = r.root.position.x - this.anchorRootX, this.persistentStepZ = r.root.position.z - this.anchorRootZ, this.currentStepX = this.persistentStepX, this.currentStepZ = this.persistentStepZ);
+    const d = this.persistentStepX - this.currentStepX, f = this.persistentStepZ - this.currentStepZ, u = Math.hypot(d, f), m = 0.62 * o;
     u <= m ? (this.currentStepX = this.persistentStepX, this.currentStepZ = this.persistentStepZ) : u > 1e-4 && (this.currentStepX += d / u * m, this.currentStepZ += f / u * m);
     const _ = c.persistentStep ? 0 : (c.stepZ ?? 0) * (this.actionTargetBlend > 0 ? 1 : 0);
-    this.currentLeanZ += (_ - this.currentLeanZ) * l, (Math.abs(this.currentStepX) > 2e-3 || Math.abs(this.currentStepZ) > 2e-3 || Math.abs(this.currentLeanZ) > 2e-3 || c.stepZ !== void 0) && (r.root.position.x = this.anchorRootX + this.currentStepX, r.root.position.z = this.anchorRootZ + this.currentStepZ + (this.stepTargetWorld ? 0 : this.currentLeanZ));
+    this.currentLeanZ += (_ - this.currentLeanZ) * l, u > 0.015 && (r.root.position.x = this.anchorRootX + this.currentStepX, r.root.position.z = this.anchorRootZ + this.currentStepZ + (this.stepTargetWorld ? 0 : this.currentLeanZ));
     const g = u > 0.015, p = this.currentAction === "step_back" ? -1 : 1;
     g && (this.walkPhase += o * 1.15 * p);
     const v = g ? Math.min(1, u / 0.14) : 0, y = this.walkPhase, x = this.walkPhase + 0.5, b = -Yr(zg, y) * v, M = -Yr(zg, x) * v, w = Yr(Hg, y) * v, E = Yr(Hg, x) * v, A = -Yr(Wg, y) * v, T = -Yr(Wg, x) * v, I = Math.sin(this.walkPhase * Math.PI * 2) * v, k = I * 0.34, U = -I * 0.1, N = Math.sin(this.walkPhase * Math.PI * 2) * (4 * Gu) * v, H = (0.5 - 0.5 * Math.cos(this.walkPhase * Math.PI * 4)) * 0.028 * v;

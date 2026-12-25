@@ -349,14 +349,20 @@ export class ProceduralPoseController {
     if (pose === 'step_forward' && prev !== 'step_forward') {
       const dist = def.stepZ ?? 0.55;
       if (this.stepTargetWorld && this.boundActor) {
-        const curX = this.anchorRootX + this.persistentStepX;
-        const curZ = this.anchorRootZ + this.persistentStepZ;
-        const dx = this.stepTargetWorld.x - curX;
-        const dz = this.stepTargetWorld.z - curZ;
+        // Use actual live root position (not stale anchor+persistent offset) so characters
+        // never step in place when already brought close by ContactInteractionEngine.
+        const liveX = this.boundActor.root.position.x;
+        const liveZ = this.boundActor.root.position.z;
+        this.persistentStepX = liveX - this.anchorRootX;
+        this.persistentStepZ = liveZ - this.anchorRootZ;
+        this.currentStepX = this.persistentStepX;
+        this.currentStepZ = this.persistentStepZ;
+        const dx = this.stepTargetWorld.x - liveX;
+        const dz = this.stepTargetWorld.z - liveZ;
         const curDist = Math.hypot(dx, dz);
         const maxMove = Math.max(0, curDist - this.stepTargetWorld.minDist);
         const move = Math.min(dist, maxMove);
-        if (curDist > 0.01 && move > 0.01) {
+        if (curDist > 0.01 && move > 0.04) {
           this.persistentStepX += (dx / curDist) * move;
           this.persistentStepZ += (dz / curDist) * move;
         }
@@ -539,6 +545,20 @@ export class ProceduralPoseController {
     const pose = ACTION_POSES[this.currentAction];
     const actionT = Math.max(0, elapsedSec - this.actionStartedAt);
 
+    // Stop stepping immediately if live root is already within minDist of step target
+    if (this.currentAction === 'step_forward' && this.stepTargetWorld) {
+      const liveDist = Math.hypot(
+        this.stepTargetWorld.x - actor.root.position.x,
+        this.stepTargetWorld.z - actor.root.position.z,
+      );
+      if (liveDist <= this.stepTargetWorld.minDist + 0.03) {
+        this.persistentStepX = actor.root.position.x - this.anchorRootX;
+        this.persistentStepZ = actor.root.position.z - this.anchorRootZ;
+        this.currentStepX = this.persistentStepX;
+        this.currentStepZ = this.persistentStepZ;
+      }
+    }
+
     // Persistent forward/backward XZ step using steady walk speed (~0.62 m/s) so legs finish a clear stride
     const remX = this.persistentStepX - this.currentStepX;
     const remZ = this.persistentStepZ - this.currentStepZ;
@@ -553,12 +573,7 @@ export class ProceduralPoseController {
     }
     const targetLeanZ = pose.persistentStep ? 0 : (pose.stepZ ?? 0) * (this.actionTargetBlend > 0 ? 1 : 0);
     this.currentLeanZ += (targetLeanZ - this.currentLeanZ) * stepAlpha;
-    if (
-      Math.abs(this.currentStepX) > 0.002 ||
-      Math.abs(this.currentStepZ) > 0.002 ||
-      Math.abs(this.currentLeanZ) > 0.002 ||
-      pose.stepZ !== undefined
-    ) {
+    if (remainingDist > 0.015) {
       actor.root.position.x = this.anchorRootX + this.currentStepX;
       actor.root.position.z = this.anchorRootZ + this.currentStepZ + (this.stepTargetWorld ? 0 : this.currentLeanZ);
     }
