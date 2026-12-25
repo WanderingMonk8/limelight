@@ -58,12 +58,14 @@ const BONE_ROM_LIMITS: Partial<Record<PostureBoneName, { x: [number, number]; y:
   RightLeg: { x: [0, 2.55], y: [-0.2, 0.2], z: [-0.12, 0.12] },
   LeftFoot: { x: [-0.75, 0.95], y: [-0.35, 0.35], z: [-0.35, 0.35] },
   RightFoot: { x: [-0.75, 0.95], y: [-0.35, 0.35], z: [-0.35, 0.35] },
-  LeftArm: { x: [-2.4, 1.0], y: [-1.2, 1.2], z: [-1.65, 0.8] },
-  RightArm: { x: [-2.4, 1.0], y: [-1.2, 1.2], z: [-0.8, 1.65] },
+  LeftArm: { x: [-2.4, 1.0], y: [-1.2, 1.2], z: [-0.8, 1.65] },
+  RightArm: { x: [-2.4, 1.0], y: [-1.2, 1.2], z: [-1.65, 0.8] },
 };
 
 /**
  * Target local XYZ Euler rotations (radians) for all 7 canonical body postures.
+ * Note: in Three-VRM normalized bone space after rotateVRM0, POSITIVE Z lowers LeftArm
+ * and NEGATIVE Z lowers RightArm down from the T-pose rest orientation.
  */
 const POSTURE_POSES: Record<BodyPostureId, PosturePoseSpec> = {
   standing: {
@@ -78,8 +80,8 @@ const POSTURE_POSES: Record<BodyPostureId, PosturePoseSpec> = {
     RightLeg: [0.03, 0, 0],
     LeftFoot: [-0.02, 0, 0],
     RightFoot: [-0.02, 0, 0],
-    LeftArm: [0.06, 0, -1.25],
-    RightArm: [0.06, 0, 1.25],
+    LeftArm: [0.06, 0, 1.25],
+    RightArm: [0.06, 0, -1.25],
   },
   crouching: {
     Hips: [-0.18, 0, 0],
@@ -93,8 +95,8 @@ const POSTURE_POSES: Record<BodyPostureId, PosturePoseSpec> = {
     RightLeg: [1.85, 0, 0],
     LeftFoot: [-0.52, 0, 0],
     RightFoot: [-0.52, 0, 0],
-    LeftArm: [-0.35, 0, -0.95],
-    RightArm: [-0.35, 0, 0.95],
+    LeftArm: [-0.35, 0, 0.95],
+    RightArm: [-0.35, 0, -0.95],
   },
   kneeling: {
     Hips: [0, 0, 0],
@@ -108,8 +110,8 @@ const POSTURE_POSES: Record<BodyPostureId, PosturePoseSpec> = {
     RightLeg: [1.54, 0, 0],
     LeftFoot: [0.35, 0, 0],
     RightFoot: [0.35, 0, 0],
-    LeftArm: [-0.1, 0, -1.18],
-    RightArm: [-0.1, 0, 1.18],
+    LeftArm: [-0.1, 0, 1.18],
+    RightArm: [-0.1, 0, -1.18],
   },
   sitting: {
     Hips: [0, 0, 0],
@@ -123,8 +125,8 @@ const POSTURE_POSES: Record<BodyPostureId, PosturePoseSpec> = {
     RightLeg: [1.52, 0, 0],
     LeftFoot: [0, 0, 0],
     RightFoot: [0, 0, 0],
-    LeftArm: [-0.18, 0, -1.08],
-    RightArm: [-0.18, 0, 1.08],
+    LeftArm: [-0.18, 0, 1.08],
+    RightArm: [-0.18, 0, -1.08],
   },
   prone: {
     // Pitched horizontal face-down (+PI/2 around X)
@@ -139,8 +141,8 @@ const POSTURE_POSES: Record<BodyPostureId, PosturePoseSpec> = {
     RightLeg: [0.1, 0, 0],
     LeftFoot: [0.4, 0, 0],
     RightFoot: [0.4, 0, 0],
-    LeftArm: [-0.6, 0, -0.35],
-    RightArm: [-0.6, 0, 0.35],
+    LeftArm: [-0.6, 0, 0.35],
+    RightArm: [-0.6, 0, -0.35],
   },
   supine: {
     // Pitched horizontal face-up (-PI/2 around X)
@@ -155,8 +157,8 @@ const POSTURE_POSES: Record<BodyPostureId, PosturePoseSpec> = {
     RightLeg: [0.12, 0, 0],
     LeftFoot: [0.25, 0, 0],
     RightFoot: [0.25, 0, 0],
-    LeftArm: [0.05, 0, -0.85],
-    RightArm: [0.05, 0, 0.85],
+    LeftArm: [0.05, 0, 0.85],
+    RightArm: [0.05, 0, -0.85],
   },
   side_lying: {
     // Rolled onto side (PI/2 around Z) with relaxed torso and legs
@@ -171,8 +173,8 @@ const POSTURE_POSES: Record<BodyPostureId, PosturePoseSpec> = {
     RightLeg: [0.32, 0, 0],
     LeftFoot: [0.15, 0, 0],
     RightFoot: [0.15, 0, 0],
-    LeftArm: [-0.28, 0, -0.95],
-    RightArm: [0.05, 0, 0.6],
+    LeftArm: [-0.28, 0, 0.95],
+    RightArm: [0.05, 0, -0.6],
   },
 };
 
