@@ -996,16 +996,16 @@ export class ProceduralPoseController {
     };
 
     const b = actor.bones;
-    // Core torso & head
+    // Core torso & head (allow natural forward lean/bow for kisses & hugs without clamp snapping)
     clampAxis(b.Hips, [-0.35, 0.35], [-0.45, 0.45], [-0.22, 0.22]);
-    clampAxis(b.Spine, [-0.25, 0.55], [-0.45, 0.45], [-0.28, 0.28]);
-    clampAxis(b.Chest, [-0.22, 0.45], [-0.45, 0.45], [-0.25, 0.25]);
-    clampAxis(b.Neck, [-0.35, 0.42], [-0.65, 0.65], [-0.3, 0.3]);
-    clampAxis(b.Head, [-0.45, 0.52], [-1.05, 1.05], [-0.42, 0.42]);
+    clampAxis(b.Spine, [-0.38, 0.55], [-0.45, 0.45], [-0.28, 0.28]);
+    clampAxis(b.Chest, [-0.36, 0.45], [-0.45, 0.45], [-0.25, 0.25]);
+    clampAxis(b.Neck, [-0.42, 0.42], [-0.65, 0.65], [-0.3, 0.3]);
+    clampAxis(b.Head, [-0.48, 0.55], [-1.05, 1.05], [-0.42, 0.42]);
 
-    // Shoulders / upper arms (within natural socket cone)
-    clampAxis(b.LeftArm, [-1.45, 1.45], [-1.05, 1.05], [-1.45, 1.45]);
-    clampAxis(b.RightArm, [-1.45, 1.45], [-1.05, 1.05], [-1.45, 1.45]);
+    // Shoulders / upper arms (allow full natural reach up toward taller partner's cheek/head)
+    clampAxis(b.LeftArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
+    clampAxis(b.RightArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
 
     // Elbows (strictly one-way hinge on Y in VRM space; prevent backward hyper-extension)
     clampAxis(b.LeftForeArm, [-0.25, 0.25], [-1.95, 0.15], [-0.75, 0.75]);

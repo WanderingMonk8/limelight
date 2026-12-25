@@ -97,7 +97,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   hand_holding: {
     id: 'hand_holding',
-    distance: 0.52,
+    distance: 0.4,
     facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'linger',
@@ -107,16 +107,16 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'midpoint_hands',
         targetRole: 'pair',
-        oscillate: { amp: [0, 0.015, 0.02], freqHz: 0.55 },
-        blend: 0.9,
+        oscillate: { amp: [0, 0.012, 0.015], freqHz: 0.5 },
+        blend: 0.98,
       },
       {
         actorRole: 'partner',
         limb: 'leftArm',
         targetAnchor: 'midpoint_hands',
         targetRole: 'pair',
-        oscillate: { amp: [0, 0.015, 0.02], freqHz: 0.55 },
-        blend: 0.9,
+        oscillate: { amp: [0, 0.012, 0.015], freqHz: 0.5 },
+        blend: 0.98,
       },
     ],
   },
@@ -506,7 +506,7 @@ export function resolveSemanticAnchor(
     }
     case 'midpoint_hands': {
       const a = bonePos('Hips', 0.56);
-      if (!partner) return a.addScaledVector(fwd, 0.28 * scale).addScaledVector(up, 0.04 * scale);
+      if (!partner) return a.addScaledVector(fwd, 0.24 * scale).addScaledVector(up, -0.02 * scale);
       partner.root.updateMatrixWorld(true);
       const b = new THREE.Vector3();
       const pHips = partner.bones.Hips;
@@ -515,7 +515,7 @@ export function resolveSemanticAnchor(
       } else {
         b.copy(partner.root.position).addScaledVector(up, partner.heightMeters * 0.56);
       }
-      return a.add(b).multiplyScalar(0.5).addScaledVector(up, 0.04 * scale);
+      return a.add(b).multiplyScalar(0.5).addScaledVector(up, -0.02 * scale);
     }
   }
 }
@@ -669,12 +669,12 @@ export class ContactInteractionEngine {
       const stablePitch = Math.max(-0.42, Math.min(0.48, Math.atan2(-stableDy, Math.max(0.2, horiz))));
 
       if (hasForehead || this.kissTarget === 'lips') {
-        const tallerSpine = -Math.min(0.22, absGap * 1.05);
-        const tallerChest = -Math.min(0.3, 0.14 + absGap * 0.9);
-        const tallerNeck = -Math.min(0.26, 0.1 + absGap * 0.8);
-        const tallerHead = -Math.min(0.38, Math.max(0.12, Math.abs(stablePitch) * 0.8));
-        const shorterNeckUp = Math.min(0.24, 0.08 + absGap * 0.75);
-        const shorterHeadUp = Math.min(0.44, 0.16 + absGap * 1.45);
+        const tallerSpine = -Math.min(0.2, absGap * 0.95);
+        const tallerChest = -Math.min(0.26, 0.12 + absGap * 0.85);
+        const tallerNeck = -Math.min(0.24, 0.09 + absGap * 0.75);
+        const tallerHead = -Math.min(0.36, Math.max(0.12, Math.abs(stablePitch) * 0.78));
+        const shorterNeckUp = Math.min(0.22, 0.07 + absGap * 0.7);
+        const shorterHeadUp = Math.min(0.42, 0.14 + absGap * 1.4);
 
         const applyHeadContactPosture = (
           actor: ActorRig,
@@ -682,12 +682,15 @@ export class ContactInteractionEngine {
           isShorter: boolean,
           rollSign: number,
         ) => {
+          // Use a firm monotonic blend directly toward the stable target Euler so residual
+          // idle/breathing writes from poseController cannot cause head-shake jitter.
+          const headAlpha = Math.min(1, Math.max(0.35, deltaSec * 12));
           if (actor.bones.Spine) {
             actor.bones.Spine.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
                 new THREE.Euler(isTaller ? tallerSpine : -0.06, 0, 0),
               ),
-              lerpAlpha,
+              headAlpha,
             );
           }
           if (actor.bones.Chest) {
@@ -695,7 +698,7 @@ export class ContactInteractionEngine {
               new THREE.Quaternion().setFromEuler(
                 new THREE.Euler(isTaller ? tallerChest : -0.12, 0, 0),
               ),
-              lerpAlpha,
+              headAlpha,
             );
           }
           if (actor.bones.Neck) {
@@ -703,7 +706,7 @@ export class ContactInteractionEngine {
               new THREE.Quaternion().setFromEuler(
                 new THREE.Euler(isTaller ? tallerNeck : isShorter ? shorterNeckUp : -0.08, 0, 0),
               ),
-              lerpAlpha,
+              headAlpha,
             );
           }
           if (actor.bones.Head) {
@@ -715,7 +718,7 @@ export class ContactInteractionEngine {
                   roll * rollSign,
                 ),
               ),
-              lerpAlpha,
+              headAlpha,
             );
           }
         };
