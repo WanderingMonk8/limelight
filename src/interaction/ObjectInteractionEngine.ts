@@ -19,6 +19,8 @@ export interface SceneObject {
   radius: number;
   /** Optional vertical half-height in meters (e.g. cylinder cup height / 2). Falls back to `radius`. */
   halfHeight?: number;
+  /** Optional world-space orientation (updated during vessel drink/pour tilt and upright return). */
+  quaternion?: THREE.Quaternion;
   heldBy: string | null;
 }
 
@@ -438,6 +440,7 @@ export class ObjectInteractionEngine {
   private surfaceTarget: THREE.Vector3 | null = null;
   private minStrikeGap = Infinity;
   private strikeSignedGapMm = Infinity;
+  private vesselTiltRad = 0;
 
   public setAction(
     action: ObjectActionId | null,
@@ -478,6 +481,16 @@ export class ObjectInteractionEngine {
   /** Signed outer-surface clearance (mm) recorded at ball impact (or closest approach). */
   public getSignedStrikeGapMm(): number {
     return Number.isFinite(this.strikeSignedGapMm) ? this.strikeSignedGapMm : 0;
+  }
+
+  /** Current drinking/pouring vessel tilt angle in radians (0 = upright). */
+  public getVesselTiltRad(): number {
+    return this.vesselTiltRad;
+  }
+
+  /** Current drinking/pouring vessel tilt angle in degrees (0 = upright). */
+  public getVesselTiltDeg(): number {
+    return THREE.MathUtils.radToDeg(this.vesselTiltRad);
   }
 
   public footToSurfaceSignedGapMm(
@@ -550,6 +563,12 @@ export class ObjectInteractionEngine {
     if (!this.action || (this.targetObjectId && this.targetObjectId !== object.id)) {
       this.blend = Math.max(0, this.blend - safeDt * 3.0);
       this.fingerCurl = Math.max(0, this.fingerCurl - safeDt * 3.5);
+      this.vesselTiltRad = THREE.MathUtils.lerp(this.vesselTiltRad, 0, dampAlpha(7.0, safeDt));
+      if (Math.abs(this.vesselTiltRad) < 0.002) this.vesselTiltRad = 0;
+      if (object.quaternion) {
+        if (this.vesselTiltRad === 0) object.quaternion.identity();
+        else object.quaternion.setFromAxisAngle(left, -this.vesselTiltRad);
+      }
       applySoftRightFingerCurl(actor, this.fingerCurl);
       stepObjectPhysics(object, safeDt, options.surfaces);
       return;
@@ -654,6 +673,12 @@ export class ObjectInteractionEngine {
         if (object.heldBy === actor.actorId) {
           computeHeldPropPosition(actor, object, _tmpPalm, object.position);
           object.velocity.set(0, 0, 0);
+          // Smoothly return vessel upright (0°) when carrying or holding outside a sip.
+          this.vesselTiltRad = THREE.MathUtils.lerp(this.vesselTiltRad, 0, dampAlpha(6.5, safeDt));
+          if (Math.abs(this.vesselTiltRad) < 0.002) this.vesselTiltRad = 0;
+          if (object.quaternion) {
+            object.quaternion.setFromAxisAngle(left, -this.vesselTiltRad);
+          }
         }
       }
     } else if (this.action === 'drink_cup') {
@@ -709,6 +734,37 @@ export class ObjectInteractionEngine {
         if (object.heldBy === actor.actorId) {
           computeHeldPropPosition(actor, object, _tmpPalm, object.position);
           object.velocity.set(0, 0, 0);
+
+          // Generalized vessel tilt: tilt rim progressively toward the actor's mouth
+          // only once raised into drinking position, capping at ~50° (0.87 rad).
+          const mouthGoal = _tmpHead
+            .clone()
+            .addScaledVector(fwd, 0.09 * scale)
+            .addScaledVector(up, -0.05 * scale)
+            .addScaledVector(left, -0.015 * scale);
+          const distToMouth = object.position.distanceTo(mouthGoal);
+          const rawRaise = THREE.MathUtils.clamp(
+            1 - (distToMouth - 0.05 * scale) / (0.16 * scale),
+            0,
+            1,
+          );
+          const raiseSmooth = rawRaise * rawRaise * (3 - 2 * rawRaise);
+          const targetTiltRad = raiseSmooth * THREE.MathUtils.degToRad(50);
+          this.vesselTiltRad = THREE.MathUtils.lerp(
+            this.vesselTiltRad,
+            targetTiltRad,
+            dampAlpha(5.2, safeDt),
+          );
+          if (object.quaternion) {
+            // Right-hand rule around +left: negative angle tilts +up backward (-fwd) toward the mouth.
+            object.quaternion.setFromAxisAngle(left, -this.vesselTiltRad);
+          }
+        } else {
+          this.vesselTiltRad = THREE.MathUtils.lerp(this.vesselTiltRad, 0, dampAlpha(7.0, safeDt));
+          if (Math.abs(this.vesselTiltRad) < 0.002) this.vesselTiltRad = 0;
+          if (object.quaternion) {
+            object.quaternion.setFromAxisAngle(left, -this.vesselTiltRad);
+          }
         }
       }
     } else if (this.action === 'place_cup') {
@@ -754,6 +810,12 @@ export class ObjectInteractionEngine {
         clampBoneAngularVelocity(actor.bones.RightForeArm, _savedForeArmQ, maxConvDegPerSec, safeDt);
 
         computePalmWorldPos(actor, 'right', _tmpPalm);
+        // Smoothly tilt vessel back upright (0°) before setting it onto the support surface.
+        this.vesselTiltRad = THREE.MathUtils.lerp(this.vesselTiltRad, 0, dampAlpha(8.5, safeDt));
+        if (Math.abs(this.vesselTiltRad) < 0.003) this.vesselTiltRad = 0;
+        if (object.quaternion) {
+          object.quaternion.setFromAxisAngle(left, -this.vesselTiltRad);
+        }
         if (object.heldBy === actor.actorId) {
           computeHeldPropPosition(actor, object, _tmpPalm, object.position);
           object.velocity.set(0, 0, 0);
@@ -763,6 +825,8 @@ export class ObjectInteractionEngine {
             object.heldBy = null;
             object.position.copy(surface);
             object.velocity.set(0, 0, 0);
+            this.vesselTiltRad = 0;
+            if (object.quaternion) object.quaternion.identity();
             this.placed = true;
           }
         }
