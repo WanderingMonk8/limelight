@@ -370,6 +370,9 @@ export class LimelightController {
 
     this.widget = new PlaybackWidget(options.container, {
       onPlayPause: () => this.togglePlayPause(),
+      onReloadLastMessage: () => {
+        void this.reloadLastMessage();
+      },
       onSeek: (ratio) => this.seek(ratio),
       onToggleAudio: () => this.toggleAudio(),
       onToggleDisplayMode: () => this.cycleDisplayMode(),
@@ -1348,7 +1351,7 @@ export class LimelightController {
   playBeatSheet(
     sheet: DirectorBeatSheet,
     demoSegments?: CustomVoicePlaybackSegment[],
-    options: { triggerVoice?: boolean } = {},
+    options: { triggerVoice?: boolean; preferSavedAudio?: boolean } = {},
   ): void {
     this.clearVoicePlanWait();
     this.playbackMessageId = sheet.messageId;
@@ -1395,7 +1398,7 @@ export class LimelightController {
       this.voiceBridge.playMessage(sheet.messageId, {
         skipNarrator: true,
         manualSegmentAdvance: true,
-        preferSavedAudio: true,
+        preferSavedAudio: options.preferSavedAudio ?? true,
       });
       // Generate any missing `.vrma` clips in parallel with `custom_voice` TTS synthesis
       void this.prefetchMissingMotionsForSheet(sheet);
@@ -1403,6 +1406,29 @@ export class LimelightController {
       this.setPlaybackStatus('playing');
       this.cutsceneRunner.start(0);
     }
+  }
+
+  /**
+   * Reloads the last message and runs it through the full direction + playback pipeline
+   * from scratch (bypassing cached beat sheets and saved-audio replay).
+   */
+  async reloadLastMessage(): Promise<void> {
+    if (!this.pendingMessage) {
+      this.logAction('reload', 'no pending message to reload');
+      return;
+    }
+    const msg = this.pendingMessage;
+    this.clearVoicePlanWait();
+    this.cutsceneRunner.stop();
+    this.contactEngine.setInteraction(null);
+    this.voiceBridge.stopSimulation();
+    this.resetAllLipSync();
+    this.cachedBeatSheets.delete(msg.messageId);
+    this.voicePlanReceivedForMessage = null;
+    this.logAction('reload', `re-running full pipeline for msg=${msg.messageId}`);
+
+    const sheet = await this.directMessageOrFallback(msg);
+    this.playBeatSheet(sheet, undefined, { triggerVoice: true, preferSavedAudio: false });
   }
 
   togglePlayPause(): void {

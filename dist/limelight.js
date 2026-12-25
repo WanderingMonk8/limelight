@@ -39452,6 +39452,7 @@ class BP {
     O(this, "cameraPill");
     O(this, "bottomBar");
     O(this, "playBtn");
+    O(this, "reloadBtn");
     O(this, "progressFill");
     O(this, "progressTrack");
     O(this, "audioBtn");
@@ -39503,7 +39504,10 @@ class BP {
       var m;
       const u = (m = this.fileInput.files) == null ? void 0 : m[0];
       u && (this.callbacks.onUploadGlb(u), this.fileInput.value = "");
-    }), this.root.appendChild(this.fileInput), this.bottomBar = document.createElement("div"), this.bottomBar.className = "limelight-bottom-bar", this.playBtn = this.makeIconBtn("▶", "Play / Pause"), this.playBtn.addEventListener("click", () => this.callbacks.onPlayPause());
+    }), this.root.appendChild(this.fileInput), this.bottomBar = document.createElement("div"), this.bottomBar.className = "limelight-bottom-bar", this.playBtn = this.makeIconBtn("▶", "Play / Pause"), this.playBtn.addEventListener("click", () => this.callbacks.onPlayPause()), this.reloadBtn = this.makeIconBtn("⟳", "Reload last message & run full pipeline"), this.reloadBtn.addEventListener("click", () => {
+      var u, m;
+      return (m = (u = this.callbacks).onReloadLastMessage) == null ? void 0 : m.call(u);
+    });
     const d = document.createElement("div");
     d.className = "limelight-progress-wrap", this.progressTrack = document.createElement("div"), this.progressTrack.className = "limelight-progress-track", this.progressFill = document.createElement("div"), this.progressFill.className = "limelight-progress-fill", this.progressTrack.appendChild(this.progressFill), d.appendChild(this.progressTrack), d.addEventListener("click", (u) => {
       const m = this.progressTrack.getBoundingClientRect();
@@ -39514,6 +39518,7 @@ class BP {
       u.stopPropagation(), this.setMenuOpen(!this.menuOpen);
     }), this.bottomBar.append(
       this.playBtn,
+      this.reloadBtn,
       d,
       this.audioBtn,
       this.expandBtn,
@@ -40199,6 +40204,9 @@ class XP {
       this.mountedRoom && (this.stage.propsRoot.remove(this.mountedRoom.root), this.mountedRoom.dispose(), this.mountedRoom = null), this.stage.forceSleep();
     }), this.stateStore.hydrate(), this.locationRegistry.hydrate(), this.widget = new BP(e.container, {
       onPlayPause: () => this.togglePlayPause(),
+      onReloadLastMessage: () => {
+        this.reloadLastMessage();
+      },
       onSeek: (a) => this.seek(a),
       onToggleAudio: () => this.toggleAudio(),
       onToggleDisplayMode: () => this.cycleDisplayMode(),
@@ -40870,8 +40878,22 @@ class XP {
     }, 35e3)) : (this.logAction("voice", `starting cutscene immediately for msg=${e.messageId}`), this.cutsceneRunner.start(0)), this.voiceBridge.playMessage(e.messageId, {
       skipNarrator: !0,
       manualSegmentAdvance: !0,
-      preferSavedAudio: !0
+      preferSavedAudio: n.preferSavedAudio ?? !0
     }), this.prefetchMissingMotionsForSheet(e)) : (this.setPlaybackStatus("playing"), this.cutsceneRunner.start(0));
+  }
+  /**
+   * Reloads the last message and runs it through the full direction + playback pipeline
+   * from scratch (bypassing cached beat sheets and saved-audio replay).
+   */
+  async reloadLastMessage() {
+    if (!this.pendingMessage) {
+      this.logAction("reload", "no pending message to reload");
+      return;
+    }
+    const e = this.pendingMessage;
+    this.clearVoicePlanWait(), this.cutsceneRunner.stop(), this.contactEngine.setInteraction(null), this.voiceBridge.stopSimulation(), this.resetAllLipSync(), this.cachedBeatSheets.delete(e.messageId), this.voicePlanReceivedForMessage = null, this.logAction("reload", `re-running full pipeline for msg=${e.messageId}`);
+    const t = await this.directMessageOrFallback(e);
+    this.playBeatSheet(t, void 0, { triggerVoice: !0, preferSavedAudio: !1 });
   }
   togglePlayPause() {
     if (this.playbackStatus === "playing")

@@ -13,6 +13,7 @@ import {
 
 export interface PlaybackWidgetCallbacks {
   onPlayPause: () => void;
+  onReloadLastMessage?: () => void;
   onSeek: (ratio: number) => void;
   onToggleAudio: () => void;
   onToggleDisplayMode: () => void;
@@ -68,6 +69,7 @@ export class PlaybackWidget {
   private readonly cameraPill: HTMLButtonElement;
   private readonly bottomBar: HTMLDivElement;
   private readonly playBtn: HTMLButtonElement;
+  private readonly reloadBtn: HTMLButtonElement;
   private readonly progressFill: HTMLDivElement;
   private readonly progressTrack: HTMLDivElement;
   private readonly audioBtn: HTMLButtonElement;
@@ -223,6 +225,9 @@ export class PlaybackWidget {
     this.playBtn = this.makeIconBtn('▶', 'Play / Pause');
     this.playBtn.addEventListener('click', () => this.callbacks.onPlayPause());
 
+    this.reloadBtn = this.makeIconBtn('⟳', 'Reload last message & run full pipeline');
+    this.reloadBtn.addEventListener('click', () => this.callbacks.onReloadLastMessage?.());
+
     const progressWrap = document.createElement('div');
     progressWrap.className = 'limelight-progress-wrap';
     this.progressTrack = document.createElement('div');
@@ -252,6 +257,7 @@ export class PlaybackWidget {
 
     this.bottomBar.append(
       this.playBtn,
+      this.reloadBtn,
       progressWrap,
       this.audioBtn,
       this.expandBtn,
