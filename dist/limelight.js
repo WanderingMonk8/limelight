@@ -35888,7 +35888,7 @@ const u0 = {
   },
   hug: {
     id: "hug",
-    distance: 0.34,
+    distance: 0.28,
     facing: "face_each_other",
     requiresPartner: !0,
     limbs: [
@@ -35897,36 +35897,36 @@ const u0 = {
         limb: "leftArm",
         targetAnchor: "upper_back_right",
         targetRole: "partner",
-        poleOffset: [0.55, -0.05, 0.12],
+        poleOffset: [0.7, -0.1, 0.08],
         heightOffset: 0.04,
-        blend: 0.88
+        blend: 0.95
       },
       {
         actorRole: "initiator",
         limb: "rightArm",
         targetAnchor: "upper_back_left",
         targetRole: "partner",
-        poleOffset: [-0.55, -0.05, 0.12],
+        poleOffset: [-0.7, -0.1, 0.08],
         heightOffset: 0.04,
-        blend: 0.88
+        blend: 0.95
       },
       {
         actorRole: "partner",
         limb: "leftArm",
         targetAnchor: "upper_back_right",
         targetRole: "initiator",
-        poleOffset: [0.55, -0.22, 0.12],
-        heightOffset: -0.08,
-        blend: 0.88
+        poleOffset: [0.7, -0.22, 0.08],
+        heightOffset: -0.07,
+        blend: 0.95
       },
       {
         actorRole: "partner",
         limb: "rightArm",
         targetAnchor: "upper_back_left",
         targetRole: "initiator",
-        poleOffset: [-0.55, -0.22, 0.12],
-        heightOffset: -0.08,
-        blend: 0.88
+        poleOffset: [-0.7, -0.22, 0.08],
+        heightOffset: -0.07,
+        blend: 0.95
       }
     ]
   },
@@ -35991,9 +35991,9 @@ function oP(s, e, t) {
     case "shoulder_right":
       return l("RightArm", 0.82).addScaledVector(a, 0.04 * n);
     case "upper_back_left":
-      return l("Chest", 0.74).addScaledVector(o, 0.13 * n).addScaledVector(r, -0.14 * n).addScaledVector(a, 0.05 * n);
+      return l("Chest", 0.74).addScaledVector(o, 0.02 * n).addScaledVector(r, -0.12 * n).addScaledVector(a, 0.03 * n);
     case "upper_back_right":
-      return l("Chest", 0.74).addScaledVector(o, -0.13 * n).addScaledVector(r, -0.14 * n).addScaledVector(a, 0.05 * n);
+      return l("Chest", 0.74).addScaledVector(o, -0.02 * n).addScaledVector(r, -0.12 * n).addScaledVector(a, 0.03 * n);
     case "chest":
       return l("Chest", 0.72).addScaledVector(r, 0.11 * n);
     case "waist":
@@ -41228,7 +41228,7 @@ class XP {
     return n || this.playbackStatus === "playing";
   }
   enforceActorBoundsAndSeparation() {
-    const e = Array.from(this.actors.values()), t = this.contactEngine.getMinSeparationDistance(), n = t !== null ? Math.min(0.56, Math.max(0.28, t - 0.02)) : 0.56;
+    const e = Array.from(this.actors.values()), t = this.contactEngine.getMinSeparationDistance(), n = t !== null ? Math.min(0.56, Math.max(0.24, t - 0.02)) : 0.56;
     for (let i = 0; i < e.length; i += 1) {
       for (let o = i + 1; o < e.length; o += 1) {
         const a = e[i].root.position, l = e[o].root.position, c = l.x - a.x, h = l.z - a.z, d = Math.hypot(c, h);

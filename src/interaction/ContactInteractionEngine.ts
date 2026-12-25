@@ -177,7 +177,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   hug: {
     id: 'hug',
-    distance: 0.34,
+    distance: 0.28,
     facing: 'face_each_other',
     requiresPartner: true,
     limbs: [
@@ -186,36 +186,36 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'leftArm',
         targetAnchor: 'upper_back_right',
         targetRole: 'partner',
-        poleOffset: [0.55, -0.05, 0.12],
+        poleOffset: [0.7, -0.1, 0.08],
         heightOffset: 0.04,
-        blend: 0.88,
+        blend: 0.95,
       },
       {
         actorRole: 'initiator',
         limb: 'rightArm',
         targetAnchor: 'upper_back_left',
         targetRole: 'partner',
-        poleOffset: [-0.55, -0.05, 0.12],
+        poleOffset: [-0.7, -0.1, 0.08],
         heightOffset: 0.04,
-        blend: 0.88,
+        blend: 0.95,
       },
       {
         actorRole: 'partner',
         limb: 'leftArm',
         targetAnchor: 'upper_back_right',
         targetRole: 'initiator',
-        poleOffset: [0.55, -0.22, 0.12],
-        heightOffset: -0.08,
-        blend: 0.88,
+        poleOffset: [0.7, -0.22, 0.08],
+        heightOffset: -0.07,
+        blend: 0.95,
       },
       {
         actorRole: 'partner',
         limb: 'rightArm',
         targetAnchor: 'upper_back_left',
         targetRole: 'initiator',
-        poleOffset: [-0.55, -0.22, 0.12],
-        heightOffset: -0.08,
-        blend: 0.88,
+        poleOffset: [-0.7, -0.22, 0.08],
+        heightOffset: -0.07,
+        blend: 0.95,
       },
     ],
   },
@@ -347,14 +347,14 @@ export function resolveSemanticAnchor(
       return bonePos('RightArm', 0.82).addScaledVector(up, 0.04 * scale);
     case 'upper_back_left':
       return bonePos('Chest', 0.74)
-        .addScaledVector(left, 0.13 * scale)
-        .addScaledVector(fwd, -0.14 * scale)
-        .addScaledVector(up, 0.05 * scale);
+        .addScaledVector(left, 0.02 * scale)
+        .addScaledVector(fwd, -0.12 * scale)
+        .addScaledVector(up, 0.03 * scale);
     case 'upper_back_right':
       return bonePos('Chest', 0.74)
-        .addScaledVector(left, -0.13 * scale)
-        .addScaledVector(fwd, -0.14 * scale)
-        .addScaledVector(up, 0.05 * scale);
+        .addScaledVector(left, -0.02 * scale)
+        .addScaledVector(fwd, -0.12 * scale)
+        .addScaledVector(up, 0.03 * scale);
     case 'chest':
       return bonePos('Chest', 0.72).addScaledVector(fwd, 0.11 * scale);
     case 'waist':
