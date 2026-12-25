@@ -1980,8 +1980,24 @@ export class LimelightController {
       `kind=${beat.kind} actions=[${actions.join(' -> ')}] emotion=${beatEmotion ?? 'none'} dur=${beat.durationMs}ms text=${JSON.stringify((beat.text ?? '').slice(0, 90))}`,
     );
     const activeRig = this.getActiveActor();
+    const otherRig = activeRig
+      ? Array.from(this.actors.values()).find((a) => a !== activeRig) ?? null
+      : null;
+    const distToOther =
+      activeRig && otherRig
+        ? Math.hypot(
+            otherRig.root.position.x - activeRig.root.position.x,
+            otherRig.root.position.z - activeRig.root.position.z,
+          )
+        : Infinity;
+    const minContactDist = this.contactEngine.getMinSeparationDistance() ?? 0.56;
+    const isAlreadyClose = distToOther <= Math.max(0.56, minContactDist + 0.08);
+    // Filter out `step_forward` when already standing right in front of the partner
+    const resolvedActions = actions.map((a) =>
+      a === 'step_forward' && isAlreadyClose ? 'neutral' : a,
+    );
     const playedClip = activeRig
-      ? this.motionPlayer.play(activeRig, actions[0], {
+      ? this.motionPlayer.play(activeRig, resolvedActions[0], {
           text: beat.text ?? '',
           emotion: beatEmotion,
           durationSec: Math.max(1.2, beat.durationMs / 1000),
@@ -1993,7 +2009,7 @@ export class LimelightController {
         `playing clip "${this.motionPlayer.getActiveClipName(activeRig!.actorId)}" on ${activeRig?.actorId}`,
       );
     } else {
-      this.poseController.setActionPose(actions[0]);
+      this.poseController.setActionPose(resolvedActions[0]);
     }
     if (actions.length > 1) {
       const sliceMs = Math.max(450, Math.floor(Math.max(900, beat.durationMs) / actions.length));
@@ -2102,6 +2118,20 @@ export class LimelightController {
         // so both legs don't swing off the floor simultaneously.
         if (this.contactEngine.isSoloLegAction()) {
           this.poseController.setActionPose('neutral');
+        }
+        // Prevent any built-in `step_forward` / `walk` clip from stepping in place during close contact
+        const clipName = this.motionPlayer.getActiveClipName(actor.actorId);
+        if (clipName === 'step_forward' || clipName === 'walk') {
+          const minDist = this.contactEngine.getMinSeparationDistance();
+          if (partner && minDist !== null) {
+            const liveDist = Math.hypot(
+              partner.root.position.x - actor.root.position.x,
+              partner.root.position.z - actor.root.position.z,
+            );
+            if (liveDist <= Math.max(0.56, minDist + 0.08)) {
+              this.motionPlayer.stop(actor.actorId);
+            }
+          }
         }
         this.contactEngine.update(actor, partner, elapsedSec, deltaSec);
       }

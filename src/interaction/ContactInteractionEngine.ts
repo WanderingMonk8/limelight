@@ -631,44 +631,85 @@ export class ContactInteractionEngine {
       const roll = this.kissTarget === 'lips' ? 0.14 : 0.08;
       const lerpAlpha = Math.min(1, deltaSec * 9);
 
-      // Proactive upper-body lean forward so lips actually meet cleanly without clipping torso roots
-      if (initiator.bones.Chest) {
-        initiator.bones.Chest.quaternion.slerp(
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0)),
-          lerpAlpha,
-        );
-      }
-      if (initiator.bones.Neck) {
-        initiator.bones.Neck.quaternion.slerp(
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.max(0, pitch * 0.35 + 0.14), 0, 0)),
-          lerpAlpha,
-        );
-      }
-      if (initiator.bones.Head) {
-        initiator.bones.Head.quaternion.slerp(
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.65, 0, roll)),
-          lerpAlpha,
-        );
-      }
-      if (partner.bones.Chest && this.kissTarget === 'lips') {
-        partner.bones.Chest.quaternion.slerp(
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0.16, 0, 0)),
-          lerpAlpha,
-        );
-      }
-      if (partner.bones.Neck && this.kissTarget === 'lips') {
-        partner.bones.Neck.quaternion.slerp(
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, 0, 0)),
-          lerpAlpha,
-        );
-      }
-      if (partner.bones.Head && this.kissTarget === 'lips') {
-        // Keep taller partner looking down rather than leaning backward
-        const partnerPitch = dy < -0.02 ? -pitch * 0.55 : Math.max(-0.22, -pitch * 0.55);
-        partner.bones.Head.quaternion.slerp(
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(partnerPitch, 0, -roll)),
-          lerpAlpha,
-        );
+      // Height-difference-compensated posture so taller bends down & shorter lifts chin to meet lips-to-lips
+      const heightGap = Math.max(-0.28, Math.min(0.28, dy));
+      const initiatorIsTaller = heightGap < -0.025;
+      const partnerIsTaller = heightGap > 0.025;
+      const absGap = Math.abs(heightGap);
+
+      if (this.kissTarget === 'lips') {
+        const tallerSpine = Math.min(0.22, absGap * 1.15);
+        const tallerChest = Math.min(0.32, 0.16 + absGap * 0.9);
+        const tallerNeck = Math.min(0.26, 0.1 + absGap * 0.8);
+        const tallerHead = Math.min(0.34, Math.max(0.08, Math.abs(pitch) * 0.72));
+        const shorterHeadUp = -Math.min(0.42, 0.14 + absGap * 1.45);
+        const shorterNeckUp = -Math.min(0.2, 0.06 + absGap * 0.65);
+
+        const applyKissPosture = (
+          actor: ActorRig,
+          isTaller: boolean,
+          isShorter: boolean,
+          rollSign: number,
+        ) => {
+          if (actor.bones.Spine) {
+            actor.bones.Spine.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(isTaller ? tallerSpine : 0.06, 0, 0),
+              ),
+              lerpAlpha,
+            );
+          }
+          if (actor.bones.Chest) {
+            actor.bones.Chest.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(isTaller ? tallerChest : 0.12, 0, 0),
+              ),
+              lerpAlpha,
+            );
+          }
+          if (actor.bones.Neck) {
+            actor.bones.Neck.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(isTaller ? tallerNeck : isShorter ? shorterNeckUp : 0.06, 0, 0),
+              ),
+              lerpAlpha,
+            );
+          }
+          if (actor.bones.Head) {
+            actor.bones.Head.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(
+                  isTaller ? tallerHead : isShorter ? shorterHeadUp : pitch * 0.35,
+                  0,
+                  roll * rollSign,
+                ),
+              ),
+              lerpAlpha,
+            );
+          }
+        };
+
+        applyKissPosture(initiator, initiatorIsTaller, partnerIsTaller, 1);
+        applyKissPosture(partner, partnerIsTaller, initiatorIsTaller, -1);
+      } else {
+        if (initiator.bones.Chest) {
+          initiator.bones.Chest.quaternion.slerp(
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, 0, 0)),
+            lerpAlpha,
+          );
+        }
+        if (initiator.bones.Neck) {
+          initiator.bones.Neck.quaternion.slerp(
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.max(0, pitch * 0.35 + 0.12), 0, 0)),
+            lerpAlpha,
+          );
+        }
+        if (initiator.bones.Head) {
+          initiator.bones.Head.quaternion.slerp(
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.65, 0, roll)),
+            lerpAlpha,
+          );
+        }
       }
 
       // Close any remaining horizontal gap between initiator's lips and the target anchor
