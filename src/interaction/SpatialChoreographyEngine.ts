@@ -439,8 +439,8 @@ export class SpatialChoreographyEngine {
       0.05,
       Math.hypot(_partnerHeadPos.x - _actorHeadPos.x, _partnerHeadPos.z - _actorHeadPos.z),
     );
-    // Right-handed +Z forward: negative X rotation tilts head UP
-    return THREE.MathUtils.clamp(-Math.atan2(dy, horiz), -MAX_NECK_HEAD_PITCH, MAX_NECK_HEAD_PITCH);
+    // Three-VRM normalized bone space after rotateVRM0: NEGATIVE X looks DOWN, POSITIVE X looks UP
+    return THREE.MathUtils.clamp(Math.atan2(dy, horiz), -MAX_NECK_HEAD_PITCH, MAX_NECK_HEAD_PITCH);
   }
 
   private applyClampedNeckHead(

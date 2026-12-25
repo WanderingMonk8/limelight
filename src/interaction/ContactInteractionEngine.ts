@@ -645,8 +645,15 @@ export class ContactInteractionEngine {
         partner.root.position.z -= nz * move;
       }
       if (shouldFace && dist > 0.01) {
-        initiator.root.rotation.y = Math.atan2(dx, dz);
-        partner.root.rotation.y = Math.atan2(-dx, -dz);
+        const smoothYaw = (cur: number, target: number) => {
+          let diff = target - cur;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const maxStep = 3.2 * deltaSec;
+          return cur + Math.max(-maxStep, Math.min(maxStep, diff));
+        };
+        initiator.root.rotation.y = smoothYaw(initiator.root.rotation.y, Math.atan2(dx, dz));
+        partner.root.rotation.y = smoothYaw(partner.root.rotation.y, Math.atan2(-dx, -dz));
       }
     }
 

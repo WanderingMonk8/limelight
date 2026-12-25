@@ -851,7 +851,10 @@ export class ProceduralPoseController {
    * cylinder — regardless of whether the pose came from `ProceduralPoseController`,
    * `applySelfContactArmIK`, `handshake`, or `PairedInteractionController`.
    */
-  static enforceTorsoSelfCollision(actor: ActorRig): void {
+  static enforceTorsoSelfCollision(
+    actor: ActorRig,
+    options: { allowFullBodyOrientation?: boolean } = {},
+  ): void {
     const chest = actor.bones.Chest ?? actor.bones.Spine;
     const hips = actor.bones.Hips;
     if (!chest) return;
@@ -968,7 +971,7 @@ export class ProceduralPoseController {
     enforceSide(actor.bones.RightArm, actor.bones.RightForeArm, actor.bones.RightHand, -1);
 
     // Full-body anatomical joint-limit clamps (every major joint in the rig)
-    ProceduralPoseController.clampAllJointLimits(actor);
+    ProceduralPoseController.clampAllJointLimits(actor, options);
   }
 
   /**
@@ -976,7 +979,10 @@ export class ProceduralPoseController {
    * (`Hips`, `Spine`, `Chest`, `Neck`, `Head`, shoulders/arms, elbows, wrists/hands,
    * thighs, knees, and ankles/feet) so no action or IK pass can ever bend a joint unnaturally.
    */
-  static clampAllJointLimits(actor: ActorRig): void {
+  static clampAllJointLimits(
+    actor: ActorRig,
+    options: { allowFullBodyOrientation?: boolean } = {},
+  ): void {
     const tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
     const clampAxis = (
       bone: THREE.Bone | undefined,
@@ -996,8 +1002,10 @@ export class ProceduralPoseController {
     };
 
     const b = actor.bones;
-    // Core torso & head (allow natural forward lean/bow for kisses & hugs without clamp snapping)
-    clampAxis(b.Hips, [-0.35, 0.35], [-0.45, 0.45], [-0.22, 0.22]);
+    // Core torso & head (skip Hips pitch/roll clamp when lying prone/supine/side-lying)
+    if (!options.allowFullBodyOrientation) {
+      clampAxis(b.Hips, [-0.35, 0.35], [-0.45, 0.45], [-0.22, 0.22]);
+    }
     clampAxis(b.Spine, [-0.38, 0.55], [-0.45, 0.45], [-0.28, 0.28]);
     clampAxis(b.Chest, [-0.36, 0.45], [-0.45, 0.45], [-0.25, 0.25]);
     clampAxis(b.Neck, [-0.42, 0.42], [-0.65, 0.65], [-0.3, 0.3]);
@@ -1015,9 +1023,9 @@ export class ProceduralPoseController {
     clampAxis(b.LeftHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
     clampAxis(b.RightHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
 
-    // Legs / hips (thigh)
-    clampAxis(b.LeftUpLeg, [-1.25, 0.55], [-0.55, 0.55], [-0.45, 0.45]);
-    clampAxis(b.RightUpLeg, [-1.25, 0.55], [-0.55, 0.55], [-0.45, 0.45]);
+    // Legs / hips (thigh — allow up to -1.65 rad for natural chair sitting at -1.52 rad)
+    clampAxis(b.LeftUpLeg, [-1.65, 0.55], [-0.55, 0.55], [-0.45, 0.45]);
+    clampAxis(b.RightUpLeg, [-1.65, 0.55], [-0.55, 0.55], [-0.45, 0.45]);
 
     // Knees (strictly one-way hinge; never bend forward!)
     clampAxis(b.LeftLeg, [0.0, 2.05], [-0.15, 0.15], [-0.08, 0.08]);
