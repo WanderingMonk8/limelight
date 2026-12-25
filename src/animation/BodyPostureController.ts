@@ -410,7 +410,14 @@ export function computeLowestSupportY(rig: ActorRig, posture: BodyPostureId): nu
       lowest = Math.min(lowest, pos.y);
     }
   } else if (posture === 'kneeling') {
-    for (const bone of [rig.bones.LeftLeg, rig.bones.RightLeg]) {
+    // True convex-hull grounding: while legs are still bending from standing, feet remain
+    // lower than knees and hold the character on y = 0 (zero sinking through the floor!).
+    for (const bone of [
+      rig.bones.LeftLeg,
+      rig.bones.RightLeg,
+      rig.bones.LeftFoot,
+      rig.bones.RightFoot,
+    ]) {
       if (!bone) continue;
       bone.getWorldPosition(pos);
       lowest = Math.min(lowest, pos.y);
@@ -421,6 +428,11 @@ export function computeLowestSupportY(rig: ActorRig, posture: BodyPostureId): nu
       if (!bone) continue;
       bone.getWorldPosition(pos);
       lowest = Math.min(lowest, pos.y - bodyThickness);
+    }
+    for (const bone of [rig.bones.LeftFoot, rig.bones.RightFoot]) {
+      if (!bone) continue;
+      bone.getWorldPosition(pos);
+      lowest = Math.min(lowest, pos.y);
     }
   }
 

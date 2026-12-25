@@ -17,7 +17,22 @@ export interface SceneObject {
   position: THREE.Vector3;
   velocity: THREE.Vector3;
   radius: number;
+  /** Optional vertical half-height in meters (e.g. cylinder cup height / 2). Falls back to `radius`. */
+  halfHeight?: number;
   heldBy: string | null;
+}
+
+/**
+ * Axis-aligned horizontal support surface (tabletop, desk, counter, box) that
+ * unheld objects can rest upon instead of falling through or floating in mid-air.
+ */
+export interface SupportSurface {
+  id: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  topY: number;
 }
 
 export type ObjectActionId =
@@ -30,6 +45,8 @@ export type ObjectActionId =
 export interface ObjectInteractionOptions {
   /** Optional target surface position for `place_cup`. */
   surfaceTarget?: THREE.Vector3;
+  /** Optional list of horizontal support surfaces for grounding & auto-placement. */
+  surfaces?: SupportSurface[];
   /** Grasp attach radius in meters (default: 0.09). */
   graspRadius?: number;
 }
@@ -176,29 +193,161 @@ function applySoftRightFingerCurl(actor: ActorRig, curlAmount: number): void {
 }
 
 /**
- * Integrates free-moving scene object physics (gravity, floor bounce, ground drag).
- * Stationary non-ball props (cups, books, phones) stay resting on their supporting
- * table/shelf until picked up or imparted a non-zero velocity.
+ * Returns the vertical half-extent of a scene object for resting-height math.
  */
-function stepObjectPhysics(object: SceneObject, dt: number): void {
+function getObjectHalfHeight(object: SceneObject): number {
+  return object.halfHeight ?? object.radius;
+}
+
+/**
+ * Finds the highest horizontal support surface (or floor y = 0) whose XZ bounds
+ * contain `(x, z)` (with an optional small margin so objects right on an edge stay supported).
+ */
+export function findSupportTopY(
+  x: number,
+  z: number,
+  surfaces?: SupportSurface[],
+  currentBottomY = Infinity,
+): number {
+  let bestY = 0;
+  if (!surfaces || surfaces.length === 0) return bestY;
+  for (const s of surfaces) {
+    if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
+      // Only treat surfaces at or below (with tiny tolerance) the object's bottom as supporting.
+      if (s.topY >= bestY && s.topY <= currentBottomY + 0.08) {
+        bestY = s.topY;
+      }
+    }
+  }
+  return bestY;
+}
+
+/**
+ * Projects a candidate placement point onto the nearest reachable `SupportSurface`,
+ * clamped cleanly inside the surface's XZ bounds by the object's radius so placed
+ * props never float off a table edge or sink into the tabletop.
+ */
+function resolveNearestSurfacePlacement(
+  origin: THREE.Vector3,
+  desired: THREE.Vector3,
+  object: SceneObject,
+  surfaces?: SupportSurface[],
+): THREE.Vector3 | null {
+  if (!surfaces || surfaces.length === 0) return null;
+  let bestPoint: THREE.Vector3 | null = null;
+  let bestDistSq = Infinity;
+  const halfH = getObjectHalfHeight(object);
+  const margin = Math.min(object.radius, 0.06);
+
+  for (const s of surfaces) {
+    const cx = THREE.MathUtils.clamp(desired.x, s.minX + margin, s.maxX - margin);
+    const cz = THREE.MathUtils.clamp(desired.z, s.minZ + margin, s.maxZ - margin);
+    const cy = s.topY + halfH;
+    const reachSq =
+      (cx - origin.x) * (cx - origin.x) + (cz - origin.z) * (cz - origin.z);
+    if (reachSq > 1.25 * 1.25) continue;
+    const dSq = (cx - desired.x) * (cx - desired.x) + (cz - desired.z) * (cz - desired.z);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestPoint = new THREE.Vector3(cx, cy, cz);
+    }
+  }
+  return bestPoint;
+}
+
+/**
+ * Offsets a held prop outward from the palm center along the actor's facing vector
+ * so the prop's outer wall sits flush against the wrapped palm instead of clipping
+ * straight through the hand mesh.
+ * Capped at <= 36 mm so palm-to-prop center stays well within the 40 mm grip gate.
+ */
+function computeHeldPropPosition(
+  actor: ActorRig,
+  object: SceneObject,
+  palmPos: THREE.Vector3,
+  out: THREE.Vector3,
+): THREE.Vector3 {
+  const { fwd, left } = getActorBasis(actor);
+  // Nestle the prop against the inner cupped palm (along the actor's facing/lateral hand
+  // normal rather than pushed past the fingertips), so the wrapped palm meets the prop's
+  // outer wall while keeping the grip center tight inside the curled fingers.
+  const outwardOffset =
+    object.kind === 'cup' || object.kind === 'book' || object.kind === 'phone'
+      ? Math.min(0.024, object.radius * 0.54)
+      : 0;
+  // Pull slightly back along the wrist-to-palm direction if this rig has an extra-long palm offset
+  // so small props never drift past the knuckle/finger wrap line.
+  const wrist = actor.bones.RightHand;
+  if (wrist && outwardOffset > 0) {
+    const wPos = new THREE.Vector3();
+    wrist.getWorldPosition(wPos);
+    const dir = palmPos.clone().sub(wPos);
+    const palmLen = dir.length();
+    if (palmLen > 0.062) {
+      out.copy(wPos).addScaledVector(dir.normalize(), 0.062);
+    } else {
+      out.copy(palmPos);
+    }
+  } else {
+    out.copy(palmPos);
+  }
+  return out
+    .addScaledVector(fwd, outwardOffset * 0.85)
+    .addScaledVector(left, outwardOffset * 0.52);
+}
+
+/**
+ * Integrates free-moving scene object physics (gravity, support-surface settling,
+ * bounce, and horizontal drag).
+ * - When `surfaces` are provided, unheld props positioned above a table/floor settle
+ *   smoothly onto `supportTopY + halfHeight` instead of hovering in mid-air.
+ * - When `surfaces` are omitted, stationary non-ball props rest on their implicit
+ *   initial surface until picked up or imparted a non-zero velocity.
+ */
+function stepObjectPhysics(
+  object: SceneObject,
+  dt: number,
+  surfaces?: SupportSurface[],
+): void {
   if (object.heldBy !== null) return;
-  if (object.kind !== 'ball' && object.velocity.lengthSq() < 1e-6) return;
+
+  const hasExplicitSurfaces = Boolean(surfaces && surfaces.length > 0);
+  if (!hasExplicitSurfaces && object.kind !== 'ball' && object.velocity.lengthSq() < 1e-6) {
+    return;
+  }
+
+  const halfH = getObjectHalfHeight(object);
+  const currentBottomY = object.position.y - halfH;
+  const supportTopY = hasExplicitSurfaces
+    ? findSupportTopY(object.position.x, object.position.z, surfaces, currentBottomY)
+    : 0;
+  const restY = supportTopY + halfH;
+  const isAirborne = object.position.y > restY + 0.002;
+
+  if (
+    object.kind !== 'ball' &&
+    !isAirborne &&
+    object.velocity.lengthSq() < 1e-6
+  ) {
+    // Keep resting props snapped cleanly flush on their supporting surface.
+    object.position.y = restY;
+    return;
+  }
 
   object.position.addScaledVector(object.velocity, dt);
 
-  const floorY = object.radius;
-  if (object.position.y > floorY) {
+  if (object.position.y > restY) {
     object.velocity.y -= GRAVITY * dt;
   }
 
-  if (object.position.y <= floorY) {
-    object.position.y = floorY;
-    if (object.velocity.y < -0.15) {
+  if (object.position.y <= restY) {
+    object.position.y = restY;
+    if (object.kind === 'ball' && object.velocity.y < -0.15) {
       object.velocity.y *= -0.35;
     } else {
       object.velocity.y = 0;
     }
-    const drag = Math.exp(-2.2 * dt);
+    const drag = Math.exp((object.kind === 'ball' ? -2.2 : -8.0) * dt);
     object.velocity.x *= drag;
     object.velocity.z *= drag;
     if (Math.hypot(object.velocity.x, object.velocity.z) < 0.01) {
@@ -295,12 +444,20 @@ export class ObjectInteractionEngine {
         if (options.surfaceTarget) {
           this.surfaceTarget = options.surfaceTarget.clone();
         } else {
-          // Default surface placement slightly in front and to actor's right at table height.
-          this.surfaceTarget = actor.root.position
+          // Default surface placement slightly in front and to actor's right at table height,
+          // automatically snapped onto the nearest reachable SupportSurface if provided.
+          const candidate = actor.root.position
             .clone()
             .addScaledVector(fwd, 0.36 * scale)
             .addScaledVector(left, -0.14 * scale)
             .addScaledVector(up, 0.78 * scale);
+          const snapped = resolveNearestSurfacePlacement(
+            actor.root.position,
+            candidate,
+            object,
+            options.surfaces,
+          );
+          this.surfaceTarget = snapped ?? candidate;
         }
       }
       this.initializedTargets = true;
@@ -310,7 +467,7 @@ export class ObjectInteractionEngine {
       this.blend = Math.max(0, this.blend - safeDt * 3.0);
       this.fingerCurl = Math.max(0, this.fingerCurl - safeDt * 3.5);
       applySoftRightFingerCurl(actor, this.fingerCurl);
-      stepObjectPhysics(object, safeDt);
+      stepObjectPhysics(object, safeDt, options.surfaces);
       return;
     }
 
@@ -373,7 +530,7 @@ export class ObjectInteractionEngine {
         applySoftRightFingerCurl(actor, this.fingerCurl);
 
         if (object.heldBy === actor.actorId) {
-          object.position.copy(_tmpPalm);
+          computeHeldPropPosition(actor, object, _tmpPalm, object.position);
           object.velocity.set(0, 0, 0);
         }
       }
@@ -423,7 +580,7 @@ export class ObjectInteractionEngine {
         applySoftRightFingerCurl(actor, this.fingerCurl);
 
         if (object.heldBy === actor.actorId) {
-          object.position.copy(_tmpPalm);
+          computeHeldPropPosition(actor, object, _tmpPalm, object.position);
           object.velocity.set(0, 0, 0);
         }
       }
@@ -442,7 +599,16 @@ export class ObjectInteractionEngine {
         computePalmWorldPos(actor, 'right', _tmpPalm);
 
         if (!this.placed) {
-          _tmpGoal.copy(surface);
+          // Aim the palm behind the surface target by the prop's outer-surface offset
+          // so the CUP ITSELF lands cleanly on `surface` rather than overshooting by radius.
+          const outwardOffset =
+            object.kind === 'cup' || object.kind === 'book' || object.kind === 'phone'
+              ? Math.min(0.024, object.radius * 0.54)
+              : 0;
+          _tmpGoal
+            .copy(surface)
+            .addScaledVector(fwd, -outwardOffset * 0.85)
+            .addScaledVector(left, -outwardOffset * 0.52);
         } else {
           // Keep the palm hovering gently right above the released cup instead of retracting far away.
           _tmpGoal
@@ -467,11 +633,11 @@ export class ObjectInteractionEngine {
 
         computePalmWorldPos(actor, 'right', _tmpPalm);
         if (object.heldBy === actor.actorId) {
-          object.position.copy(_tmpPalm);
+          computeHeldPropPosition(actor, object, _tmpPalm, object.position);
           object.velocity.set(0, 0, 0);
 
-          const distToSurface = _tmpPalm.distanceTo(surface);
-          if (distToSurface <= 0.045 || (this.elapsedInAction >= 0.95 && distToSurface <= 0.09)) {
+          const distToSurface = object.position.distanceTo(surface);
+          if (distToSurface <= 0.045 || (this.elapsedInAction >= 0.95 && distToSurface <= 0.095)) {
             object.heldBy = null;
             object.position.copy(surface);
             object.velocity.set(0, 0, 0);
@@ -606,6 +772,6 @@ export class ObjectInteractionEngine {
     }
 
     // Step object physics whenever the object is not held.
-    stepObjectPhysics(object, safeDt);
+    stepObjectPhysics(object, safeDt, options.surfaces);
   }
 }

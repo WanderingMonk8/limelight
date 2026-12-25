@@ -588,6 +588,7 @@ export class ContactInteractionEngine {
   private activeIds: ContactInteractionId[] = [];
   private kissTarget: SemanticAnchorName = 'lips';
   private drivenBones = new Map<ActorRig, Set<CanonicalBoneName>>();
+  private stepPhases = new WeakMap<ActorRig, number>();
   private lastEnergyClass: EnergyClass = 'conversational';
   private savedQuatsA = new Map<CanonicalBoneName, THREE.Quaternion>();
   private savedQuatsB = new Map<CanonicalBoneName, THREE.Quaternion>();
@@ -731,6 +732,11 @@ export class ContactInteractionEngine {
       );
 
       // 1) Staging: smoothly position & face pair at the tightest active separation distance
+      //    WITHOUT sliding grounded characters across the floor:
+      //    - Kneeling / sitting / lying characters stay pinned on their support surface and
+      //      lean forward from Spine/Chest to close the reach gap.
+      //    - Standing characters articulate subtle closing steps proportional to actual root travel
+      //      (never frozen-leg ice-skating).
       const baseDesiredDist = this.getMinSeparationDistance();
       const isNeckKissActive =
         hasKiss && (this.kissTarget === 'neck_left' || this.kissTarget === 'neck_right');
@@ -745,18 +751,46 @@ export class ContactInteractionEngine {
           ? Math.max(baseDesiredDist, heightAwareNeckDist)
           : baseDesiredDist;
       const shouldFace = activeSpecs.some((s) => s.facing === 'face_each_other');
+      const initGroundedLow = this.isGroundedLowPosture(initiator);
+      const partGroundedLow = partner ? this.isGroundedLowPosture(partner) : false;
+      const canCloseByLeanOnly = initGroundedLow || partGroundedLow;
       if (partner && desiredDist !== null) {
         const dx = partner.root.position.x - initiator.root.position.x;
         const dz = partner.root.position.z - initiator.root.position.z;
         const dist = Math.hypot(dx, dz);
-        if (dist > desiredDist + 0.015) {
-          const move = Math.min((dist - desiredDist) * 0.5, MAX_FINE_ROOT_SPEED_MPS * safeDt);
+        const gap = dist - desiredDist;
+        if (gap > 0.015) {
           const nx = dx / dist;
           const nz = dz / dist;
-          initiator.root.position.x += nx * move;
-          initiator.root.position.z += nz * move;
-          partner.root.position.x -= nx * move;
-          partner.root.position.z -= nz * move;
+          if (canCloseByLeanOnly) {
+            // Keep knees/seat anchored on the floor — lean forward naturally instead of sliding!
+            const leanGap = Math.min(0.32, gap);
+            if (!hasKiss && !hasForehead) {
+              this.applyForwardReachLean(initiator, leanGap, safeDt, markDriven);
+              if (partGroundedLow && hasHug) {
+                this.applyForwardReachLean(partner, leanGap * 0.7, safeDt, markDriven);
+              }
+            }
+          } else {
+            const move = Math.min(gap * 0.5, MAX_FINE_ROOT_SPEED_MPS * safeDt);
+            initiator.root.position.x += nx * move;
+            initiator.root.position.z += nz * move;
+            partner.root.position.x -= nx * move;
+            partner.root.position.z -= nz * move;
+            // Drive real subtle stepping only while meaningfully closing (> 0.22m gap),
+            // transitioning smoothly to planted-foot forward lean during final close-in
+            // so characters neither slide stiffly across the floor nor fidget-step at contact.
+            if (!hasFaceTouch && !hasKiss && !hasForehead) {
+              if (gap > 0.22) {
+                const strideBlend = THREE.MathUtils.clamp((gap - 0.22) / 0.16, 0, 1);
+                this.applyClosingStepCycle(initiator, move, strideBlend, safeDt, markDriven);
+                this.applyClosingStepCycle(partner, move, strideBlend, safeDt, markDriven);
+              } else {
+                this.applyForwardReachLean(initiator, gap * 0.5, safeDt, markDriven);
+                this.applyForwardReachLean(partner, gap * 0.5, safeDt, markDriven);
+              }
+            }
+          }
         }
         if (shouldFace && dist > 0.01) {
           const smoothYaw = (cur: number, target: number) => {
@@ -1078,15 +1112,23 @@ export class ContactInteractionEngine {
           const forwardGap =
             (updatedTarget.x - updatedSelf.x) * nx + (updatedTarget.z - updatedSelf.z) * nz;
           if (forwardGap > 0.008) {
-            const halfStep = Math.min(
-              forwardGap * 0.38,
-              (rootDist - 0.16) * 0.5,
-              MAX_FINE_ROOT_SPEED_MPS * safeDt,
-            );
-            initiator.root.position.x += nx * halfStep;
-            initiator.root.position.z += nz * halfStep;
-            partner.root.position.x -= nx * halfStep;
-            partner.root.position.z -= nz * halfStep;
+            if (canCloseByLeanOnly) {
+              // Grounded low posture: lean forward to close residual gap instead of sliding roots.
+              this.applyForwardReachLean(initiator, Math.min(0.24, forwardGap), safeDt, markDriven);
+              if (partGroundedLow) {
+                this.applyForwardReachLean(partner, Math.min(0.2, forwardGap * 0.8), safeDt, markDriven);
+              }
+            } else {
+              const halfStep = Math.min(
+                forwardGap * 0.38,
+                (rootDist - 0.16) * 0.5,
+                MAX_FINE_ROOT_SPEED_MPS * safeDt,
+              );
+              initiator.root.position.x += nx * halfStep;
+              initiator.root.position.z += nz * halfStep;
+              partner.root.position.x -= nx * halfStep;
+              partner.root.position.z -= nz * halfStep;
+            }
           }
         }
       }
@@ -1204,6 +1246,141 @@ export class ContactInteractionEngine {
     }
 
     return hasActive || relaxingA || relaxingB;
+  }
+
+  /**
+   * Detects from live WORLD-SPACE bone positions whether an actor is genuinely
+   * kneeling, sitting, or lying down — cleanly distinguishing grounded low postures
+   * from a standing height-disparity knee dip (where knees stay well above the floor).
+   */
+  private isGroundedLowPosture(actor: ActorRig): boolean {
+    actor.root.updateMatrixWorld(true);
+    const scale = Math.max(0.7, Math.min(1.4, actor.heightMeters / 1.7));
+    const euler = new THREE.Euler(0, 0, 0, 'XYZ');
+    const pos = new THREE.Vector3();
+
+    // Prone / supine / side_lying: pitched or rolled hips.
+    if (actor.bones.Hips) {
+      euler.setFromQuaternion(actor.bones.Hips.quaternion, 'XYZ');
+      if (Math.abs(euler.x) > 0.55 || Math.abs(euler.z) > 0.55) return true;
+      actor.bones.Hips.getWorldPosition(pos);
+      // Sitting: hips lowered near chair height with thighs swung forward horizontally.
+      if (pos.y < 0.62 * scale) {
+        const lThigh = actor.bones.LeftUpLeg;
+        const rThigh = actor.bones.RightUpLeg;
+        if (lThigh && rThigh) {
+          euler.setFromQuaternion(lThigh.quaternion, 'XYZ');
+          const lX = Math.abs(euler.x);
+          euler.setFromQuaternion(rThigh.quaternion, 'XYZ');
+          const rX = Math.abs(euler.x);
+          if (lX > 1.05 && rX > 1.05) return true;
+        }
+      }
+    }
+
+    // Kneeling: at least one knee bone is resting close to the floor (y < 0.16 * scale).
+    for (const knee of [actor.bones.LeftLeg, actor.bones.RightLeg]) {
+      if (!knee) continue;
+      knee.getWorldPosition(pos);
+      if (pos.y < 0.16 * scale) return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Leans Spine and Chest forward proportionally toward the partner to close a small
+   * horizontal reach gap without dragging pinned feet or knees across the floor.
+   */
+  private applyForwardReachLean(
+    actor: ActorRig,
+    gapMeters: number,
+    deltaSec: number,
+    markDriven: (a: ActorRig, ...names: CanonicalBoneName[]) => void,
+  ): void {
+    const cal = calibrateRig(actor);
+    const alpha = dampAlpha(6.5, deltaSec);
+    const leanMag = Math.min(0.32, Math.max(0.06, gapMeters * 1.15));
+    if (actor.bones.Spine) {
+      const targetQ = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(cal.signs.spineFwdX * leanMag * 0.58, 0, 0),
+      );
+      actor.bones.Spine.quaternion.slerp(targetQ, alpha);
+      markDriven(actor, 'Spine');
+    }
+    if (actor.bones.Chest) {
+      const targetQ = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(cal.signs.chestFwdX * leanMag * 0.45, 0, 0),
+      );
+      actor.bones.Chest.quaternion.slerp(targetQ, alpha);
+      markDriven(actor, 'Chest');
+    }
+  }
+
+  /**
+   * Advances a subtle, anatomically valid closing-step cycle driven strictly by actual
+   * root displacement `stepMeters`, eliminating frozen-leg floor sliding when standing
+   * actors move closer together. Knees strictly flex backward via `calibrateRig().signs`.
+   */
+  private applyClosingStepCycle(
+    actor: ActorRig,
+    stepMeters: number,
+    blend: number,
+    deltaSec: number,
+    markDriven: (a: ActorRig, ...names: CanonicalBoneName[]) => void,
+  ): void {
+    if (stepMeters <= 0.0002) return;
+    const cal = calibrateRig(actor);
+    const prevPhase = this.stepPhases.get(actor) ?? 0;
+    const nextPhase = prevPhase + (stepMeters / 0.22) * Math.PI;
+    this.stepPhases.set(actor, nextPhase);
+
+    const s = Math.sin(nextPhase) * blend;
+    const alpha = dampAlpha(10, deltaSec);
+    const thighAmp = 0.08 * blend;
+    const kneeAmp = 0.11;
+
+    const lThigh = s * thighAmp;
+    const rThigh = -s * thighAmp;
+    const lKnee = Math.max(0, Math.sin(nextPhase + 0.55)) * kneeAmp * blend;
+    const rKnee = Math.max(0, Math.sin(nextPhase + Math.PI + 0.55)) * kneeAmp * blend;
+
+    if (actor.bones.LeftUpLeg) {
+      actor.bones.LeftUpLeg.quaternion.slerp(
+        new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(cal.signs.leftThighFwdX * lThigh, 0, 0),
+        ),
+        alpha,
+      );
+      markDriven(actor, 'LeftUpLeg');
+    }
+    if (actor.bones.RightUpLeg) {
+      actor.bones.RightUpLeg.quaternion.slerp(
+        new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(cal.signs.rightThighFwdX * rThigh, 0, 0),
+        ),
+        alpha,
+      );
+      markDriven(actor, 'RightUpLeg');
+    }
+    if (actor.bones.LeftLeg) {
+      actor.bones.LeftLeg.quaternion.slerp(
+        new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(cal.signs.leftKneeBackX * lKnee, 0, 0),
+        ),
+        alpha,
+      );
+      markDriven(actor, 'LeftLeg');
+    }
+    if (actor.bones.RightLeg) {
+      actor.bones.RightLeg.quaternion.slerp(
+        new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(cal.signs.rightKneeBackX * rKnee, 0, 0),
+        ),
+        alpha,
+      );
+      markDriven(actor, 'RightLeg');
+    }
   }
 
   private snapshotActorBones(

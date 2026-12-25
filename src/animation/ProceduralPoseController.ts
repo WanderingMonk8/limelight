@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ActorRig, CanonicalBoneName } from '../types/actor';
+import { calibrateRig } from './RigFrame';
 
 const BONE_DOWN = new THREE.Vector3(0, -1, 0);
 const DEG = Math.PI / 180;
@@ -1002,12 +1003,13 @@ export class ProceduralPoseController {
     };
 
     const b = actor.bones;
+    const { signs } = calibrateRig(actor);
     // Core torso & head (skip Hips pitch/roll clamp when lying prone/supine/side-lying)
     if (!options.allowFullBodyOrientation) {
       clampAxis(b.Hips, [-0.35, 0.35], [-0.45, 0.45], [-0.22, 0.22]);
     }
-    clampAxis(b.Spine, [-0.38, 0.55], [-0.45, 0.45], [-0.28, 0.28]);
-    clampAxis(b.Chest, [-0.36, 0.45], [-0.45, 0.45], [-0.25, 0.25]);
+    clampAxis(b.Spine, signs.spineFwdX === -1 ? [-0.38, 0.55] : [-0.55, 0.38], [-0.45, 0.45], [-0.28, 0.28]);
+    clampAxis(b.Chest, signs.chestFwdX === -1 ? [-0.36, 0.45] : [-0.45, 0.36], [-0.45, 0.45], [-0.25, 0.25]);
     clampAxis(b.Neck, [-0.42, 0.42], [-0.65, 0.65], [-0.3, 0.3]);
     clampAxis(b.Head, [-0.48, 0.55], [-1.05, 1.05], [-0.42, 0.42]);
 
@@ -1023,13 +1025,33 @@ export class ProceduralPoseController {
     clampAxis(b.LeftHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
     clampAxis(b.RightHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
 
-    // Legs / hips (thigh — allow up to -1.65 rad for natural chair sitting at -1.52 rad)
-    clampAxis(b.LeftUpLeg, [-1.65, 0.55], [-0.55, 0.55], [-0.45, 0.45]);
-    clampAxis(b.RightUpLeg, [-1.65, 0.55], [-0.55, 0.55], [-0.45, 0.45]);
+    // Legs / hips (thigh — calibrated per rig so forward flexion always works on VRM 0.x & 1.0)
+    clampAxis(
+      b.LeftUpLeg,
+      signs.leftThighFwdX === -1 ? [-1.65, 0.55] : [-0.55, 1.65],
+      [-0.55, 0.55],
+      [-0.45, 0.45],
+    );
+    clampAxis(
+      b.RightUpLeg,
+      signs.rightThighFwdX === -1 ? [-1.65, 0.55] : [-0.55, 1.65],
+      [-0.55, 0.55],
+      [-0.45, 0.45],
+    );
 
-    // Knees (strictly one-way hinge; never bend forward!)
-    clampAxis(b.LeftLeg, [0.0, 2.05], [-0.15, 0.15], [-0.08, 0.08]);
-    clampAxis(b.RightLeg, [0.0, 2.05], [-0.15, 0.15], [-0.08, 0.08]);
+    // Knees (strictly one-way backward hinge using per-rig probed flexion sign!)
+    clampAxis(
+      b.LeftLeg,
+      signs.leftKneeBackX === 1 ? [0.0, 2.05] : [-2.05, 0.0],
+      [-0.15, 0.15],
+      [-0.08, 0.08],
+    );
+    clampAxis(
+      b.RightLeg,
+      signs.rightKneeBackX === 1 ? [0.0, 2.05] : [-2.05, 0.0],
+      [-0.15, 0.15],
+      [-0.08, 0.08],
+    );
 
     // Ankles / feet
     clampAxis(b.LeftFoot, [-0.55, 0.65], [-0.28, 0.28], [-0.25, 0.25]);
