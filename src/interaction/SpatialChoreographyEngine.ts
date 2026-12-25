@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import type { ActorRig } from '../types/actor';
 import { solveLimbTwoBoneIK } from './TwoBoneIKSolver';
+import {
+  calibrateRig,
+  clampBoneAngularVelocity,
+  dampAlpha,
+  getMaxAngularVelocityDegPerSec,
+} from '../animation/RigFrame';
 
 export type SpatialActionId =
   | 'wave_at'
@@ -88,11 +94,6 @@ export function normalizeAngleRad(angle: number): number {
   return a;
 }
 
-function dampAlpha(rate: number, dt: number): number {
-  const safeDt = Math.max(0, Math.min(0.1, dt));
-  return 1 - Math.exp(-rate * safeDt);
-}
-
 function damp(current: number, target: number, rate: number, dt: number): number {
   return current + (target - current) * dampAlpha(rate, dt);
 }
@@ -129,6 +130,14 @@ const _localTarget = new THREE.Vector3();
 const _worldTarget = new THREE.Vector3();
 const _localPole = new THREE.Vector3();
 const _worldPole = new THREE.Vector3();
+const _savedUpperQ = new THREE.Quaternion();
+const _savedForeQ = new THREE.Quaternion();
+const _savedNeckQ = new THREE.Quaternion();
+const _savedHeadQ = new THREE.Quaternion();
+const _savedLeftUpLegQ = new THREE.Quaternion();
+const _savedLeftLegQ = new THREE.Quaternion();
+const _savedRightUpLegQ = new THREE.Quaternion();
+const _savedRightLegQ = new THREE.Quaternion();
 
 function slerpBoneEuler(
   bone: THREE.Bone | undefined,
@@ -297,10 +306,10 @@ export class SpatialChoreographyEngine {
 
         slerpBoneEuler(actor.bones.Spine, 0, 0, 0, relaxAlpha);
         slerpBoneEuler(actor.bones.Chest, 0, 0, 0, relaxAlpha);
-        this.applyNeutralLegs(actor, relaxAlpha);
+        this.applyNeutralLegs(actor, relaxAlpha, safeDt);
         this.applyWaveRightArm(actor, scale, elapsedSec, safeDt);
         // Relax left arm downward cleanly
-        this.relaxArmDown(actor, 'left', dampAlpha(7.0, safeDt));
+        this.relaxArmDown(actor, 'left', dampAlpha(7.0, safeDt), 0, safeDt);
         break;
       }
 
@@ -329,9 +338,9 @@ export class SpatialChoreographyEngine {
         // Keep spine upright without unnatural full-spine twisting
         slerpBoneEuler(actor.bones.Spine, 0, 0, 0, relaxAlpha);
         slerpBoneEuler(actor.bones.Chest, 0, 0, 0, relaxAlpha);
-        this.applyNeutralLegs(actor, relaxAlpha);
-        this.relaxArmDown(actor, 'left', relaxAlpha);
-        this.relaxArmDown(actor, 'right', relaxAlpha);
+        this.applyNeutralLegs(actor, relaxAlpha, safeDt);
+        this.relaxArmDown(actor, 'left', relaxAlpha, 0, safeDt);
+        this.relaxArmDown(actor, 'right', relaxAlpha, 0, safeDt);
         break;
       }
 
@@ -345,9 +354,9 @@ export class SpatialChoreographyEngine {
         slerpBoneEuler(actor.bones.Spine, 0, 0, 0, relaxAlpha);
         slerpBoneEuler(actor.bones.Chest, 0, 0, 0, relaxAlpha);
         this.applyClampedNeckHead(actor, 0, 0, headRate, safeDt);
-        this.applyNeutralLegs(actor, relaxAlpha);
-        this.relaxArmDown(actor, 'left', relaxAlpha);
-        this.relaxArmDown(actor, 'right', relaxAlpha);
+        this.applyNeutralLegs(actor, relaxAlpha, safeDt);
+        this.relaxArmDown(actor, 'left', relaxAlpha, 0, safeDt);
+        this.relaxArmDown(actor, 'right', relaxAlpha, 0, safeDt);
         break;
       }
 
@@ -363,9 +372,9 @@ export class SpatialChoreographyEngine {
           this.applyClampedNeckHead(actor, relYaw, targetPitch, headRate, safeDt);
           slerpBoneEuler(actor.bones.Spine, 0, 0, 0, dampAlpha(10.0, safeDt));
           slerpBoneEuler(actor.bones.Chest, 0, 0, 0, dampAlpha(10.0, safeDt));
-          this.applyNeutralLegs(actor, dampAlpha(14.0, safeDt));
-          this.relaxArmDown(actor, 'left', dampAlpha(10.0, safeDt));
-          this.relaxArmDown(actor, 'right', dampAlpha(10.0, safeDt));
+          this.applyNeutralLegs(actor, dampAlpha(14.0, safeDt), safeDt);
+          this.relaxArmDown(actor, 'left', dampAlpha(10.0, safeDt), 0, safeDt);
+          this.relaxArmDown(actor, 'right', dampAlpha(10.0, safeDt), 0, safeDt);
         } else {
           this.isWalking = true;
           this.walkBlend = damp(this.walkBlend, 1, 9.0, safeDt);
@@ -399,9 +408,9 @@ export class SpatialChoreographyEngine {
           this.applyClampedNeckHead(actor, 0, 0, headRate, safeDt);
           slerpBoneEuler(actor.bones.Spine, 0, 0, 0, dampAlpha(10.0, safeDt));
           slerpBoneEuler(actor.bones.Chest, 0, 0, 0, dampAlpha(10.0, safeDt));
-          this.applyNeutralLegs(actor, dampAlpha(14.0, safeDt));
-          this.relaxArmDown(actor, 'left', dampAlpha(10.0, safeDt));
-          this.relaxArmDown(actor, 'right', dampAlpha(10.0, safeDt));
+          this.applyNeutralLegs(actor, dampAlpha(14.0, safeDt), safeDt);
+          this.relaxArmDown(actor, 'left', dampAlpha(10.0, safeDt), 0, safeDt);
+          this.relaxArmDown(actor, 'right', dampAlpha(10.0, safeDt), 0, safeDt);
         } else {
           this.isWalking = true;
           this.walkBlend = damp(this.walkBlend, 1, 9.0, safeDt);
@@ -457,11 +466,43 @@ export class SpatialChoreographyEngine {
       MAX_NECK_HEAD_PITCH,
     );
     const alpha = dampAlpha(rate, dt);
-    slerpBoneEuler(actor.bones.Neck, clampedPitch * 0.35, clampedYaw * 0.45, 0, alpha);
-    slerpBoneEuler(actor.bones.Head, clampedPitch * 0.65, clampedYaw * 0.55, 0, alpha);
+    const cal = calibrateRig(actor);
+    const maxDegPerSec = getMaxAngularVelocityDegPerSec(
+      this.action === 'look_at' ? 'intimate' : 'conversational',
+    );
+    const pitchDown = -clampedPitch;
+    if (actor.bones.Neck) {
+      _savedNeckQ.copy(actor.bones.Neck.quaternion);
+      slerpBoneEuler(
+        actor.bones.Neck,
+        pitchDown * 0.35 * cal.signs.neckFwdX,
+        clampedYaw * 0.45,
+        0,
+        alpha,
+      );
+      clampBoneAngularVelocity(actor.bones.Neck, _savedNeckQ, maxDegPerSec, dt);
+    }
+    if (actor.bones.Head) {
+      _savedHeadQ.copy(actor.bones.Head.quaternion);
+      slerpBoneEuler(
+        actor.bones.Head,
+        pitchDown * 0.65 * cal.signs.headDownX,
+        clampedYaw * 0.55,
+        0,
+        alpha,
+      );
+      clampBoneAngularVelocity(actor.bones.Head, _savedHeadQ, maxDegPerSec, dt);
+    }
   }
 
-  private applyNeutralLegs(actor: ActorRig, alpha: number): void {
+  private applyNeutralLegs(actor: ActorRig, alpha: number, dt?: number): void {
+    const cal = calibrateRig(actor);
+    const maxConvDegPerSec = getMaxAngularVelocityDegPerSec('conversational');
+    if (actor.bones.LeftUpLeg) _savedLeftUpLegQ.copy(actor.bones.LeftUpLeg.quaternion);
+    if (actor.bones.RightUpLeg) _savedRightUpLegQ.copy(actor.bones.RightUpLeg.quaternion);
+    if (actor.bones.LeftLeg) _savedLeftLegQ.copy(actor.bones.LeftLeg.quaternion);
+    if (actor.bones.RightLeg) _savedRightLegQ.copy(actor.bones.RightLeg.quaternion);
+
     slerpBoneEuler(actor.bones.LeftUpLeg, 0, 0, 0, alpha);
     slerpBoneEuler(actor.bones.RightUpLeg, 0, 0, 0, alpha);
     slerpBoneEuler(actor.bones.LeftLeg, 0, 0, 0, alpha);
@@ -469,19 +510,34 @@ export class SpatialChoreographyEngine {
     slerpBoneEuler(actor.bones.LeftFoot, 0, 0, 0, alpha);
     slerpBoneEuler(actor.bones.RightFoot, 0, 0, 0, alpha);
 
-    // Guarantee non-negative knee X rotation
+    // Guarantee non-negative knee flexion along the calibrated backward-bend axis.
     if (actor.bones.LeftLeg) {
       _tmpEuler.setFromQuaternion(actor.bones.LeftLeg.quaternion, 'XYZ');
-      if (_tmpEuler.x < 0) {
+      if (_tmpEuler.x * cal.signs.leftKneeBackX < 0) {
         _tmpEuler.x = 0;
         actor.bones.LeftLeg.quaternion.setFromEuler(_tmpEuler);
       }
     }
     if (actor.bones.RightLeg) {
       _tmpEuler.setFromQuaternion(actor.bones.RightLeg.quaternion, 'XYZ');
-      if (_tmpEuler.x < 0) {
+      if (_tmpEuler.x * cal.signs.rightKneeBackX < 0) {
         _tmpEuler.x = 0;
         actor.bones.RightLeg.quaternion.setFromEuler(_tmpEuler);
+      }
+    }
+
+    if (dt !== undefined && dt > 0) {
+      if (actor.bones.LeftUpLeg) {
+        clampBoneAngularVelocity(actor.bones.LeftUpLeg, _savedLeftUpLegQ, maxConvDegPerSec, dt);
+      }
+      if (actor.bones.LeftLeg) {
+        clampBoneAngularVelocity(actor.bones.LeftLeg, _savedLeftLegQ, maxConvDegPerSec, dt);
+      }
+      if (actor.bones.RightUpLeg) {
+        clampBoneAngularVelocity(actor.bones.RightUpLeg, _savedRightUpLegQ, maxConvDegPerSec, dt);
+      }
+      if (actor.bones.RightLeg) {
+        clampBoneAngularVelocity(actor.bones.RightLeg, _savedRightLegQ, maxConvDegPerSec, dt);
       }
     }
 
@@ -494,6 +550,7 @@ export class SpatialChoreographyEngine {
   private applyGaitCycle(actor: ActorRig, scale: number, dt: number): void {
     this.gaitPhase = (this.gaitPhase + this.cadenceHz * dt) % 1;
     const w = this.walkBlend;
+    const cal = calibrateRig(actor);
     const phaseL = this.gaitPhase;
     const phaseR = (this.gaitPhase + 0.5) % 1;
 
@@ -506,15 +563,34 @@ export class SpatialChoreographyEngine {
     const ankleR = sampleCyclicCurve(GAIT_ANKLE_KEYS, phaseR) * w;
 
     const alpha = dampAlpha(16.0, dt);
+    const maxConvDegPerSec = getMaxAngularVelocityDegPerSec('conversational');
 
-    // Negative X rotates thigh (0, -1, 0) forward toward +Z; positive X bends knee backward
-    slerpBoneEuler(actor.bones.LeftUpLeg, -hipL, 0, 0, alpha);
-    slerpBoneEuler(actor.bones.LeftLeg, kneeL, 0, 0, alpha);
-    slerpBoneEuler(actor.bones.LeftFoot, -ankleL, 0, 0, alpha);
+    if (actor.bones.LeftUpLeg) _savedLeftUpLegQ.copy(actor.bones.LeftUpLeg.quaternion);
+    if (actor.bones.LeftLeg) _savedLeftLegQ.copy(actor.bones.LeftLeg.quaternion);
+    if (actor.bones.RightUpLeg) _savedRightUpLegQ.copy(actor.bones.RightUpLeg.quaternion);
+    if (actor.bones.RightLeg) _savedRightLegQ.copy(actor.bones.RightLeg.quaternion);
 
-    slerpBoneEuler(actor.bones.RightUpLeg, -hipR, 0, 0, alpha);
-    slerpBoneEuler(actor.bones.RightLeg, kneeR, 0, 0, alpha);
-    slerpBoneEuler(actor.bones.RightFoot, -ankleR, 0, 0, alpha);
+    // Calibrated thigh-forward & knee-back signs work identically on sign-inverted rigs.
+    slerpBoneEuler(actor.bones.LeftUpLeg, hipL * cal.signs.leftThighFwdX, 0, 0, alpha);
+    slerpBoneEuler(actor.bones.LeftLeg, kneeL * cal.signs.leftKneeBackX, 0, 0, alpha);
+    slerpBoneEuler(actor.bones.LeftFoot, ankleL * cal.signs.leftThighFwdX, 0, 0, alpha);
+
+    slerpBoneEuler(actor.bones.RightUpLeg, hipR * cal.signs.rightThighFwdX, 0, 0, alpha);
+    slerpBoneEuler(actor.bones.RightLeg, kneeR * cal.signs.rightKneeBackX, 0, 0, alpha);
+    slerpBoneEuler(actor.bones.RightFoot, ankleR * cal.signs.rightThighFwdX, 0, 0, alpha);
+
+    if (actor.bones.LeftUpLeg) {
+      clampBoneAngularVelocity(actor.bones.LeftUpLeg, _savedLeftUpLegQ, maxConvDegPerSec, dt);
+    }
+    if (actor.bones.LeftLeg) {
+      clampBoneAngularVelocity(actor.bones.LeftLeg, _savedLeftLegQ, maxConvDegPerSec, dt);
+    }
+    if (actor.bones.RightUpLeg) {
+      clampBoneAngularVelocity(actor.bones.RightUpLeg, _savedRightUpLegQ, maxConvDegPerSec, dt);
+    }
+    if (actor.bones.RightLeg) {
+      clampBoneAngularVelocity(actor.bones.RightLeg, _savedRightLegQ, maxConvDegPerSec, dt);
+    }
 
     // Subtle double-frequency pelvis bob
     if (actor.bones.Hips && this.baseHipY !== null) {
@@ -523,12 +599,12 @@ export class SpatialChoreographyEngine {
     }
 
     // Gentle forward lean during walk
-    slerpBoneEuler(actor.bones.Spine, 0.04 * w, 0, 0, alpha);
-    slerpBoneEuler(actor.bones.Chest, 0.02 * w, 0, 0, alpha);
+    slerpBoneEuler(actor.bones.Spine, 0.04 * w * cal.signs.spineFwdX, 0, 0, alpha);
+    slerpBoneEuler(actor.bones.Chest, 0.02 * w * cal.signs.chestFwdX, 0, 0, alpha);
 
     // Counter-swing arms with natural relaxed elbows
-    this.relaxArmDown(actor, 'left', alpha, -hipL * 0.45);
-    this.relaxArmDown(actor, 'right', alpha, -hipR * 0.45);
+    this.relaxArmDown(actor, 'left', alpha, -hipL * 0.45, dt);
+    this.relaxArmDown(actor, 'right', alpha, -hipR * 0.45, dt);
   }
 
   private relaxArmDown(
@@ -536,11 +612,18 @@ export class SpatialChoreographyEngine {
     side: 'left' | 'right',
     alpha: number,
     swingAngle = 0,
+    dt?: number,
   ): void {
     const upper = side === 'left' ? actor.bones.LeftArm : actor.bones.RightArm;
     const fore = side === 'left' ? actor.bones.LeftForeArm : actor.bones.RightForeArm;
     const hand = side === 'left' ? actor.bones.LeftHand : actor.bones.RightHand;
     if (!upper || !fore) return;
+
+    const maxDegPerSec = getMaxAngularVelocityDegPerSec(
+      this.action === 'look_at' ? 'intimate' : 'conversational',
+    );
+    _savedUpperQ.copy(upper.quaternion);
+    _savedForeQ.copy(fore.quaternion);
 
     const sideSign = side === 'left' ? 1 : -1;
     // Slight outward hang + optional forward/backward swing in actor local frame
@@ -552,6 +635,11 @@ export class SpatialChoreographyEngine {
       _wantDir.set(sideSign * 0.08, -1.0, Math.max(0.12, 0.18 + Math.sin(swingAngle) * 0.35)).normalize();
       _wantDir.applyQuaternion(actor.root.quaternion);
       aimBoneTowardWorldDir(fore, hand, _wantDir, alpha);
+    }
+
+    if (dt !== undefined && dt > 0) {
+      clampBoneAngularVelocity(upper, _savedUpperQ, maxDegPerSec, dt);
+      clampBoneAngularVelocity(fore, _savedForeQ, maxDegPerSec, dt);
     }
   }
 
@@ -579,7 +667,12 @@ export class SpatialChoreographyEngine {
     _localPole.set(-0.44 * scale, 1.24 * scale, 0.10 * scale);
     _worldPole.copy(_localPole).applyMatrix4(actor.root.matrixWorld);
 
+    _savedUpperQ.copy(rightArm.quaternion);
+    _savedForeQ.copy(rightFore.quaternion);
     const blend = Math.max(0.15, Math.min(1, dampAlpha(10.0, dt) * (0.4 + 0.6 * this.waveBlend)));
     solveLimbTwoBoneIK(actor, 'rightArm', _worldTarget, { poleWorldPos: _worldPole, blend });
+    const maxConvDegPerSec = getMaxAngularVelocityDegPerSec('conversational');
+    clampBoneAngularVelocity(rightArm, _savedUpperQ, maxConvDegPerSec, dt);
+    clampBoneAngularVelocity(rightFore, _savedForeQ, maxConvDegPerSec, dt);
   }
 }

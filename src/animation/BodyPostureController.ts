@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import type { ActorRig } from '../types/actor';
+import {
+  calibrateRig,
+  clampBoneAngularVelocity,
+  dampAlpha,
+  getMaxAngularVelocityDegPerSec,
+  type RigSigns,
+} from './RigFrame';
 
 export type BodyPostureId =
   | 'standing'
@@ -195,6 +202,7 @@ const CONTROLLED_BONES: readonly PostureBoneName[] = [
 ] as const;
 
 const BODY_THICKNESS_BASE = 0.11;
+const MAX_ROOT_SPEED_Y_M_PER_S = 0.62;
 
 const POSTURE_PATTERNS: ReadonlyArray<{ posture: BodyPostureId; patterns: RegExp[] }> = [
   {
@@ -291,107 +299,14 @@ export function inferBodyPostureFromText(text: string): BodyPostureId | null {
   return null;
 }
 
-const armSignCache = new WeakMap<ActorRig, { left: 1 | -1; right: 1 | -1 }>();
-const legSignCache = new WeakMap<
-  ActorRig,
-  { leftKnee: 1 | -1; rightKnee: 1 | -1; leftThighFwd: 1 | -1; rightThighFwd: 1 | -1 }
->();
-const _probeOrigQ = new THREE.Quaternion();
-const _probeDeltaQ = new THREE.Quaternion();
-const _probeBefore = new THREE.Vector3();
-const _probeAfter = new THREE.Vector3();
-
-/**
- * Generalized, rig-agnostic probe that determines once per actor whether `+X` or `-X`
- * bends each knee BACKWARD (child foot moves behind actor facing) and swings each thigh
- * FORWARD (child knee moves ahead of actor facing). Eliminates digitigrade knees on any VRM.
- */
-function getLegBendSigns(actor: ActorRig): {
-  leftKnee: 1 | -1;
-  rightKnee: 1 | -1;
-  leftThighFwd: 1 | -1;
-  rightThighFwd: 1 | -1;
-} {
-  const cached = legSignCache.get(actor);
-  if (cached) return cached;
-
-  const yaw = actor.root.rotation.y;
-  const fwdX = Math.sin(yaw);
-  const fwdZ = Math.cos(yaw);
-
-  const probeDir = (
-    upper: THREE.Bone | undefined,
-    child: THREE.Bone | undefined,
-    wantForward: boolean,
-    fallback: 1 | -1,
-  ): 1 | -1 => {
-    if (!upper || !child) return fallback;
-    actor.root.updateMatrixWorld(true);
-    _probeOrigQ.copy(upper.quaternion);
-    child.getWorldPosition(_probeBefore);
-    _probeDeltaQ.setFromEuler(new THREE.Euler(0.2, 0, 0));
-    upper.quaternion.multiply(_probeDeltaQ);
-    actor.root.updateMatrixWorld(true);
-    child.getWorldPosition(_probeAfter);
-    upper.quaternion.copy(_probeOrigQ);
-    actor.root.updateMatrixWorld(true);
-    const dot = (_probeAfter.x - _probeBefore.x) * fwdX + (_probeAfter.z - _probeBefore.z) * fwdZ;
-    if (Math.abs(dot) < 1e-4) return fallback;
-    return wantForward ? (dot > 0 ? 1 : -1) : dot < 0 ? 1 : -1;
-  };
-
-  const signs = {
-    leftKnee: probeDir(actor.bones.LeftLeg, actor.bones.LeftFoot, false, 1),
-    rightKnee: probeDir(actor.bones.RightLeg, actor.bones.RightFoot, false, 1),
-    leftThighFwd: probeDir(actor.bones.LeftUpLeg, actor.bones.LeftLeg, true, -1),
-    rightThighFwd: probeDir(actor.bones.RightUpLeg, actor.bones.RightLeg, true, -1),
-  };
-  legSignCache.set(actor, signs);
-  return signs;
-}
-
-/**
- * Generalized, rig-agnostic probe that determines once per actor whether `+Z` or `-Z`
- * lowers `LeftArm` and `RightArm` in world space. Works identically across VRM 0.x,
- * VRM 1.0, and custom GLBs without hardcoding version-specific sign assumptions.
- */
-function getArmDownSigns(actor: ActorRig): { left: 1 | -1; right: 1 | -1 } {
-  const cached = armSignCache.get(actor);
-  if (cached) return cached;
-
-  const probeSide = (upper?: THREE.Bone, child?: THREE.Bone, fallback: 1 | -1 = 1): 1 | -1 => {
-    if (!upper || !child) return fallback;
-    actor.root.updateMatrixWorld(true);
-    _probeOrigQ.copy(upper.quaternion);
-    child.getWorldPosition(_probeBefore);
-    _probeDeltaQ.setFromEuler(new THREE.Euler(0, 0, 0.2));
-    upper.quaternion.multiply(_probeDeltaQ);
-    actor.root.updateMatrixWorld(true);
-    child.getWorldPosition(_probeAfter);
-    upper.quaternion.copy(_probeOrigQ);
-    actor.root.updateMatrixWorld(true);
-    const dy = _probeAfter.y - _probeBefore.y;
-    if (Math.abs(dy) < 1e-4) return fallback;
-    return dy < 0 ? 1 : -1;
-  };
-
-  const signs = {
-    left: probeSide(actor.bones.LeftArm, actor.bones.LeftForeArm, 1),
-    right: probeSide(actor.bones.RightArm, actor.bones.RightForeArm, -1),
-  };
-  armSignCache.set(actor, signs);
-  return signs;
-}
-
 function clampEulerToRom(
   boneName: PostureBoneName,
   euler: THREE.Euler,
-  armSigns?: { left: 1 | -1; right: 1 | -1 },
-  legSigns?: { leftKnee: 1 | -1; rightKnee: 1 | -1; leftThighFwd: 1 | -1; rightThighFwd: 1 | -1 },
+  signs?: RigSigns,
 ): THREE.Euler {
-  if (boneName === 'LeftLeg' && legSigns) {
+  if (boneName === 'LeftLeg' && signs) {
     euler.set(
-      legSigns.leftKnee === 1
+      signs.leftKneeBackX === 1
         ? THREE.MathUtils.clamp(euler.x, 0, 2.55)
         : THREE.MathUtils.clamp(euler.x, -2.55, 0),
       THREE.MathUtils.clamp(euler.y, -0.2, 0.2),
@@ -400,9 +315,9 @@ function clampEulerToRom(
     );
     return euler;
   }
-  if (boneName === 'RightLeg' && legSigns) {
+  if (boneName === 'RightLeg' && signs) {
     euler.set(
-      legSigns.rightKnee === 1
+      signs.rightKneeBackX === 1
         ? THREE.MathUtils.clamp(euler.x, 0, 2.55)
         : THREE.MathUtils.clamp(euler.x, -2.55, 0),
       THREE.MathUtils.clamp(euler.y, -0.2, 0.2),
@@ -411,9 +326,9 @@ function clampEulerToRom(
     );
     return euler;
   }
-  if (boneName === 'LeftUpLeg' && legSigns) {
+  if (boneName === 'LeftUpLeg' && signs) {
     euler.set(
-      legSigns.leftThighFwd === -1
+      signs.leftThighFwdX === -1
         ? THREE.MathUtils.clamp(euler.x, -2.35, 0.7)
         : THREE.MathUtils.clamp(euler.x, -0.7, 2.35),
       THREE.MathUtils.clamp(euler.y, -0.8, 0.8),
@@ -422,9 +337,9 @@ function clampEulerToRom(
     );
     return euler;
   }
-  if (boneName === 'RightUpLeg' && legSigns) {
+  if (boneName === 'RightUpLeg' && signs) {
     euler.set(
-      legSigns.rightThighFwd === -1
+      signs.rightThighFwdX === -1
         ? THREE.MathUtils.clamp(euler.x, -2.35, 0.7)
         : THREE.MathUtils.clamp(euler.x, -0.7, 2.35),
       THREE.MathUtils.clamp(euler.y, -0.8, 0.8),
@@ -433,22 +348,22 @@ function clampEulerToRom(
     );
     return euler;
   }
-  if (boneName === 'LeftArm' && armSigns) {
+  if (boneName === 'LeftArm' && signs) {
     euler.set(
       THREE.MathUtils.clamp(euler.x, -2.4, 1.0),
       THREE.MathUtils.clamp(euler.y, -1.2, 1.2),
-      armSigns.left === 1
+      signs.leftArmDownZ === 1
         ? THREE.MathUtils.clamp(euler.z, -0.8, 1.65)
         : THREE.MathUtils.clamp(euler.z, -1.65, 0.8),
       'XYZ',
     );
     return euler;
   }
-  if (boneName === 'RightArm' && armSigns) {
+  if (boneName === 'RightArm' && signs) {
     euler.set(
       THREE.MathUtils.clamp(euler.x, -2.4, 1.0),
       THREE.MathUtils.clamp(euler.y, -1.2, 1.2),
-      armSigns.right === -1
+      signs.rightArmDownZ === -1
         ? THREE.MathUtils.clamp(euler.z, -1.65, 0.8)
         : THREE.MathUtils.clamp(euler.z, -0.8, 1.65),
       'XYZ',
@@ -524,6 +439,7 @@ export class BodyPostureController {
   private readonly groundingSpeed: number;
   private readonly targetEuler = new THREE.Euler(0, 0, 0, 'XYZ');
   private readonly targetQuat = new THREE.Quaternion();
+  private readonly prevQuat = new THREE.Quaternion();
   private readonly tempEuler = new THREE.Euler(0, 0, 0, 'XYZ');
 
   constructor(options: BodyPostureControllerOptions = {}) {
@@ -547,30 +463,29 @@ export class BodyPostureController {
   snapToPosture(rig: ActorRig, posture: BodyPostureId): void {
     this.targetPosture = posture;
     const pose = POSTURE_POSES[posture];
-    const armSigns = getArmDownSigns(rig);
-    const legSigns = getLegBendSigns(rig);
+    const { signs } = calibrateRig(rig);
     for (const boneName of CONTROLLED_BONES) {
       const bone = rig.bones[boneName];
       if (!bone) continue;
       const [rx, ry, rz] = pose[boneName];
       const mappedRx =
         boneName === 'LeftLeg'
-          ? Math.abs(rx) * legSigns.leftKnee
+          ? Math.abs(rx) * signs.leftKneeBackX
           : boneName === 'RightLeg'
-            ? Math.abs(rx) * legSigns.rightKnee
+            ? Math.abs(rx) * signs.rightKneeBackX
             : boneName === 'LeftUpLeg'
-              ? rx * -legSigns.leftThighFwd
+              ? rx * -signs.leftThighFwdX
               : boneName === 'RightUpLeg'
-                ? rx * -legSigns.rightThighFwd
+                ? rx * -signs.rightThighFwdX
                 : rx;
       const mappedRz =
         boneName === 'LeftArm'
-          ? Math.abs(rz) * armSigns.left
+          ? Math.abs(rz) * signs.leftArmDownZ
           : boneName === 'RightArm'
-            ? Math.abs(rz) * armSigns.right
+            ? Math.abs(rz) * signs.rightArmDownZ
             : rz;
       this.targetEuler.set(mappedRx, ry, mappedRz, 'XYZ');
-      clampEulerToRom(boneName, this.targetEuler, armSigns, legSigns);
+      clampEulerToRom(boneName, this.targetEuler, signs);
       bone.quaternion.setFromEuler(this.targetEuler);
     }
     const lowestY = computeLowestSupportY(rig, posture);
@@ -580,18 +495,19 @@ export class BodyPostureController {
 
   /**
    * Advances the rig toward the active target posture by `dt` seconds.
-   * Applies ROM clamping and adjusts `rig.root.position.y` smoothly to keep
-   * the lowest anatomical support resting on `y = 0`.
+   * Applies ROM clamping, conversational angular velocity capping, and
+   * velocity-capped vertical floor grounding so the lowest anatomical support
+   * transitions smoothly onto `y = 0`.
    */
   update(rig: ActorRig, dt: number): void {
     const safeDt = Math.max(0, Math.min(0.1, dt));
     if (safeDt === 0) return;
 
-    const rotAlpha = 1 - Math.exp(-this.transitionSpeed * safeDt);
-    const groundAlpha = 1 - Math.exp(-this.groundingSpeed * safeDt);
+    const rotAlpha = dampAlpha(this.transitionSpeed, safeDt);
+    const groundAlpha = dampAlpha(this.groundingSpeed, safeDt);
+    const maxAngularDegPerSec = getMaxAngularVelocityDegPerSec('conversational');
     const pose = POSTURE_POSES[this.targetPosture];
-    const armSigns = getArmDownSigns(rig);
-    const legSigns = getLegBendSigns(rig);
+    const { signs } = calibrateRig(rig);
 
     for (const boneName of CONTROLLED_BONES) {
       const bone = rig.bones[boneName];
@@ -599,31 +515,33 @@ export class BodyPostureController {
       const [rx, ry, rz] = pose[boneName];
       const mappedRx =
         boneName === 'LeftLeg'
-          ? Math.abs(rx) * legSigns.leftKnee
+          ? Math.abs(rx) * signs.leftKneeBackX
           : boneName === 'RightLeg'
-            ? Math.abs(rx) * legSigns.rightKnee
+            ? Math.abs(rx) * signs.rightKneeBackX
             : boneName === 'LeftUpLeg'
-              ? rx * -legSigns.leftThighFwd
+              ? rx * -signs.leftThighFwdX
               : boneName === 'RightUpLeg'
-                ? rx * -legSigns.rightThighFwd
+                ? rx * -signs.rightThighFwdX
                 : rx;
       const mappedRz =
         boneName === 'LeftArm'
-          ? Math.abs(rz) * armSigns.left
+          ? Math.abs(rz) * signs.leftArmDownZ
           : boneName === 'RightArm'
-            ? Math.abs(rz) * armSigns.right
+            ? Math.abs(rz) * signs.rightArmDownZ
             : rz;
       this.targetEuler.set(mappedRx, ry, mappedRz, 'XYZ');
-      clampEulerToRom(boneName, this.targetEuler, armSigns, legSigns);
+      clampEulerToRom(boneName, this.targetEuler, signs);
       this.targetQuat.setFromEuler(this.targetEuler);
+      this.prevQuat.copy(bone.quaternion);
       bone.quaternion.slerp(this.targetQuat, rotAlpha);
+      clampBoneAngularVelocity(bone, this.prevQuat, maxAngularDegPerSec, safeDt);
 
       // Re-clamp post-slerp to guarantee anatomical invariants (e.g. knees always bend backward)
       this.tempEuler.setFromQuaternion(bone.quaternion, 'XYZ');
       const prevX = this.tempEuler.x;
       const prevY = this.tempEuler.y;
       const prevZ = this.tempEuler.z;
-      clampEulerToRom(boneName, this.tempEuler, armSigns, legSigns);
+      clampEulerToRom(boneName, this.tempEuler, signs);
       if (
         this.tempEuler.x !== prevX ||
         this.tempEuler.y !== prevY ||
@@ -635,7 +553,9 @@ export class BodyPostureController {
 
     const lowestY = computeLowestSupportY(rig, this.targetPosture);
     const targetRootY = rig.root.position.y - lowestY;
-    rig.root.position.y = THREE.MathUtils.lerp(rig.root.position.y, targetRootY, groundAlpha);
+    const desiredDeltaY = (targetRootY - rig.root.position.y) * groundAlpha;
+    const maxStepY = MAX_ROOT_SPEED_Y_M_PER_S * safeDt;
+    rig.root.position.y += THREE.MathUtils.clamp(desiredDeltaY, -maxStepY, maxStepY);
     rig.root.updateMatrixWorld(true);
   }
 }

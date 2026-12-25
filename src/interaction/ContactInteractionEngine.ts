@@ -1,6 +1,62 @@
 import * as THREE from 'three';
-import type { ActorRig } from '../types/actor';
+import {
+  calibrateRig,
+  clampBoneAngularVelocity,
+  computePalmWorldPos,
+  dampAlpha,
+  getMaxAngularVelocityDegPerSec,
+  type EnergyClass,
+} from '../animation/RigFrame';
+import type { ActorRig, CanonicalBoneName } from '../types/actor';
 import { solveLimbTwoBoneIK, type LimbId } from './TwoBoneIKSolver';
+
+const TRACKED_CONTACT_BONES: readonly CanonicalBoneName[] = [
+  'LeftArm',
+  'LeftForeArm',
+  'LeftHand',
+  'RightArm',
+  'RightForeArm',
+  'RightHand',
+  'Spine',
+  'Chest',
+  'Neck',
+  'Head',
+  'LeftUpLeg',
+  'LeftLeg',
+  'RightUpLeg',
+  'RightLeg',
+];
+
+const INTIMATE_INTERACTIONS = new Set<ContactInteractionId>([
+  'caress_face',
+  'kiss',
+  'hug',
+  'hand_holding',
+  'chin_lift',
+  'forehead_touch',
+]);
+
+const PALM_AIM_ANCHORS = new Set<SemanticAnchorName>([
+  'cheek_left',
+  'cheek_right',
+  'shoulder_left',
+  'shoulder_right',
+  'top_of_head',
+  'chin',
+  'upper_back_left',
+  'upper_back_right',
+  'palm_left',
+  'palm_right',
+  'midpoint_chests',
+  'midpoint_hands',
+]);
+
+const MAX_FINE_ROOT_SPEED_MPS = 0.135; // <= 4.5 mm/frame @ 30 FPS
+const REST_SNAP_EPS_RAD = 0.004;
+
+function classifyEnergyClass(ids: readonly ContactInteractionId[]): EnergyClass {
+  return ids.some((id) => INTIMATE_INTERACTIONS.has(id)) ? 'intimate' : 'conversational';
+}
 
 export type SemanticAnchorName =
   | 'palm_left'
@@ -122,7 +178,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   caress_face: {
     id: 'caress_face',
-    distance: 0.35,
+    distance: 0.52,
     facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'linger',
@@ -132,15 +188,15 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'cheek_left',
         targetRole: 'partner',
-        poleOffset: [-0.26, -0.22, 0.28],
-        oscillate: { amp: [0, 0.02, 0.01], freqHz: 0.45 },
+        poleOffset: [-0.46, -0.1, 0.15],
+        oscillate: { amp: [0, 0.012, 0.006], freqHz: 0.45 },
         blend: 0.98,
       },
     ],
   },
   pat_head: {
     id: 'pat_head',
-    distance: 0.36,
+    distance: 0.44,
     facing: 'face_each_other',
     requiresPartner: true,
     persistence: 'transient',
@@ -150,7 +206,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'top_of_head',
         targetRole: 'partner',
-        poleOffset: [-0.28, -0.18, 0.24],
+        poleOffset: [-0.42, -0.28, 0.1],
         oscillate: { amp: [0.025, 0.02, 0], freqHz: 1.1 },
         blend: 0.96,
       },
@@ -208,8 +264,8 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'leftArm',
         targetAnchor: 'upper_back_right',
         targetRole: 'partner',
-        poleOffset: [0.68, -0.08, 0.22],
-        heightOffset: 0.04,
+        poleOffset: [0.82, -0.1, 0.34],
+        heightOffset: 0.015,
         blend: 0.98,
       },
       {
@@ -217,8 +273,8 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'upper_back_left',
         targetRole: 'partner',
-        poleOffset: [-0.68, -0.08, 0.22],
-        heightOffset: 0.04,
+        poleOffset: [-0.82, -0.1, 0.34],
+        heightOffset: 0.015,
         blend: 0.98,
       },
       {
@@ -226,8 +282,8 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'leftArm',
         targetAnchor: 'upper_back_right',
         targetRole: 'initiator',
-        poleOffset: [0.68, -0.2, 0.22],
-        heightOffset: -0.06,
+        poleOffset: [0.82, -0.2, 0.34],
+        heightOffset: -0.04,
         blend: 0.98,
       },
       {
@@ -235,8 +291,8 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'upper_back_left',
         targetRole: 'initiator',
-        poleOffset: [-0.68, -0.2, 0.22],
-        heightOffset: -0.06,
+        poleOffset: [-0.82, -0.2, 0.34],
+        heightOffset: -0.04,
         blend: 0.98,
       },
     ],
@@ -253,7 +309,7 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
         limb: 'rightArm',
         targetAnchor: 'cheek_left',
         targetRole: 'partner',
-        poleOffset: [-0.26, -0.22, 0.26],
+        poleOffset: [-0.46, -0.28, -0.08],
         blend: 0.96,
       },
     ],
@@ -530,6 +586,10 @@ export function resolveSemanticAnchor(
 export class ContactInteractionEngine {
   private activeIds: ContactInteractionId[] = [];
   private kissTarget: SemanticAnchorName = 'lips';
+  private drivenBones = new Map<ActorRig, Set<CanonicalBoneName>>();
+  private lastEnergyClass: EnergyClass = 'conversational';
+  private savedQuatsA = new Map<CanonicalBoneName, THREE.Quaternion>();
+  private savedQuatsB = new Map<CanonicalBoneName, THREE.Quaternion>();
 
   setInteraction(id: ContactInteractionId | null, text = ''): void {
     this.setInteractions(id ? [id] : [], text);
@@ -584,9 +644,11 @@ export class ContactInteractionEngine {
         dist =
           this.kissTarget === 'palm_left'
             ? 0.34
-            : this.kissTarget === 'neck_left' || this.kissTarget === 'shoulder_left'
-              ? 0.22
-              : 0.18;
+            : this.kissTarget === 'neck_left' || this.kissTarget === 'neck_right'
+              ? 0.25
+              : this.kissTarget === 'shoulder_left'
+                ? 0.22
+                : 0.18;
       } else {
         dist = CONTACT_INTERACTION_SPECS[id]?.distance;
       }
@@ -615,302 +677,631 @@ export class ContactInteractionEngine {
     elapsedSec: number,
     deltaSec: number,
   ): boolean {
-    if (this.activeIds.length === 0) return false;
+    const safeDt = Number.isFinite(deltaSec) && deltaSec > 0 ? deltaSec : 1 / 30;
     const activeSpecs = this.activeIds
       .map((id) => CONTACT_INTERACTION_SPECS[id])
       .filter((s): s is ContactInteractionSpec => Boolean(s && (!s.requiresPartner || partner)));
-    if (activeSpecs.length === 0) return false;
 
-    const hasKiss = this.activeIds.includes('kiss') && Boolean(partner);
-    const hasForehead = this.activeIds.includes('forehead_touch') && Boolean(partner);
-    const hasHug = this.activeIds.includes('hug') && Boolean(partner);
-    const hasFaceTouch = this.activeIds.some(
-      (id) => id === 'caress_face' || id === 'chin_lift' || id === 'pat_head',
-    );
+    const hasActive = activeSpecs.length > 0;
+    if (hasActive) {
+      this.lastEnergyClass = classifyEnergyClass(this.activeIds);
+    }
+    const maxDegPerSec = getMaxAngularVelocityDegPerSec(this.lastEnergyClass);
 
-    // 1) Staging: smoothly position & face pair at the tightest active separation distance
-    const desiredDist = this.getMinSeparationDistance();
-    const shouldFace = activeSpecs.some((s) => s.facing === 'face_each_other');
-    if (partner && desiredDist !== null) {
-      const dx = partner.root.position.x - initiator.root.position.x;
-      const dz = partner.root.position.z - initiator.root.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > desiredDist + 0.015) {
-        const move = Math.min((dist - desiredDist) * 0.5, 1.35 * deltaSec);
-        const nx = dx / dist;
-        const nz = dz / dist;
-        initiator.root.position.x += nx * move;
-        initiator.root.position.z += nz * move;
-        partner.root.position.x -= nx * move;
-        partner.root.position.z -= nz * move;
-      }
-      if (shouldFace && dist > 0.01) {
-        const smoothYaw = (cur: number, target: number) => {
-          let diff = target - cur;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          const maxStep = 3.2 * deltaSec;
-          return cur + Math.max(-maxStep, Math.min(maxStep, diff));
-        };
-        initiator.root.rotation.y = smoothYaw(initiator.root.rotation.y, Math.atan2(dx, dz));
-        partner.root.rotation.y = smoothYaw(partner.root.rotation.y, Math.atan2(-dx, -dz));
-      }
+    const hasTrackedInit = (this.drivenBones.get(initiator)?.size ?? 0) > 0;
+    const hasTrackedPart = partner ? (this.drivenBones.get(partner)?.size ?? 0) > 0 : false;
+    if (!hasActive && !hasTrackedInit && !hasTrackedPart) {
+      return false;
     }
 
-    // 1b) If a shorter character reaches for a taller partner's face/head, gently lower the
-    // taller partner's head/chest so contact is physically reachable without arm dislocation.
-    if (hasFaceTouch && !hasKiss && !hasForehead && partner) {
-      const heightDiff = partner.heightMeters - initiator.heightMeters;
-      if (heightDiff > 0.1) {
-        const lean = Math.min(0.24, (heightDiff - 0.08) * 1.15);
-        const alpha = Math.min(1, Math.max(0.25, deltaSec * 8));
-        if (partner.bones.Chest) {
-          partner.bones.Chest.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean * 0.75, 0, 0)),
-            alpha,
-          );
-        }
-        if (partner.bones.Neck) {
-          partner.bones.Neck.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean * 0.65, 0, 0)),
-            alpha,
-          );
-        }
-        if (partner.bones.Head) {
-          partner.bones.Head.quaternion.slerp(
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean * 0.85, 0, 0)),
-            alpha,
-          );
-        }
-      }
+    // Calibrate rigs BEFORE any bone is modified so restQuats never snapshot a posed limb.
+    calibrateRig(initiator);
+    if (partner) {
+      calibrateRig(partner);
     }
 
-    // 1c) Height-aware head & neck alignment + closed-loop contact for `kiss` and `forehead_touch`
-    if ((hasKiss || hasForehead) && partner) {
-      const activeHeadTarget = hasKiss ? this.kissTarget : 'forehead';
-      const selfAnchor: SemanticAnchorName = hasKiss ? 'lips' : 'forehead';
-      const targetPos = resolveSemanticAnchor(partner, activeHeadTarget, null);
-      const initSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
-      const horiz = Math.max(0.04, Math.hypot(targetPos.x - initSelf.x, targetPos.z - initSelf.z));
-      const roll = hasKiss && this.kissTarget === 'lips' ? 0.14 : hasForehead ? 0 : 0.08;
+    // Snapshot pre-update local quaternions so energy-class slew clamping runs after all writes.
+    this.snapshotActorBones(initiator, this.savedQuatsA);
+    if (partner) {
+      this.snapshotActorBones(partner, this.savedQuatsB);
+    }
 
-      // Height-difference-compensated posture using STABLE standing heights (not live moving lip bones!)
-      // to eliminate self-feedback head oscillation/shaking during kiss & forehead_touch.
-      // Note: in Three-VRM normalized bone space after rotateVRM0, NEGATIVE X leans FORWARD / nods DOWN
-      // and POSITIVE X leans BACKWARD / looks UP.
-      const stableDy =
-        partner.root.position.y +
-        partner.heightMeters * 0.9 -
-        (initiator.root.position.y + initiator.heightMeters * 0.9);
-      const stablePitch = Math.max(-0.42, Math.min(0.48, Math.atan2(-stableDy, Math.max(0.2, horiz))));
+    const drivenThisFrameA = new Set<CanonicalBoneName>();
+    const drivenThisFrameB = new Set<CanonicalBoneName>();
+    const markDriven = (actor: ActorRig, ...names: CanonicalBoneName[]) => {
+      const frameSet = actor === initiator ? drivenThisFrameA : drivenThisFrameB;
+      let persistent = this.drivenBones.get(actor);
+      if (!persistent) {
+        persistent = new Set<CanonicalBoneName>();
+        this.drivenBones.set(actor, persistent);
+      }
+      for (const n of names) {
+        frameSet.add(n);
+        persistent.add(n);
+      }
+    };
 
-      if (hasKiss && this.kissTarget === 'palm_left') {
-        // Partner gently raises left hand to meet initiator's lips during a hand kiss
-        const lipsTarget = resolveSemanticAnchor(initiator, 'lips', null);
-        solveLimbTwoBoneIK(partner, 'leftArm', lipsTarget, { blend: 0.95 });
-        this.applySoftFingerCurl(partner, 'left', deltaSec);
+    if (hasActive) {
+      const hasKiss = this.activeIds.includes('kiss') && Boolean(partner);
+      const hasForehead = this.activeIds.includes('forehead_touch') && Boolean(partner);
+      const hasHug = this.activeIds.includes('hug') && Boolean(partner);
+      const hasFaceTouch = this.activeIds.some(
+        (id) => id === 'caress_face' || id === 'chin_lift' || id === 'pat_head',
+      );
+
+      // 1) Staging: smoothly position & face pair at the tightest active separation distance
+      const baseDesiredDist = this.getMinSeparationDistance();
+      const isNeckKissActive =
+        hasKiss && (this.kissTarget === 'neck_left' || this.kissTarget === 'neck_right');
+      // A taller actor bowing down to kiss a shorter partner's neck pivots forward horizontally,
+      // so give proportional extra clearance to avoid overshooting past the neck.
+      const heightAwareNeckDist =
+        isNeckKissActive && partner && initiator.heightMeters > partner.heightMeters + 0.05
+          ? 0.3 + Math.min(0.12, (initiator.heightMeters - partner.heightMeters) * 0.28)
+          : baseDesiredDist;
+      const desiredDist =
+        baseDesiredDist !== null && heightAwareNeckDist !== null
+          ? Math.max(baseDesiredDist, heightAwareNeckDist)
+          : baseDesiredDist;
+      const shouldFace = activeSpecs.some((s) => s.facing === 'face_each_other');
+      if (partner && desiredDist !== null) {
+        const dx = partner.root.position.x - initiator.root.position.x;
+        const dz = partner.root.position.z - initiator.root.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > desiredDist + 0.015) {
+          const move = Math.min((dist - desiredDist) * 0.5, MAX_FINE_ROOT_SPEED_MPS * safeDt);
+          const nx = dx / dist;
+          const nz = dz / dist;
+          initiator.root.position.x += nx * move;
+          initiator.root.position.z += nz * move;
+          partner.root.position.x -= nx * move;
+          partner.root.position.z -= nz * move;
+        }
+        if (shouldFace && dist > 0.01) {
+          const smoothYaw = (cur: number, target: number) => {
+            let diff = target - cur;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            const maxStep = 3.2 * safeDt;
+            return cur + Math.max(-maxStep, Math.min(maxStep, diff));
+          };
+          initiator.root.rotation.y = smoothYaw(initiator.root.rotation.y, Math.atan2(dx, dz));
+          partner.root.rotation.y = smoothYaw(partner.root.rotation.y, Math.atan2(-dx, -dz));
+        }
       }
 
-      if (hasForehead || hasKiss) {
-        const targetIsHand = hasKiss && this.kissTarget === 'palm_left';
-        const effectiveTargetY =
-          hasKiss && !targetIsHand
-            ? resolveSemanticAnchor(partner, this.kissTarget, null).y
-            : partner.root.position.y + partner.heightMeters * 0.9;
-        const effectiveGap = targetIsHand
-          ? 0
-          : Math.max(
-              -0.28,
-              Math.min(0.28, effectiveTargetY - (initiator.root.position.y + initiator.heightMeters * 0.9)),
+      // 1b) If a shorter character reaches for a taller partner's face/head, gently lower the
+      // taller partner's head/chest (and Spine + knee dip if >12cm disparity) using calibrated signs.
+      // For `caress_face`, partner also turns head gently toward the touching cheek.
+      if (hasFaceTouch && !hasKiss && !hasForehead && partner) {
+        const hasCaress = this.activeIds.includes('caress_face');
+        const heightDiff = partner.heightMeters - initiator.heightMeters;
+        const alpha = dampAlpha(10, safeDt);
+        const pCal = calibrateRig(partner);
+        const caressYaw = hasCaress ? -0.22 : 0;
+        if (heightDiff > 0.1) {
+          const lean = Math.min(0.42, (heightDiff - 0.08) * 1.75);
+          const dip = heightDiff > 0.14 ? Math.min(0.21, (heightDiff - 0.1) * 1.35) : 0;
+          if (dip > 0.005) {
+            partner.root.position.y = THREE.MathUtils.lerp(partner.root.position.y, -dip, alpha);
+            const legLen = Math.max(0.4, pCal.lengths.thigh + pCal.lengths.shin);
+            const thighBend = Math.acos(Math.max(0.45, Math.min(1, 1 - dip / legLen)));
+            const kneeBend = thighBend * 2;
+            if (partner.bones.LeftUpLeg && partner.bones.LeftLeg) {
+              partner.bones.LeftUpLeg.quaternion.slerp(
+                new THREE.Quaternion().setFromEuler(
+                  new THREE.Euler(pCal.signs.leftThighFwdX * thighBend, 0, 0),
+                ),
+                alpha,
+              );
+              partner.bones.LeftLeg.quaternion.slerp(
+                new THREE.Quaternion().setFromEuler(
+                  new THREE.Euler(pCal.signs.leftKneeBackX * kneeBend, 0, 0),
+                ),
+                alpha,
+              );
+              markDriven(partner, 'LeftUpLeg', 'LeftLeg');
+            }
+            if (partner.bones.RightUpLeg && partner.bones.RightLeg) {
+              partner.bones.RightUpLeg.quaternion.slerp(
+                new THREE.Quaternion().setFromEuler(
+                  new THREE.Euler(pCal.signs.rightThighFwdX * thighBend, 0, 0),
+                ),
+                alpha,
+              );
+              partner.bones.RightLeg.quaternion.slerp(
+                new THREE.Quaternion().setFromEuler(
+                  new THREE.Euler(pCal.signs.rightKneeBackX * kneeBend, 0, 0),
+                ),
+                alpha,
+              );
+              markDriven(partner, 'RightUpLeg', 'RightLeg');
+            }
+          }
+          if (heightDiff > 0.12 && partner.bones.Spine) {
+            partner.bones.Spine.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(pCal.signs.spineFwdX * Math.min(0.24, lean * 0.55), 0, 0),
+              ),
+              alpha,
             );
-        const effInitTaller = effectiveGap < -0.025;
-        const effPartTaller = effectiveGap > 0.025;
+            markDriven(partner, 'Spine');
+          }
+          if (partner.bones.Chest) {
+            partner.bones.Chest.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(pCal.signs.chestFwdX * Math.min(0.32, lean * 0.8), 0, 0),
+              ),
+              alpha,
+            );
+            markDriven(partner, 'Chest');
+          }
+          if (partner.bones.Neck) {
+            partner.bones.Neck.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(pCal.signs.neckFwdX * Math.min(0.3, lean * 0.7), caressYaw * 0.4, 0),
+              ),
+              alpha,
+            );
+            markDriven(partner, 'Neck');
+          }
+          if (partner.bones.Head) {
+            partner.bones.Head.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(pCal.signs.headDownX * Math.min(0.36, lean * 0.85), caressYaw * 0.6, 0),
+              ),
+              alpha,
+            );
+            markDriven(partner, 'Head');
+          }
+        } else if (hasCaress) {
+          // Equal height or taller initiator: partner gently turns/leans slightly toward the touching hand
+          if (partner.bones.Chest) {
+            partner.bones.Chest.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(new THREE.Euler(pCal.signs.chestFwdX * 0.06, 0, 0)),
+              alpha,
+            );
+            markDriven(partner, 'Chest');
+          }
+          if (partner.bones.Neck) {
+            partner.bones.Neck.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(pCal.signs.neckFwdX * 0.05, caressYaw * 0.4, 0),
+              ),
+              alpha,
+            );
+            markDriven(partner, 'Neck');
+          }
+          if (partner.bones.Head) {
+            partner.bones.Head.quaternion.slerp(
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(pCal.signs.headDownX * 0.04, caressYaw * 0.6, 0),
+              ),
+              alpha,
+            );
+            markDriven(partner, 'Head');
+          }
+        }
+      }
+
+      // 1c) Height-aware head & neck alignment + closed-loop contact for `kiss` and `forehead_touch`
+      if ((hasKiss || hasForehead) && partner) {
+        const activeHeadTarget = hasKiss ? this.kissTarget : 'forehead';
+        const selfAnchor: SemanticAnchorName = hasKiss ? 'lips' : 'forehead';
+        const targetPos = resolveSemanticAnchor(partner, activeHeadTarget, null);
+        const initSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
+        const horiz = Math.max(0.04, Math.hypot(targetPos.x - initSelf.x, targetPos.z - initSelf.z));
+        const roll = hasKiss && this.kissTarget === 'lips' ? 0.08 : hasForehead ? 0 : 0.06;
+
+        // Height-difference-compensated posture using STABLE standing heights (not live moving lip bones!)
+        // and calibrated per-rig rotation signs from `calibrateRig(actor).signs`.
+        const targetHeightRatio =
+          activeHeadTarget === 'forehead'
+            ? 0.95
+            : activeHeadTarget === 'neck_left' || activeHeadTarget === 'neck_right'
+              ? 0.84
+              : activeHeadTarget === 'shoulder_left' || activeHeadTarget === 'shoulder_right'
+                ? 0.82
+                : activeHeadTarget === 'chest'
+                  ? 0.72
+                  : 0.9;
+        const stableTargetY = partner.heightMeters * targetHeightRatio;
+        const stableInitY = initiator.heightMeters * (hasForehead ? 0.95 : 0.9);
+        const stableDy = stableTargetY - stableInitY;
+        const stablePitchMag = Math.min(0.45, Math.abs(Math.atan2(stableDy, Math.max(0.2, horiz))));
+
+        const targetIsHand = hasKiss && this.kissTarget === 'palm_left';
+        if (targetIsHand) {
+          // Partner gently raises left hand so semantic anchor `palm_left` meets initiator's lips
+          const lipsTarget = resolveSemanticAnchor(initiator, 'lips', null);
+          const pScale = Math.max(0.7, Math.min(1.4, partner.heightMeters / 1.7));
+          const pYaw = partner.root.rotation.y;
+          const handWristTarget = lipsTarget
+            .clone()
+            .addScaledVector(new THREE.Vector3(Math.sin(pYaw), 0, Math.cos(pYaw)), -0.05 * pScale);
+          this.solveLimbWithPalmIK(partner, 'leftArm', handWristTarget, undefined, 0.98, false);
+          this.applySoftFingerCurl(partner, 'left', safeDt);
+          markDriven(partner, 'LeftArm', 'LeftForeArm', 'LeftHand');
+        }
+
+        const effectiveGap = targetIsHand ? 0 : Math.max(-0.42, Math.min(0.42, stableDy));
+        const effInitTaller = effectiveGap < -0.03;
+        const effPartTaller = effectiveGap > 0.03;
         const effAbsGap = Math.abs(effectiveGap);
 
-        const tallerSpine = -Math.min(0.18, effAbsGap * 0.72);
-        const tallerChest = -Math.min(0.22, 0.08 + effAbsGap * 0.55);
-        const tallerNeck = -Math.min(0.18, 0.06 + effAbsGap * 0.5);
-        const tallerHead = -Math.min(0.28, Math.max(0.08, Math.abs(stablePitch) * 0.65));
-        const shorterNeckUp = Math.min(0.22, 0.08 + effAbsGap * 0.65);
-        const shorterHeadUp = Math.min(0.38, 0.14 + effAbsGap * 1.2);
-        // Drop vertically via gentle knee bend when height gap > 10cm so tall+short pairs
-        // meet cleanly at lips, forehead, OR neck instead of leaning forward over the head.
-        const extraDip = !targetIsHand && effAbsGap > 0.1 ? Math.min(0.2, (effAbsGap - 0.1) * 1.1) : 0;
+        // Split vertical height difference: gentle knee dip (up to 0.21m to respect floor clamp)
+        // plus proportional upper-body lean so taller actors don't overshoot horizontally past shorter ones.
+        const isNeckKiss =
+          hasKiss && (this.kissTarget === 'neck_left' || this.kissTarget === 'neck_right');
+        const neckSideSign = this.kissTarget === 'neck_left' ? 1 : -1;
+        const extraDip = !targetIsHand && effAbsGap > 0.06 ? Math.min(0.21, effAbsGap * 0.95) : 0;
+        const residualGap = Math.max(0, effAbsGap - extraDip);
+        const neckBowBoost = isNeckKiss ? (effInitTaller ? 0.26 : 0.14) : 0;
+        const tallerSpineMag = Math.min(0.38, 0.03 + residualGap * 1.25 + neckBowBoost * 0.7);
+        const tallerChestMag = Math.min(0.42, 0.05 + residualGap * 1.45 + neckBowBoost * 0.8);
+        const tallerNeckMag = Math.min(0.4, 0.05 + residualGap * 1.35 + neckBowBoost * 0.75);
+        const tallerHeadMag = Math.min(
+          0.48,
+          Math.max(0.06, residualGap * 1.55 + stablePitchMag * 0.25 + neckBowBoost * 0.8),
+        );
+        const shorterNeckUpMag = Math.min(0.24, 0.06 + residualGap * 1.1);
+        const shorterHeadUpMag = Math.min(0.38, 0.1 + residualGap * 1.5);
 
         const applyHeadContactPosture = (
           actor: ActorRig,
           isTaller: boolean,
           isShorter: boolean,
           rollSign: number,
+          isPartner: boolean,
         ) => {
-          // Use a firm monotonic blend directly toward the stable target Euler so residual
-          // idle/breathing writes from poseController cannot cause head-shake jitter.
-          const headAlpha = Math.min(1, Math.max(0.35, deltaSec * 12));
+          const aCal = calibrateRig(actor);
+          const headAlpha = dampAlpha(12, safeDt);
+          // For neck kisses: partner tilts/turns head gently away from target side to expose the neck,
+          // while initiator turns head/neck slightly toward the target side to align lips laterally.
+          const yawTarget = isNeckKiss
+            ? isPartner
+              ? -0.24 * neckSideSign
+              : -0.2 * neckSideSign
+            : 0;
+          const neckRoll = isNeckKiss && isPartner ? 0.16 * neckSideSign : 0;
           if (isTaller && extraDip > 0.005) {
             actor.root.position.y = THREE.MathUtils.lerp(actor.root.position.y, -extraDip, headAlpha);
+            // Exact trigonometric knee-flexion angle so hips actually drop by `extraDip` while feet stay grounded.
+            const legLen = Math.max(0.4, aCal.lengths.thigh + aCal.lengths.shin);
+            const thighBend = Math.acos(Math.max(0.45, Math.min(1, 1 - extraDip / legLen)));
+            const kneeBend = thighBend * 2;
             if (actor.bones.LeftUpLeg && actor.bones.LeftLeg) {
               actor.bones.LeftUpLeg.quaternion.slerp(
-                new THREE.Quaternion().setFromEuler(new THREE.Euler(-extraDip * 2.2, 0, 0)),
+                new THREE.Quaternion().setFromEuler(
+                  new THREE.Euler(aCal.signs.leftThighFwdX * thighBend, 0, 0),
+                ),
                 headAlpha,
               );
               actor.bones.LeftLeg.quaternion.slerp(
-                new THREE.Quaternion().setFromEuler(new THREE.Euler(extraDip * 4.0, 0, 0)),
+                new THREE.Quaternion().setFromEuler(
+                  new THREE.Euler(aCal.signs.leftKneeBackX * kneeBend, 0, 0),
+                ),
                 headAlpha,
               );
+              markDriven(actor, 'LeftUpLeg', 'LeftLeg');
             }
             if (actor.bones.RightUpLeg && actor.bones.RightLeg) {
               actor.bones.RightUpLeg.quaternion.slerp(
-                new THREE.Quaternion().setFromEuler(new THREE.Euler(-extraDip * 2.2, 0, 0)),
+                new THREE.Quaternion().setFromEuler(
+                  new THREE.Euler(aCal.signs.rightThighFwdX * thighBend, 0, 0),
+                ),
                 headAlpha,
               );
               actor.bones.RightLeg.quaternion.slerp(
-                new THREE.Quaternion().setFromEuler(new THREE.Euler(extraDip * 4.0, 0, 0)),
+                new THREE.Quaternion().setFromEuler(
+                  new THREE.Euler(aCal.signs.rightKneeBackX * kneeBend, 0, 0),
+                ),
                 headAlpha,
               );
+              markDriven(actor, 'RightUpLeg', 'RightLeg');
             }
           }
           if (actor.bones.Spine) {
             actor.bones.Spine.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
-                new THREE.Euler(isTaller ? tallerSpine : -0.06, 0, 0),
+                new THREE.Euler(
+                  aCal.signs.spineFwdX * (isTaller ? tallerSpineMag : isNeckKiss && !isPartner ? 0.14 : 0.02),
+                  0,
+                  0,
+                ),
               ),
               headAlpha,
             );
+            markDriven(actor, 'Spine');
           }
           if (actor.bones.Chest) {
             actor.bones.Chest.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
-                new THREE.Euler(isTaller ? tallerChest : -0.12, 0, 0),
+                new THREE.Euler(
+                  aCal.signs.chestFwdX * (isTaller ? tallerChestMag : isNeckKiss && !isPartner ? 0.18 : 0.04),
+                  0,
+                  0,
+                ),
               ),
               headAlpha,
             );
+            markDriven(actor, 'Chest');
           }
           if (actor.bones.Neck) {
             actor.bones.Neck.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
-                new THREE.Euler(isTaller ? tallerNeck : isShorter ? shorterNeckUp : -0.08, 0, 0),
+                new THREE.Euler(
+                  aCal.signs.neckFwdX *
+                    (isTaller ? tallerNeckMag : isShorter ? -shorterNeckUpMag : 0.03),
+                  yawTarget * 0.45,
+                  neckRoll * 0.5,
+                ),
               ),
               headAlpha,
             );
+            markDriven(actor, 'Neck');
           }
           if (actor.bones.Head) {
             actor.bones.Head.quaternion.slerp(
               new THREE.Quaternion().setFromEuler(
                 new THREE.Euler(
-                  isTaller ? tallerHead : isShorter ? shorterHeadUp : -stablePitch * 0.35,
-                  0,
-                  roll * rollSign,
+                  aCal.signs.headDownX *
+                    (isTaller ? tallerHeadMag : isShorter ? -shorterHeadUpMag : 0.02),
+                  yawTarget * 0.55,
+                  roll * rollSign + neckRoll * 0.5,
                 ),
               ),
               headAlpha,
             );
+            markDriven(actor, 'Head');
           }
         };
 
-        applyHeadContactPosture(initiator, effInitTaller, effPartTaller, 1);
+        applyHeadContactPosture(initiator, effInitTaller, effPartTaller, 1, false);
         if (!targetIsHand) {
-          applyHeadContactPosture(partner, effPartTaller, effInitTaller, -1);
-        }
-      }
-
-      // Close any remaining horizontal gap strictly along the pair's facing axis
-      // (prevents sideways drift like walking off-camera during forehead_touch).
-      const axisDx = partner.root.position.x - initiator.root.position.x;
-      const axisDz = partner.root.position.z - initiator.root.position.z;
-      const rootDist = Math.hypot(axisDx, axisDz);
-      if (rootDist > 0.175) {
-        initiator.root.updateMatrixWorld(true);
-        partner.root.updateMatrixWorld(true);
-        const updatedTarget = resolveSemanticAnchor(partner, activeHeadTarget, null);
-        const updatedSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
-        const nx = axisDx / rootDist;
-        const nz = axisDz / rootDist;
-        const forwardGap =
-          (updatedTarget.x - updatedSelf.x) * nx + (updatedTarget.z - updatedSelf.z) * nz;
-        if (forwardGap > 0.02) {
-          const step = Math.min(forwardGap * 0.65, rootDist - 0.16, 1.0 * deltaSec);
-          initiator.root.position.x += nx * step;
-          initiator.root.position.z += nz * step;
-        }
-      }
-    }
-
-    // 2) Compose limbs across all active specs without fighting over the same limb channel.
-    // When `hug` and `kiss` are both active, `hug` claims all wrap-around arms while `kiss`
-    // owns the head/neck/lips channel so both happen simultaneously.
-    const claimedLimbs = new Set<string>();
-    const orderedSpecs =
-      hasKiss && hasHug
-        ? [
-            ...activeSpecs.filter((s) => s.id === 'hug'),
-            ...activeSpecs.filter((s) => s.id !== 'hug'),
-          ]
-        : activeSpecs;
-
-    for (const spec of orderedSpecs) {
-      for (const rule of spec.limbs) {
-        const channelKey = `${rule.actorRole}:${rule.limb}`;
-        if (claimedLimbs.has(channelKey)) continue;
-        claimedLimbs.add(channelKey);
-
-        const actor = rule.actorRole === 'initiator' ? initiator : partner;
-        if (!actor) continue;
-        const targetActor =
-          rule.targetRole === 'initiator' ? initiator : rule.targetRole === 'partner' ? partner : initiator;
-        if (!targetActor) continue;
-
-        const targetPos = resolveSemanticAnchor(
-          targetActor,
-          rule.targetAnchor,
-          rule.targetRole === 'pair' ? partner : null,
-        );
-
-        if (rule.heightOffset) {
-          targetPos.y += rule.heightOffset;
+          applyHeadContactPosture(partner, effPartTaller, effInitTaller, -1, true);
         }
 
-        if (rule.oscillate) {
-          const s = Math.sin(elapsedSec * Math.PI * 2 * rule.oscillate.freqHz);
-          const yaw = actor.root.rotation.y;
-          const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-          const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-          targetPos
-            .addScaledVector(left, rule.oscillate.amp[0] * s)
-            .addScaledVector(new THREE.Vector3(0, 1, 0), rule.oscillate.amp[1] * s)
-            .addScaledVector(fwd, rule.oscillate.amp[2] * s);
-        }
-
-        let poleWorldPos: THREE.Vector3 | undefined;
-        if (rule.poleOffset) {
-          const yaw = actor.root.rotation.y;
-          const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-          const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-          const shoulderBone = rule.limb === 'leftArm' ? actor.bones.LeftArm : actor.bones.RightArm;
-          poleWorldPos = new THREE.Vector3();
-          if (shoulderBone) {
-            shoulderBone.getWorldPosition(poleWorldPos);
-          } else {
-            poleWorldPos.copy(actor.root.position).setY(actor.heightMeters * 0.78);
+        // Close any remaining horizontal gap strictly along the pair's facing axis
+        // with per-actor speed capped <= MAX_FINE_ROOT_SPEED_MPS to prevent ice-skating.
+        const axisDx = partner.root.position.x - initiator.root.position.x;
+        const axisDz = partner.root.position.z - initiator.root.position.z;
+        const rootDist = Math.hypot(axisDx, axisDz);
+        if (rootDist > 0.175) {
+          initiator.root.updateMatrixWorld(true);
+          partner.root.updateMatrixWorld(true);
+          const updatedTarget = resolveSemanticAnchor(partner, activeHeadTarget, null);
+          const updatedSelf = resolveSemanticAnchor(initiator, selfAnchor, null);
+          const nx = axisDx / rootDist;
+          const nz = axisDz / rootDist;
+          const forwardGap =
+            (updatedTarget.x - updatedSelf.x) * nx + (updatedTarget.z - updatedSelf.z) * nz;
+          if (forwardGap > 0.008) {
+            const halfStep = Math.min(
+              forwardGap * 0.38,
+              (rootDist - 0.16) * 0.5,
+              MAX_FINE_ROOT_SPEED_MPS * safeDt,
+            );
+            initiator.root.position.x += nx * halfStep;
+            initiator.root.position.z += nz * halfStep;
+            partner.root.position.x -= nx * halfStep;
+            partner.root.position.z -= nz * halfStep;
           }
-          poleWorldPos
-            .addScaledVector(left, rule.poleOffset[0])
-            .addScaledVector(new THREE.Vector3(0, 1, 0), rule.poleOffset[1])
-            .addScaledVector(fwd, rule.poleOffset[2]);
         }
+      }
 
-        solveLimbTwoBoneIK(actor, rule.limb, targetPos, {
-          poleWorldPos,
-          blend: rule.blend ?? 0.85,
-        });
+      // 2) Compose limbs across all active specs without fighting over the same limb channel.
+      const claimedLimbs = new Set<string>();
+      const orderedSpecs =
+        hasKiss && hasHug
+          ? [
+              ...activeSpecs.filter((s) => s.id === 'hug'),
+              ...activeSpecs.filter((s) => s.id !== 'hug'),
+            ]
+          : activeSpecs;
 
-        // Soften fingers on hands participating in contact so palms never look rigidly flat
-        if (rule.limb === 'leftArm' || rule.limb === 'rightArm') {
-          this.applySoftFingerCurl(actor, rule.limb === 'leftArm' ? 'left' : 'right', deltaSec);
+      for (const spec of orderedSpecs) {
+        for (const rule of spec.limbs) {
+          const channelKey = `${rule.actorRole}:${rule.limb}`;
+          if (claimedLimbs.has(channelKey)) continue;
+          claimedLimbs.add(channelKey);
+
+          const actor = rule.actorRole === 'initiator' ? initiator : partner;
+          if (!actor) continue;
+          const targetActor =
+            rule.targetRole === 'initiator'
+              ? initiator
+              : rule.targetRole === 'partner'
+                ? partner
+                : initiator;
+          if (!targetActor) continue;
+
+          const targetPos = resolveSemanticAnchor(
+            targetActor,
+            rule.targetAnchor,
+            rule.targetRole === 'pair' ? partner : null,
+          );
+
+          if (rule.heightOffset) {
+            targetPos.y += rule.heightOffset;
+          }
+
+          if (rule.oscillate) {
+            const s = Math.sin(elapsedSec * Math.PI * 2 * rule.oscillate.freqHz);
+            const yaw = actor.root.rotation.y;
+            const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+            const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+            targetPos
+              .addScaledVector(left, rule.oscillate.amp[0] * s)
+              .addScaledVector(new THREE.Vector3(0, 1, 0), rule.oscillate.amp[1] * s)
+              .addScaledVector(fwd, rule.oscillate.amp[2] * s);
+          }
+
+          let poleWorldPos: THREE.Vector3 | undefined;
+          if (rule.poleOffset) {
+            const yaw = actor.root.rotation.y;
+            const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+            const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+            const shoulderBone = rule.limb === 'leftArm' ? actor.bones.LeftArm : actor.bones.RightArm;
+            poleWorldPos = new THREE.Vector3();
+            if (shoulderBone) {
+              shoulderBone.getWorldPosition(poleWorldPos);
+            } else {
+              poleWorldPos.copy(actor.root.position).setY(actor.heightMeters * 0.78);
+            }
+            poleWorldPos
+              .addScaledVector(left, rule.poleOffset[0])
+              .addScaledVector(new THREE.Vector3(0, 1, 0), rule.poleOffset[1])
+              .addScaledVector(fwd, rule.poleOffset[2]);
+          }
+
+          const aimPalm =
+            (rule.limb === 'leftArm' || rule.limb === 'rightArm') &&
+            PALM_AIM_ANCHORS.has(rule.targetAnchor);
+          this.solveLimbWithPalmIK(actor, rule.limb, targetPos, poleWorldPos, rule.blend ?? 0.85, aimPalm);
+
+          if (rule.limb === 'leftArm') {
+            markDriven(actor, 'LeftArm', 'LeftForeArm', 'LeftHand');
+            this.applySoftFingerCurl(actor, 'left', safeDt);
+          } else if (rule.limb === 'rightArm') {
+            markDriven(actor, 'RightArm', 'RightForeArm', 'RightHand');
+            this.applySoftFingerCurl(actor, 'right', safeDt);
+          } else if (rule.limb === 'leftLeg') {
+            markDriven(actor, 'LeftUpLeg', 'LeftLeg');
+          } else {
+            markDriven(actor, 'RightUpLeg', 'RightLeg');
+          }
         }
       }
     }
 
-    return true;
+    // 3) Relax any previously driven bones that are no longer driven this frame back to rest pose.
+    const relaxingA = this.relaxUndrivenBones(initiator, drivenThisFrameA, safeDt);
+    const relaxingB = partner ? this.relaxUndrivenBones(partner, drivenThisFrameB, safeDt) : false;
+
+    // 4) Enforce energy-class angular velocity cap on every tracked bone relative to pre-update pose.
+    this.clampActorAngularVelocities(initiator, this.savedQuatsA, maxDegPerSec, safeDt);
+    if (partner) {
+      this.clampActorAngularVelocities(partner, this.savedQuatsB, maxDegPerSec, safeDt);
+    }
+
+    return hasActive || relaxingA || relaxingB;
+  }
+
+  private snapshotActorBones(
+    actor: ActorRig,
+    out: Map<CanonicalBoneName, THREE.Quaternion>,
+  ): void {
+    out.clear();
+    for (const name of TRACKED_CONTACT_BONES) {
+      const bone = actor.bones[name];
+      if (bone) {
+        out.set(name, bone.quaternion.clone());
+      }
+    }
+  }
+
+  private clampActorAngularVelocities(
+    actor: ActorRig,
+    saved: Map<CanonicalBoneName, THREE.Quaternion>,
+    maxDegPerSec: number,
+    deltaSec: number,
+  ): void {
+    for (const [name, prevQ] of saved) {
+      const bone = actor.bones[name];
+      if (bone) {
+        clampBoneAngularVelocity(bone, prevQ, maxDegPerSec, deltaSec);
+      }
+    }
+  }
+
+  private relaxUndrivenBones(
+    actor: ActorRig,
+    drivenThisFrame: Set<CanonicalBoneName>,
+    deltaSec: number,
+  ): boolean {
+    const tracked = this.drivenBones.get(actor);
+    if (!tracked || tracked.size === 0) return false;
+    const cal = calibrateRig(actor);
+    const alpha = dampAlpha(6.0, deltaSec);
+    let stillRelaxing = false;
+    const remaining: CanonicalBoneName[] = [];
+
+    for (const name of tracked) {
+      if (drivenThisFrame.has(name)) {
+        remaining.push(name);
+        continue;
+      }
+      const bone = actor.bones[name];
+      const restQ = cal.restQuats.get(name);
+      if (!bone || !restQ) continue;
+
+      if (bone.quaternion.angleTo(restQ) <= REST_SNAP_EPS_RAD) {
+        bone.quaternion.copy(restQ);
+        continue;
+      }
+      bone.quaternion.slerp(restQ, alpha);
+      stillRelaxing = true;
+      remaining.push(name);
+    }
+
+    if (remaining.length === 0) {
+      this.drivenBones.delete(actor);
+    } else {
+      tracked.clear();
+      for (const name of remaining) tracked.add(name);
+    }
+    return stillRelaxing;
+  }
+
+  private solveLimbWithPalmIK(
+    actor: ActorRig,
+    limb: LimbId,
+    targetWorldPos: THREE.Vector3,
+    poleWorldPos: THREE.Vector3 | undefined,
+    blend: number,
+    aimPalm: boolean,
+  ): void {
+    const isArm = limb === 'leftArm' || limb === 'rightArm';
+    if (!isArm || !aimPalm) {
+      solveLimbTwoBoneIK(actor, limb, targetWorldPos, { poleWorldPos, blend });
+      solveLimbTwoBoneIK(actor, limb, targetWorldPos, { poleWorldPos, blend });
+      return;
+    }
+
+    const side: 'left' | 'right' = limb === 'leftArm' ? 'left' : 'right';
+    const handBone = side === 'left' ? actor.bones.LeftHand : actor.bones.RightHand;
+    const upperBone = side === 'left' ? actor.bones.LeftArm : actor.bones.RightArm;
+    const scale = Math.max(0.7, Math.min(1.4, actor.heightMeters / 1.7));
+    const maxPalmOffset = 0.06 * scale;
+    const palmVec = new THREE.Vector3();
+    const wristVec = new THREE.Vector3();
+    const shoulderVec = new THREE.Vector3();
+    const iterTarget = targetWorldPos.clone();
+
+    // First iteration: pull wrist back along shoulder -> target by clamped palm offset so we never
+    // pull the wrist downward/backward into the actor's own torso cylinder on early frames.
+    if (upperBone) {
+      upperBone.getWorldPosition(shoulderVec);
+      const dir = targetWorldPos.clone().sub(shoulderVec);
+      if (dir.lengthSq() > 1e-6) {
+        iterTarget.addScaledVector(dir.normalize(), -maxPalmOffset);
+      }
+    }
+    solveLimbTwoBoneIK(actor, limb, iterTarget, { poleWorldPos, blend });
+
+    // Second iteration: refine wrist target using updated palm vector (clamped to maxPalmOffset).
+    if (handBone) {
+      actor.root.updateMatrixWorld(true);
+      computePalmWorldPos(actor, side, palmVec);
+      handBone.getWorldPosition(wristVec);
+      const err = palmVec.sub(wristVec);
+      if (err.length() > maxPalmOffset) {
+        err.setLength(maxPalmOffset);
+      }
+      iterTarget.copy(targetWorldPos).sub(err);
+      solveLimbTwoBoneIK(actor, limb, iterTarget, { poleWorldPos, blend });
+    }
   }
 
   private applySoftFingerCurl(actor: ActorRig, side: 'left' | 'right', deltaSec: number): void {

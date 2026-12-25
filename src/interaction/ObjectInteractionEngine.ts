@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import type { ActorRig } from '../types/actor';
 import { getDefaultLimbPoleWorld, solveLimbTwoBoneIK } from './TwoBoneIKSolver';
+import {
+  calibrateRig,
+  clampBoneAngularVelocity,
+  computePalmWorldPos,
+  dampAlpha,
+  getMaxAngularVelocityDegPerSec,
+} from '../animation/RigFrame';
 
 export type SceneObjectKind = 'cup' | 'ball' | 'book' | 'phone';
 
@@ -91,34 +98,22 @@ const _tmpDir = new THREE.Vector3();
 const _tmpLeftFootPlant = new THREE.Vector3();
 const _tmpRightFootRest = new THREE.Vector3();
 const _tmpCarryPos = new THREE.Vector3();
+const _tmpPalm = new THREE.Vector3();
+const _tmpGazeEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+const _tmpGazeQ = new THREE.Quaternion();
 
 const GRAVITY = 9.81;
 const DEFAULT_GRASP_RADIUS = 0.09;
-const MAX_ARM_DEG_PER_SEC = 420;
 const MAX_LEG_DEG_PER_SEC = 450;
 
 const _savedArmQ = new THREE.Quaternion();
 const _savedForeArmQ = new THREE.Quaternion();
+const _savedNeckQ = new THREE.Quaternion();
+const _savedHeadQ = new THREE.Quaternion();
 const _savedLeftUpLegQ = new THREE.Quaternion();
 const _savedLeftLegQ = new THREE.Quaternion();
 const _savedRightUpLegQ = new THREE.Quaternion();
 const _savedRightLegQ = new THREE.Quaternion();
-const _targetBoneQ = new THREE.Quaternion();
-
-function clampBoneAngularDelta(
-  bone: THREE.Bone | undefined,
-  prevQuat: THREE.Quaternion,
-  maxRad: number,
-): void {
-  if (!bone) return;
-  const angle = prevQuat.angleTo(bone.quaternion);
-  if (angle > maxRad && angle > 1e-6) {
-    // Copy target first to avoid Three.js slerpQuaternions aliasing `this === qb`.
-    _targetBoneQ.copy(bone.quaternion);
-    bone.quaternion.slerpQuaternions(prevQuat, _targetBoneQ, maxRad / angle);
-    bone.updateMatrixWorld(true);
-  }
-}
 
 function getActorBasis(actor: ActorRig) {
   const yaw = actor.root.rotation.y;
@@ -276,6 +271,8 @@ export class ObjectInteractionEngine {
   ): void {
     const safeDt = Math.max(0.001, Math.min(0.05, dt));
     const graspRadius = options.graspRadius ?? DEFAULT_GRASP_RADIUS;
+    const cal = calibrateRig(actor);
+    const maxConvDegPerSec = getMaxAngularVelocityDegPerSec('conversational');
     actor.root.updateMatrixWorld(true);
 
     const { fwd, left, up, scale } = getActorBasis(actor);
@@ -340,7 +337,7 @@ export class ObjectInteractionEngine {
           _tmpGoal.copy(object.position);
         }
 
-        const smooth = 1 - Math.exp(-5.0 * safeDt);
+        const smooth = dampAlpha(5.0, safeDt);
         this.currentHandTarget.lerp(_tmpGoal, smooth);
 
         _savedArmQ.copy(actor.bones.RightArm!.quaternion);
@@ -350,12 +347,11 @@ export class ObjectInteractionEngine {
           poleWorldPos: _tmpPole,
           blend: smoothBlend * 0.92,
         });
-        const maxArmRad = THREE.MathUtils.degToRad(MAX_ARM_DEG_PER_SEC * safeDt);
-        clampBoneAngularDelta(actor.bones.RightArm, _savedArmQ, maxArmRad);
-        clampBoneAngularDelta(actor.bones.RightForeArm, _savedForeArmQ, maxArmRad);
+        clampBoneAngularVelocity(actor.bones.RightArm, _savedArmQ, maxConvDegPerSec, safeDt);
+        clampBoneAngularVelocity(actor.bones.RightForeArm, _savedForeArmQ, maxConvDegPerSec, safeDt);
 
-        rightHand.getWorldPosition(_tmpHand);
-        const distToObj = _tmpHand.distanceTo(object.position);
+        computePalmWorldPos(actor, 'right', _tmpPalm);
+        const distToObj = _tmpPalm.distanceTo(object.position);
         if (object.heldBy === null && distToObj <= graspRadius) {
           object.heldBy = actor.actorId;
           object.velocity.set(0, 0, 0);
@@ -372,13 +368,12 @@ export class ObjectInteractionEngine {
         this.fingerCurl = THREE.MathUtils.lerp(
           this.fingerCurl,
           targetCurl,
-          1 - Math.exp(-6.0 * safeDt),
+          dampAlpha(6.0, safeDt),
         );
         applySoftRightFingerCurl(actor, this.fingerCurl);
 
         if (object.heldBy === actor.actorId) {
-          // Offset held object outward from wrist bone toward palm center so hand wraps around it
-          object.position.copy(_tmpHand).addScaledVector(fwd, object.radius * 0.85);
+          object.position.copy(_tmpPalm);
           object.velocity.set(0, 0, 0);
         }
       }
@@ -400,7 +395,7 @@ export class ObjectInteractionEngine {
           _tmpGoal.copy(object.position);
         }
 
-        const smooth = 1 - Math.exp(-3.2 * safeDt);
+        const smooth = dampAlpha(3.2, safeDt);
         this.currentHandTarget.lerp(_tmpGoal, smooth);
 
         _savedArmQ.copy(actor.bones.RightArm!.quaternion);
@@ -410,12 +405,11 @@ export class ObjectInteractionEngine {
           poleWorldPos: _tmpPole,
           blend: smoothBlend * 0.92,
         });
-        const maxArmRad = THREE.MathUtils.degToRad(MAX_ARM_DEG_PER_SEC * safeDt);
-        clampBoneAngularDelta(actor.bones.RightArm, _savedArmQ, maxArmRad);
-        clampBoneAngularDelta(actor.bones.RightForeArm, _savedForeArmQ, maxArmRad);
+        clampBoneAngularVelocity(actor.bones.RightArm, _savedArmQ, maxConvDegPerSec, safeDt);
+        clampBoneAngularVelocity(actor.bones.RightForeArm, _savedForeArmQ, maxConvDegPerSec, safeDt);
 
-        rightHand.getWorldPosition(_tmpHand);
-        if (object.heldBy === null && _tmpHand.distanceTo(object.position) <= graspRadius) {
+        computePalmWorldPos(actor, 'right', _tmpPalm);
+        if (object.heldBy === null && _tmpPalm.distanceTo(object.position) <= graspRadius) {
           object.heldBy = actor.actorId;
           object.velocity.set(0, 0, 0);
         }
@@ -424,13 +418,12 @@ export class ObjectInteractionEngine {
         this.fingerCurl = THREE.MathUtils.lerp(
           this.fingerCurl,
           targetCurl,
-          1 - Math.exp(-6.0 * safeDt),
+          dampAlpha(6.0, safeDt),
         );
         applySoftRightFingerCurl(actor, this.fingerCurl);
 
         if (object.heldBy === actor.actorId) {
-          // Offset held object outward from wrist bone toward palm center so hand wraps around it
-          object.position.copy(_tmpHand).addScaledVector(fwd, object.radius * 0.85);
+          object.position.copy(_tmpPalm);
           object.velocity.set(0, 0, 0);
         }
       }
@@ -445,17 +438,21 @@ export class ObjectInteractionEngine {
           .addScaledVector(up, 0.78 * scale);
 
       if (rightHand) {
+        rightHand.getWorldPosition(_tmpHand);
+        computePalmWorldPos(actor, 'right', _tmpPalm);
+
         if (!this.placed) {
           _tmpGoal.copy(surface);
         } else {
-          // Slightly retract hand upward and back after releasing the cup.
+          // Keep the palm hovering gently right above the released cup instead of retracting far away.
           _tmpGoal
             .copy(surface)
-            .addScaledVector(up, 0.08 * scale)
-            .addScaledVector(fwd, -0.06 * scale);
+            .addScaledVector(up, 0.018 * scale)
+            .sub(_tmpPalm)
+            .add(_tmpHand);
         }
 
-        const smooth = 1 - Math.exp(-4.0 * safeDt);
+        const smooth = dampAlpha(4.0, safeDt);
         this.currentHandTarget.lerp(_tmpGoal, smooth);
 
         _savedArmQ.copy(actor.bones.RightArm!.quaternion);
@@ -465,16 +462,15 @@ export class ObjectInteractionEngine {
           poleWorldPos: _tmpPole,
           blend: smoothBlend * 0.9,
         });
-        const maxArmRad = THREE.MathUtils.degToRad(MAX_ARM_DEG_PER_SEC * safeDt);
-        clampBoneAngularDelta(actor.bones.RightArm, _savedArmQ, maxArmRad);
-        clampBoneAngularDelta(actor.bones.RightForeArm, _savedForeArmQ, maxArmRad);
+        clampBoneAngularVelocity(actor.bones.RightArm, _savedArmQ, maxConvDegPerSec, safeDt);
+        clampBoneAngularVelocity(actor.bones.RightForeArm, _savedForeArmQ, maxConvDegPerSec, safeDt);
 
-        rightHand.getWorldPosition(_tmpHand);
+        computePalmWorldPos(actor, 'right', _tmpPalm);
         if (object.heldBy === actor.actorId) {
-          object.position.copy(_tmpHand);
+          object.position.copy(_tmpPalm);
           object.velocity.set(0, 0, 0);
 
-          const distToSurface = _tmpHand.distanceTo(surface);
+          const distToSurface = _tmpPalm.distanceTo(surface);
           if (distToSurface <= 0.045 || (this.elapsedInAction >= 0.95 && distToSurface <= 0.09)) {
             object.heldBy = null;
             object.position.copy(surface);
@@ -487,7 +483,7 @@ export class ObjectInteractionEngine {
         this.fingerCurl = THREE.MathUtils.lerp(
           this.fingerCurl,
           targetCurl,
-          1 - Math.exp(-6.0 * safeDt),
+          dampAlpha(6.0, safeDt),
         );
         applySoftRightFingerCurl(actor, this.fingerCurl);
       }
@@ -500,16 +496,15 @@ export class ObjectInteractionEngine {
         .addScaledVector(fwd, 0.03 * scale);
       _tmpLeftFootPlant.y = groundFootY;
 
-      this.currentLeftFootTarget.lerp(_tmpLeftFootPlant, 1 - Math.exp(-8.0 * safeDt));
+      this.currentLeftFootTarget.lerp(_tmpLeftFootPlant, dampAlpha(8.0, safeDt));
       if (actor.bones.LeftUpLeg) _savedLeftUpLegQ.copy(actor.bones.LeftUpLeg.quaternion);
       if (actor.bones.LeftLeg) _savedLeftLegQ.copy(actor.bones.LeftLeg.quaternion);
       solveLimbTwoBoneIK(actor, 'leftLeg', this.currentLeftFootTarget, {
         poleWorldPos: getDefaultLimbPoleWorld(actor, 'leftLeg'),
         blend: smoothBlend * 0.95,
       });
-      const maxLegRad = THREE.MathUtils.degToRad(MAX_LEG_DEG_PER_SEC * safeDt);
-      clampBoneAngularDelta(actor.bones.LeftUpLeg, _savedLeftUpLegQ, maxLegRad);
-      clampBoneAngularDelta(actor.bones.LeftLeg, _savedLeftLegQ, maxLegRad);
+      clampBoneAngularVelocity(actor.bones.LeftUpLeg, _savedLeftUpLegQ, MAX_LEG_DEG_PER_SEC, safeDt);
+      clampBoneAngularVelocity(actor.bones.LeftLeg, _savedLeftLegQ, MAX_LEG_DEG_PER_SEC, safeDt);
 
       // 2) Swing right foot through smooth wind-up -> strike -> follow-through -> return.
       _tmpRightFootRest
@@ -542,15 +537,15 @@ export class ObjectInteractionEngine {
       }
 
       const legRate = t >= 0.42 && t < 0.78 ? 7.5 : 5.0;
-      this.currentRightFootTarget.lerp(_tmpGoal, 1 - Math.exp(-legRate * safeDt));
+      this.currentRightFootTarget.lerp(_tmpGoal, dampAlpha(legRate, safeDt));
       if (actor.bones.RightUpLeg) _savedRightUpLegQ.copy(actor.bones.RightUpLeg.quaternion);
       if (actor.bones.RightLeg) _savedRightLegQ.copy(actor.bones.RightLeg.quaternion);
       solveLimbTwoBoneIK(actor, 'rightLeg', this.currentRightFootTarget, {
         poleWorldPos: getDefaultLimbPoleWorld(actor, 'rightLeg'),
         blend: smoothBlend * 0.95,
       });
-      clampBoneAngularDelta(actor.bones.RightUpLeg, _savedRightUpLegQ, maxLegRad);
-      clampBoneAngularDelta(actor.bones.RightLeg, _savedRightLegQ, maxLegRad);
+      clampBoneAngularVelocity(actor.bones.RightUpLeg, _savedRightUpLegQ, MAX_LEG_DEG_PER_SEC, safeDt);
+      clampBoneAngularVelocity(actor.bones.RightLeg, _savedRightLegQ, MAX_LEG_DEG_PER_SEC, safeDt);
 
       if (actor.bones.RightFoot) {
         actor.bones.RightFoot.getWorldPosition(_tmpFoot);
@@ -592,19 +587,22 @@ export class ObjectInteractionEngine {
       while (relYaw > Math.PI) relYaw -= Math.PI * 2;
       while (relYaw < -Math.PI) relYaw += Math.PI * 2;
       relYaw = THREE.MathUtils.clamp(relYaw, -0.75, 0.75);
-      // Three-VRM normalized bone space after rotateVRM0: NEGATIVE X looks down, POSITIVE X looks up
-      const pitch = THREE.MathUtils.clamp(Math.atan2(dy, horiz), -0.42, 0.32);
-      const gazeAlpha = 1 - Math.exp(-6.0 * safeDt);
+      // Calibrated pitch sign works identically across standard and sign-inverted rigs.
+      const pitchUp = THREE.MathUtils.clamp(Math.atan2(dy, horiz), -0.42, 0.32);
+      const pitchDown = -pitchUp;
+      const gazeAlpha = dampAlpha(6.0, safeDt);
       if (actor.bones.Neck) {
-        actor.bones.Neck.quaternion.slerp(
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.35, relYaw * 0.45, 0)),
-          gazeAlpha,
-        );
+        _savedNeckQ.copy(actor.bones.Neck.quaternion);
+        _tmpGazeEuler.set(pitchDown * 0.35 * cal.signs.neckFwdX, relYaw * 0.45, 0, 'XYZ');
+        _tmpGazeQ.setFromEuler(_tmpGazeEuler);
+        actor.bones.Neck.quaternion.slerp(_tmpGazeQ, gazeAlpha);
+        clampBoneAngularVelocity(actor.bones.Neck, _savedNeckQ, maxConvDegPerSec, safeDt);
       }
-      actor.bones.Head.quaternion.slerp(
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.65, relYaw * 0.55, 0)),
-        gazeAlpha,
-      );
+      _savedHeadQ.copy(actor.bones.Head.quaternion);
+      _tmpGazeEuler.set(pitchDown * 0.65 * cal.signs.headDownX, relYaw * 0.55, 0, 'XYZ');
+      _tmpGazeQ.setFromEuler(_tmpGazeEuler);
+      actor.bones.Head.quaternion.slerp(_tmpGazeQ, gazeAlpha);
+      clampBoneAngularVelocity(actor.bones.Head, _savedHeadQ, maxConvDegPerSec, safeDt);
     }
 
     // Step object physics whenever the object is not held.
