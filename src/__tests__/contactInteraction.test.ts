@@ -161,4 +161,13 @@ describe('TwoBoneIKSolver & ContactInteractionEngine', () => {
     expect(engine.update(maya, null, 0.5, 0.05)).toBe(true);
     expect(maya.bones.RightUpLeg!.quaternion.equals(beforeLeg)).toBe(false);
   });
+
+  it('lowers allowed personal space separation during close contact hug', () => {
+    const engine = new ContactInteractionEngine();
+    expect(engine.getMinSeparationDistance()).toBeNull();
+    engine.setInteraction('hug');
+    const minHugDist = engine.getMinSeparationDistance();
+    expect(minHugDist).not.toBeNull();
+    expect(minHugDist!).toBeLessThan(0.45);
+  });
 });

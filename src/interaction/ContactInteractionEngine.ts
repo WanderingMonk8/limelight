@@ -12,6 +12,8 @@ export type SemanticAnchorName =
   | 'top_of_head'
   | 'shoulder_left'
   | 'shoulder_right'
+  | 'upper_back_left'
+  | 'upper_back_right'
   | 'chest'
   | 'waist'
   | 'foot_left'
@@ -39,6 +41,10 @@ export interface LimbContactRule {
   targetRole: 'initiator' | 'partner' | 'pair';
   /** Optional oscillation/stroke offset in meters `[xSide, yUp, zForward]`. */
   oscillate?: { amp: [number, number, number]; freqHz: number };
+  /** Optional world-relative elbow/knee pole offset `[xLeft, yUp, zForward]` in meters. */
+  poleOffset?: [number, number, number];
+  /** Optional vertical height tweak in meters (e.g. stagger hugging arms). */
+  heightOffset?: number;
   blend?: number;
 }
 
@@ -171,37 +177,45 @@ export const CONTACT_INTERACTION_SPECS: Record<ContactInteractionId, ContactInte
   },
   hug: {
     id: 'hug',
-    distance: 0.44,
+    distance: 0.34,
     facing: 'face_each_other',
     requiresPartner: true,
     limbs: [
       {
         actorRole: 'initiator',
         limb: 'leftArm',
-        targetAnchor: 'shoulder_right',
+        targetAnchor: 'upper_back_right',
         targetRole: 'partner',
-        blend: 0.78,
+        poleOffset: [0.55, -0.05, 0.12],
+        heightOffset: 0.04,
+        blend: 0.88,
       },
       {
         actorRole: 'initiator',
         limb: 'rightArm',
-        targetAnchor: 'shoulder_left',
+        targetAnchor: 'upper_back_left',
         targetRole: 'partner',
-        blend: 0.78,
+        poleOffset: [-0.55, -0.05, 0.12],
+        heightOffset: 0.04,
+        blend: 0.88,
       },
       {
         actorRole: 'partner',
         limb: 'leftArm',
-        targetAnchor: 'shoulder_right',
+        targetAnchor: 'upper_back_right',
         targetRole: 'initiator',
-        blend: 0.78,
+        poleOffset: [0.55, -0.22, 0.12],
+        heightOffset: -0.08,
+        blend: 0.88,
       },
       {
         actorRole: 'partner',
         limb: 'rightArm',
-        targetAnchor: 'shoulder_left',
+        targetAnchor: 'upper_back_left',
         targetRole: 'initiator',
-        blend: 0.78,
+        poleOffset: [-0.55, -0.22, 0.12],
+        heightOffset: -0.08,
+        blend: 0.88,
       },
     ],
   },
@@ -331,6 +345,16 @@ export function resolveSemanticAnchor(
       return bonePos('LeftArm', 0.82).addScaledVector(up, 0.04 * scale);
     case 'shoulder_right':
       return bonePos('RightArm', 0.82).addScaledVector(up, 0.04 * scale);
+    case 'upper_back_left':
+      return bonePos('Chest', 0.74)
+        .addScaledVector(left, 0.13 * scale)
+        .addScaledVector(fwd, -0.14 * scale)
+        .addScaledVector(up, 0.05 * scale);
+    case 'upper_back_right':
+      return bonePos('Chest', 0.74)
+        .addScaledVector(left, -0.13 * scale)
+        .addScaledVector(fwd, -0.14 * scale)
+        .addScaledVector(up, 0.05 * scale);
     case 'chest':
       return bonePos('Chest', 0.72).addScaledVector(fwd, 0.11 * scale);
     case 'waist':
@@ -382,6 +406,17 @@ export class ContactInteractionEngine {
     return this.activeId;
   }
 
+  /**
+   * Returns the desired interpersonal separation distance for the active contact
+   * interaction (e.g. `0.34m` for `hug`, `0.46m` for `forehead_touch`), or `null`
+   * when no paired spacing rule is active.
+   */
+  getMinSeparationDistance(): number | null {
+    if (!this.activeId) return null;
+    const spec = CONTACT_INTERACTION_SPECS[this.activeId];
+    return spec?.distance ?? null;
+  }
+
   update(
     initiator: ActorRig,
     partner: ActorRig | null,
@@ -427,6 +462,10 @@ export class ContactInteractionEngine {
         rule.targetRole === 'pair' ? partner : null,
       );
 
+      if (rule.heightOffset) {
+        targetPos.y += rule.heightOffset;
+      }
+
       if (rule.oscillate) {
         const s = Math.sin(elapsedSec * Math.PI * 2 * rule.oscillate.freqHz);
         const yaw = actor.root.rotation.y;
@@ -438,7 +477,28 @@ export class ContactInteractionEngine {
           .addScaledVector(fwd, rule.oscillate.amp[2] * s);
       }
 
-      solveLimbTwoBoneIK(actor, rule.limb, targetPos, { blend: rule.blend ?? 0.85 });
+      let poleWorldPos: THREE.Vector3 | undefined;
+      if (rule.poleOffset) {
+        const yaw = actor.root.rotation.y;
+        const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+        const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        const shoulderBone = rule.limb === 'leftArm' ? actor.bones.LeftArm : actor.bones.RightArm;
+        poleWorldPos = new THREE.Vector3();
+        if (shoulderBone) {
+          shoulderBone.getWorldPosition(poleWorldPos);
+        } else {
+          poleWorldPos.copy(actor.root.position).setY(actor.heightMeters * 0.78);
+        }
+        poleWorldPos
+          .addScaledVector(left, rule.poleOffset[0])
+          .addScaledVector(new THREE.Vector3(0, 1, 0), rule.poleOffset[1])
+          .addScaledVector(fwd, rule.poleOffset[2]);
+      }
+
+      solveLimbTwoBoneIK(actor, rule.limb, targetPos, {
+        poleWorldPos,
+        blend: rule.blend ?? 0.85,
+      });
     }
 
     return true;
