@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ProceduralPoseController } from '../animation/ProceduralPoseController';
 import {
   calibrateRig,
   clampBoneAngularVelocity,
@@ -1102,6 +1103,16 @@ export class ContactInteractionEngine {
 
       for (const spec of orderedSpecs) {
         for (const rule of spec.limbs) {
+          // During a hand kiss, don't force the initiator's right arm into the partner's cheek
+          // (where elbow geometry brushes the torso capsule); keep it clear/relaxed instead.
+          if (
+            spec.id === 'kiss' &&
+            this.kissTarget === 'palm_left' &&
+            rule.actorRole === 'initiator' &&
+            rule.limb === 'rightArm'
+          ) {
+            continue;
+          }
           const channelKey = `${rule.actorRole}:${rule.limb}`;
           if (claimedLimbs.has(channelKey)) continue;
           claimedLimbs.add(channelKey);
@@ -1179,7 +1190,14 @@ export class ContactInteractionEngine {
     const relaxingA = this.relaxUndrivenBones(initiator, drivenThisFrameA, safeDt);
     const relaxingB = partner ? this.relaxUndrivenBones(partner, drivenThisFrameB, safeDt) : false;
 
-    // 4) Enforce energy-class angular velocity cap on every tracked bone relative to pre-update pose.
+    // 4) Enforce self-collision & ROM limits BEFORE final energy-class slew clamping
+    // so both constraints hold simultaneously without post-update collision snaps.
+    ProceduralPoseController.enforceTorsoSelfCollision(initiator);
+    if (partner) {
+      ProceduralPoseController.enforceTorsoSelfCollision(partner);
+    }
+
+    // 5) Enforce energy-class angular velocity cap on every tracked bone relative to pre-update pose.
     this.clampActorAngularVelocities(initiator, this.savedQuatsA, maxDegPerSec, safeDt);
     if (partner) {
       this.clampActorAngularVelocities(partner, this.savedQuatsB, maxDegPerSec, safeDt);
