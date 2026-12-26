@@ -190,6 +190,12 @@
 - [ ] Create a **combat/impact gauntlet suite** (punch/block, shove/stagger, shoulder bump, prop clash, wall slide) and iterate until passing v3 criteria.
 - [ ] *(Optional future adapter)* **Rapier WASM** plugin for full rigid-body debris / active ragdoll (kept outside default bundle).
 
+### Phase B2 — Procedural 3D Rooms, Prop Library & Custom Environment Imports
+- [ ] Implement the **5-tier environment ladder** (`2D flat` → `360° GroundedSkybox` → **Procedural 3D Room** → `Authored 3D Room Template` → `User-Imported .glb Scene`).
+- [ ] Build the **`RoomRecipe` deterministic Three.js solver**: parametric shell (`rectangle`, `L_shape`, `corridor`, `nook`), materials/tints, openings (doors/windows/archways), relational furniture placement with 2D AABB footprint & doorway-clearance checks, `{ roomRecipe, seed }` persistence in `LocationRegistry`, and auto-emitted `roomBounds`, `Collider[]`, `SupportSurface[]`, and `anchors[]`.
+- [ ] Build the **3D Props Library** (IndexedDB): starter tintable pack (handhelds, furniture/surfaces, continuity/physics drops), **user-imported `.glb` props** (tags, normalized scale, `graspable` / `supportSurface` / `physicsDynamic` flags), **user-imported `.glb` environments**, and stylized primitive fallback for unknown props.
+- [ ] Feed generated/imported `SupportSurface[]` → `ObjectInteractionEngine`, `Collider[]` → `CollisionPhysicsEngine` & `CameraController` wall bounds, and named anchors → Director LLM.
+
 ### Phase C — Live Pipeline Wiring, Short-Film Mode & Polish
 - [ ] Wire Tier 1 (`DirectorService` / `CutsceneRunner`), Tier 2 (unified `MotionProvider` registry), and Tier 3 (`BodyPostureController`, `ContactInteractionEngine`, `ObjectInteractionEngine`, `SpatialChoreographyEngine`, `CollisionPhysicsEngine`) end-to-end into `LimelightController.ts` and `frontend.ts`.
 - [ ] Implement **Short-Film / Multi-Message Lookback Mode**: `lookbackMessages` (`1` default, `2–N` reel) + `includeUserMessages` toggle, per-message sequential directing with running `StageState` continuity, chained cached `custom_voice` playback (silent fallback for unvoiced user messages), chapter-pill message jump/scrub markers, and zero-cost cached replay.
