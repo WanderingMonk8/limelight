@@ -1,3 +1,10 @@
+import type { BodyMorphWeights } from '../actors/BodyMorphBaker';
+import {
+  CHARACTER_BODY_SLIDERS,
+  applySliderValuesToMorphs,
+  type ScannedCharacterCandidate,
+} from '../quickcast/CardScanner';
+
 export interface ExistingCastChoice {
   actorId: string;
   displayName: string;
@@ -10,12 +17,16 @@ export interface CharacterCreateResult {
   heightMeters: number;
   isUser: boolean;
   file: File | null;
+  referenceImageFile?: File | null;
+  bodyMorphs?: BodyMorphWeights;
 }
 
 export interface CharacterCreateModalOptions {
   /** Optional dropped/selected `.vrm` / `.glb` file. Null when creating without a file. */
   file?: File | null;
   existingCast: ExistingCastChoice[];
+  /** Optional callback invoked when the user clicks "Scan Card". */
+  onScanCard?: () => ScannedCharacterCandidate[];
   onSubmit: (result: CharacterCreateResult) => void;
   onCancel?: () => void;
 }
@@ -56,6 +67,8 @@ export class CharacterCreateModal {
   readonly root: HTMLDivElement;
   private mode: 'create' | 'replace' = 'create';
   private selectedReplaceId: string;
+  private referenceImageFile: File | null = null;
+  private bodyMorphs: BodyMorphWeights = {};
   private readonly options: CharacterCreateModalOptions;
 
   constructor(container: HTMLElement, options: CharacterCreateModalOptions) {
@@ -171,13 +184,81 @@ export class CharacterCreateModal {
 
     const userRow = document.createElement('label');
     userRow.style.cssText =
-      'display:flex;align-items:center;gap:8px;margin-bottom:12px;color:#d6dceb;font-size:11px;cursor:pointer;';
+      'display:flex;align-items:center;gap:8px;margin-bottom:10px;color:#d6dceb;font-size:11px;cursor:pointer;';
     const userCheckbox = document.createElement('input');
     userCheckbox.type = 'checkbox';
     const userText = document.createElement('span');
     userText.textContent = 'Designate as User Character (persona)';
     userRow.append(userCheckbox, userText);
     card.appendChild(userRow);
+
+    // Optional Scan Card shortcut + reference image picker
+    const toolsRow = document.createElement('div');
+    toolsRow.style.cssText = 'display:flex;gap:6px;margin-bottom:10px;';
+    if (this.options.onScanCard && this.mode === 'create') {
+      const scanBtn = document.createElement('button');
+      scanBtn.type = 'button';
+      scanBtn.textContent = 'Scan Card';
+      scanBtn.style.cssText =
+        'padding:6px 8px;border-radius:7px;border:1px solid rgba(130,168,255,0.45);background:rgba(82,122,224,0.22);color:#dbe6ff;font-size:11px;font-weight:600;cursor:pointer;';
+      scanBtn.addEventListener('click', () => {
+        const scanned = this.options.onScanCard?.() ?? [];
+        const first = scanned[0];
+        if (!first) return;
+        nameInput.value = first.displayName;
+        heightInput.value = first.profile.heightMeters.toFixed(2);
+        userCheckbox.checked = first.isUserPersona;
+        this.bodyMorphs = applySliderValuesToMorphs(this.bodyMorphs, first.profile.bodyMorphs);
+      });
+      toolsRow.appendChild(scanBtn);
+    }
+
+    const refLabel = document.createElement('label');
+    refLabel.style.cssText =
+      'flex:1;padding:6px 8px;border-radius:7px;border:1px dashed rgba(255,255,255,0.22);background:rgba(255,255,255,0.04);color:#c2cce0;font-size:11px;text-align:center;cursor:pointer;';
+    refLabel.textContent = this.referenceImageFile
+      ? `Ref: ${this.referenceImageFile.name}`
+      : 'Import Reference Image';
+    const refInput = document.createElement('input');
+    refInput.type = 'file';
+    refInput.accept = 'image/*';
+    refInput.style.display = 'none';
+    refInput.addEventListener('change', () => {
+      const picked = refInput.files?.[0] ?? null;
+      this.referenceImageFile = picked;
+      refLabel.textContent = picked ? `Ref: ${picked.name}` : 'Import Reference Image';
+    });
+    refLabel.appendChild(refInput);
+    toolsRow.appendChild(refLabel);
+    card.appendChild(toolsRow);
+
+    // Collapsible Skyrim-style body sliders
+    const details = document.createElement('details');
+    details.style.cssText = 'margin-bottom:12px;';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Body Shape Sliders';
+    summary.style.cssText = 'cursor:pointer;color:#b6c2dc;font-size:11px;font-weight:600;margin-bottom:6px;';
+    details.appendChild(summary);
+    for (const spec of CHARACTER_BODY_SLIDERS) {
+      const row = document.createElement('label');
+      row.style.cssText = 'display:grid;grid-template-columns:1fr 120px;align-items:center;gap:8px;margin-bottom:4px;font-size:10px;color:#9aa6be;';
+      const lbl = document.createElement('span');
+      lbl.textContent = spec.label;
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = String(spec.min);
+      range.max = String(spec.max);
+      range.step = String(spec.step);
+      range.value = String(this.bodyMorphs[spec.key] ?? spec.defaultValue);
+      range.addEventListener('input', () => {
+        this.bodyMorphs = applySliderValuesToMorphs(this.bodyMorphs, {
+          [spec.key]: parseFloat(range.value),
+        });
+      });
+      row.append(lbl, range);
+      details.appendChild(row);
+    }
+    card.appendChild(details);
 
     const actions = document.createElement('div');
     actions.style.cssText = 'display:flex;gap:8px;';
@@ -201,6 +282,8 @@ export class CharacterCreateModal {
           heightMeters,
           isUser: userCheckbox.checked,
           file: this.options.file ?? null,
+          referenceImageFile: this.referenceImageFile,
+          bodyMorphs: { ...this.bodyMorphs },
         });
       } else {
         const displayName = nameInput.value.trim() || `Character ${this.options.existingCast.length + 1}`;
@@ -216,6 +299,8 @@ export class CharacterCreateModal {
           heightMeters,
           isUser: userCheckbox.checked,
           file: this.options.file ?? null,
+          referenceImageFile: this.referenceImageFile,
+          bodyMorphs: { ...this.bodyMorphs },
         });
       }
     });
