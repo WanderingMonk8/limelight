@@ -48,7 +48,11 @@ import {
   inferSpatialActionFromText,
 } from './interaction/SpatialChoreographyEngine';
 import { LocationRegistry } from './spaces/LocationRegistry';
-import { buildRoomTemplate, type MountedRoom } from './spaces/RoomTemplateLoader';
+import {
+  buildProceduralRoom,
+  generateRoomRecipe,
+} from './spaces/ProceduralRoomGenerator';
+import { type MountedRoom } from './spaces/RoomTemplateLoader';
 import { inferAutoCastFromDescription, type AutoCastProfile } from './quickcast/AutoCast';
 import { applyPaletteToActor, samplePaletteFromImageUrl } from './quickcast/PaletteSampler';
 import { ReferenceGallery } from './quickcast/ReferenceGallery';
@@ -1803,10 +1807,15 @@ export class LimelightController {
         this.mountedRoom = null;
       }
       const templateId = resolution.manifest.templateId ?? 'apartment_living';
-      const room = buildRoomTemplate(templateId, {
-        wallTint: resolution.manifest.wallTint,
-        floorTint: resolution.manifest.floorTint,
-      });
+      const room = buildProceduralRoom(
+        generateRoomRecipe({
+          locationId: resolution.manifest.locationId,
+          templateId,
+          label: resolution.manifest.name,
+          wallTint: resolution.manifest.wallTint,
+          floorTint: resolution.manifest.floorTint,
+        }),
+      );
       this.stage.propsRoot.add(room.root);
       this.stage.setGridVisible(false);
       this.mountedRoom = room;
