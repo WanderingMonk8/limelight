@@ -122,10 +122,16 @@ Both tiers resolve to a unified runtime `ActorRig` interface so animations, prop
   3. **Procedural 3D Rooms (`RoomRecipe` → Deterministic Solver)** *(Unique indoor scenes)*: Director emits a compact JSON recipe (`shape`, clamped `dimensions`, `materials`, `openings[]`, `lighting`, and relational `furniture[]` rules such as `against_wall:north`, `under_window`, `facing:table_center`, `beside:bed_main`). A deterministic Three.js builder extrudes walls/floor/ceiling/baseboards/doors/windows, populates built-in **and user-imported `.glb` props** with 2D footprint collision and doorway-clearance checks, persists `{ roomRecipe, seed }` in `LocationRegistry` for exact deterministic revisits, and auto-emits `roomBounds`, `Collider[]`, `SupportSurface[]`, and named `anchors[]`.
   4. **Pre-Authored 3D Room Templates** *(Polished hero rooms for recurring settings)*: Ships **6–8** templates (`apartment_living`, `bedroom_modern`, `cafe_corner`, `bathroom_tile`, `office_desk`, `bar_lounge`) with named prop slots (`seating_main`, `table_center`, `bed_center`), tintable walls/floors, and pre-authored colliders/surfaces.
   5. **User-Imported `.glb` / `.gltf` Environments** *(IndexedDB)*: Custom complete rooms with auto-grounding (`y = 0`), optional wall bounds, and auto-detected or editable `SupportSurface[]` and named anchors.
-* **3D Props Library (Built-In + User-Imported + Fallback):**
+* **3D Props Library (Built-In + External APIs + User-Imported + Fallback):**
   * **Built-In Starter Pack** *(reusable, tintable, normalized to real-world meters)*: handhelds (cup/mug, bottle/glass, book, phone, generic prop/weapon), furniture/surfaces (table, coffee table, desk, chair, sofa, bed, counter), and continuity/physics props (ball, clothes pile, shoes pair, towel, pillow).
+  * **External 3D Prop Download APIs (Cache-First IndexedDB):**
+    * **Poly Haven API** *(100% CC0 public domain, no API key required; custom `User-Agent` header)* — high-quality `.glb`/`.gltf` props, textures, and HDRIs via `api.polyhaven.com`.
+    * **Poly Pizza API** *(free API key via `x-auth-token`; CC0 / CC-BY attribution)* — lightweight, low-poly native `.glb` props ideal for mobile WebGL budgets.
+    * **Sketchfab Download API** *(user OAuth token)* — huge catalog of `.glb`/`.gltf` props and environments.
+    * **Optional Text-to-3D Generation APIs** *(user-supplied key, async task/poll, cached in IndexedDB)*: **Meshy**, **Tripo AI**, and **Hyper3D Rodin** (direct or via aggregators like **Fal.ai** / **Replicate**).
+    * Every downloaded/generated asset is auto-normalized to real-world scale, cached locally in IndexedDB by normalized query/tag, and checked for `SupportSurface` / collider metadata so repeated scenes never re-download or re-bill.
   * **User-Imported `.glb` Props (IndexedDB):** User-editable tags, auto-normalized real-world size, and metadata flags (`graspable`, `supportSurface`, `physicsDynamic`) so the Director LLM and procedural room solver can cast them seamlessly alongside built-in props.
-  * **Graceful Fallback (and optional future Text-to-3D hook):** Unknown props fall back to tinted stylized primitives with valid colliders and `SupportSurface` heights; every prop/room feeds exact `SupportSurface[]` → `ObjectInteractionEngine`, `Collider[]` → `CollisionPhysicsEngine` & `CameraController` wall bounds, and named anchors → Director LLM.
+  * **Graceful Fallback:** Unknown props fall back to tinted stylized primitives with valid colliders and `SupportSurface` heights; every prop/room feeds exact `SupportSurface[]` → `ObjectInteractionEngine`, `Collider[]` → `CollisionPhysicsEngine` & `CameraController` wall bounds, and named anchors → Director LLM.
 * **Living Spaces (`propsPatch`):** Mid-RP room changes (dropping clothes, setting down a cup, toggling a fixture) emit incremental `propsPatch` deltas stored in `StageState`, keeping the base `LocationManifest` clean for swipes/rerolls.
 
 ---
@@ -174,10 +180,19 @@ Both tiers resolve to a unified runtime `ActorRig` interface so animations, prop
 
 ---
 
-### 3.7 Audio & Lip-Sync Bridge (`custom_voice`)
+### 3.7 Audio, Lip-Sync & Action-Synced SFX Bridge (`custom_voice`)
 Communicates with `WanderingMonk8/custom_voice` over Lumiverse's `ctx.events` bus:
-* **Limelight → `custom_voice`:** `custom_voice:play-message` (`{ messageId, skipNarrator: true, manualSegmentAdvance: true }`), `custom_voice:play-segment` (`{ messageId, index }`).
-* **`custom_voice` → Limelight:** `custom_voice:cast-updated`, `custom_voice:playback-plan`, `custom_voice:segment-start`, `custom_voice:audio-frame` (`{ speaker, rms }` at 20–30 Hz), `custom_voice:playback-end`.
+* **Limelight → `custom_voice` (Dialogue):** `custom_voice:play-message` (`{ messageId, skipNarrator: true, manualSegmentAdvance: true, disableAutoSfx: true }`), `custom_voice:play-segment` (`{ messageId, index }`).
+* **`custom_voice` → Limelight (Dialogue & Sync):** `custom_voice:cast-updated`, `custom_voice:playback-plan`, `custom_voice:segment-start`, `custom_voice:audio-frame` (`{ speaker, rms }` at 20–30 Hz), `custom_voice:playback-end`.
+* **Action-Synced Sound Effects Pipeline (Replaces Narration-Text Timing):**
+  * Because `custom_voice`'s built-in automatic SFX planner times sounds to narration text, those cues drift or misfire when Limelight suppresses narration and plays rendered cutscenes on its own clock.
+  * During Limelight playback, `disableAutoSfx: true` mutes narration-text SFX triggers; instead, Limelight's **Tier 3 engines** emit timed **`custom_voice:play-sfx`** events directly from real rendered events:
+    * **Locomotion:** foot-plant events (`footstep_wood` / `stone` / `carpet` scaled by walk/run speed & pitch-varied `0.92–1.08`).
+    * **Object interactions:** grasp, sip/gulp, surface impact (`cup_set_down` / `book_drop` scaled by landing velocity), ball kick strike (`ball_kick` / bounce).
+    * **Contacts & posture:** cloth rustle (hug, kneel, undress peak), soft brush/kiss, door open/close.
+    * **Combat / Collision (`CollisionPhysicsEngine`):** impact velocity × normal triggers hit/block/clash/stagger SFX scaled by impulse magnitude.
+  * **Ambience:** Limelight emits **`custom_voice:set-ambience`** on `new_location` / `revisit` transitions with smooth cross-fades.
+  * **Asset Reuse & Stereo Panning:** Reuses `custom_voice`'s existing sound asset cache/mixer (zero duplicate audio engine), with optional `-1..1` stereo pan computed from the acting actor's horizontal screen position.
 * **Fallback:** Silent cutscenes or `ctx.tts.speak()` if `custom_voice` is absent.
 
 ---

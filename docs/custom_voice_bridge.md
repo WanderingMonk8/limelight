@@ -11,6 +11,7 @@ Extend the existing handler options:
   messageId: string;
   skipNarrator?: boolean;          // When true, skip narrator segments (dialogue only)
   manualSegmentAdvance?: boolean;  // When true, wait for `custom_voice:play-segment` between clips
+  disableAutoSfx?: boolean;        // When true, suppress narration-text SFX timing (Limelight triggers SFX on rendered actions)
 }
 ```
 
@@ -20,6 +21,27 @@ Add a listener so Limelight can hold audio during fade-to-black scene transition
 {
   messageId: string;
   index: number;
+}
+```
+
+### 3. `custom_voice:play-sfx` & `custom_voice:set-ambience` *(Action-Synced SFX Pipeline)*
+When Limelight directs a scene, narration text is skipped and actions run on Limelight's own animation/physics timeline—so narration-timed SFX in `custom_voice` will drift or misfire. Instead, Limelight reuses `custom_voice`'s sound asset cache/mixer and triggers cues directly from rendered animation, contact, and collision events:
+```ts
+// custom_voice:play-sfx (one-shot action/impact cue)
+{
+  cueId: string;           // e.g. 'footstep_wood', 'cup_set_down', 'ball_kick', 'cloth_rustle', 'impact_punch'
+  prompt?: string;         // Optional sound description for cache lookup / generation if uncached
+  volume?: number;         // 0..1 scaled by impact velocity / energyClass
+  pitchRate?: number;      // Subtle variation (e.g. 0.92..1.08) to avoid repetitive footsteps
+  pan?: number;            // Optional -1..1 stereo pan derived from actor screen X
+}
+
+// custom_voice:set-ambience (continuous scene bed, swapped only on location/mood change)
+{
+  locationId: string;
+  mood?: string;           // e.g. 'rain_window', 'quiet_cafe', 'night_room', 'stop'
+  volume?: number;
+  fadeMs?: number;
 }
 ```
 
