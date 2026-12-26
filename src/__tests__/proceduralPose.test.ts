@@ -111,4 +111,30 @@ describe('ProceduralPoseController', () => {
     expect(rig.root.position.z).toBeGreaterThan(zBefore + 0.05);
     rig.dispose();
   });
+
+  it('preserves non-identity bind rotations (Mixamo/Humanoit/MPFB2) during ROM clamping', () => {
+    const root = new THREE.Group();
+    const hips = new THREE.Bone();
+    hips.name = 'mixamorigHips';
+    hips.quaternion.setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0, 'XYZ'));
+    const leftUpLeg = new THREE.Bone();
+    leftUpLeg.name = 'mixamorigLeftUpLeg';
+    leftUpLeg.quaternion.setFromEuler(new THREE.Euler(0, 0, Math.PI, 'XYZ'));
+    const leftLeg = new THREE.Bone();
+    leftLeg.name = 'mixamorigLeftLeg';
+    leftLeg.position.set(0, -0.45, 0);
+    leftUpLeg.add(leftLeg);
+    hips.add(leftUpLeg);
+    root.add(hips);
+
+    const rig = normalizeActorModel(root, { actorId: 'mixamo_rig', heightMeters: 1.7 });
+    const hipsRest = hips.quaternion.clone();
+    const thighRest = leftUpLeg.quaternion.clone();
+
+    ProceduralPoseController.clampAllJointLimits(rig);
+
+    expect(hips.quaternion.angleTo(hipsRest)).toBeLessThan(1e-4);
+    expect(leftUpLeg.quaternion.angleTo(thighRest)).toBeLessThan(1e-4);
+    rig.dispose();
+  });
 });

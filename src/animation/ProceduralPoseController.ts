@@ -985,76 +985,111 @@ export class ProceduralPoseController {
     options: { allowFullBodyOrientation?: boolean } = {},
   ): void {
     const tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+    const invRest = new THREE.Quaternion();
+    const deltaQ = new THREE.Quaternion();
+    const b = actor.bones;
+    const { restQuats, signs } = calibrateRig(actor);
+
+    // Clamp relative to each bone's calibrated rest quaternion so non-VRM GLB rigs
+    // (Mixamo, Humanoit, MPFB2, Unreal) with non-identity bind rotations are never twisted.
     const clampAxis = (
+      boneName: CanonicalBoneName,
       bone: THREE.Bone | undefined,
       rx: [number, number],
       ry: [number, number],
       rz: [number, number],
     ) => {
       if (!bone) return;
-      tmpEuler.setFromQuaternion(bone.quaternion, 'XYZ');
+      const restQ = restQuats.get(boneName);
+      if (restQ) {
+        invRest.copy(restQ).invert();
+        deltaQ.copy(invRest).multiply(bone.quaternion);
+      } else {
+        deltaQ.copy(bone.quaternion);
+      }
+      tmpEuler.setFromQuaternion(deltaQ, 'XYZ');
       const cx = Math.max(rx[0], Math.min(rx[1], tmpEuler.x));
       const cy = Math.max(ry[0], Math.min(ry[1], tmpEuler.y));
       const cz = Math.max(rz[0], Math.min(rz[1], tmpEuler.z));
       if (cx !== tmpEuler.x || cy !== tmpEuler.y || cz !== tmpEuler.z) {
         tmpEuler.set(cx, cy, cz, 'XYZ');
-        bone.quaternion.setFromEuler(tmpEuler);
+        deltaQ.setFromEuler(tmpEuler);
+        if (restQ) {
+          bone.quaternion.copy(restQ).multiply(deltaQ).normalize();
+        } else {
+          bone.quaternion.copy(deltaQ);
+        }
       }
     };
 
-    const b = actor.bones;
-    const { signs } = calibrateRig(actor);
     // Core torso & head (skip Hips pitch/roll clamp when lying prone/supine/side-lying)
     if (!options.allowFullBodyOrientation) {
-      clampAxis(b.Hips, [-0.35, 0.35], [-0.45, 0.45], [-0.22, 0.22]);
+      clampAxis('Hips', b.Hips, [-0.35, 0.35], [-0.45, 0.45], [-0.22, 0.22]);
     }
-    clampAxis(b.Spine, signs.spineFwdX === -1 ? [-0.38, 0.55] : [-0.55, 0.38], [-0.45, 0.45], [-0.28, 0.28]);
-    clampAxis(b.Chest, signs.chestFwdX === -1 ? [-0.36, 0.45] : [-0.45, 0.36], [-0.45, 0.45], [-0.25, 0.25]);
-    clampAxis(b.Neck, [-0.42, 0.42], [-0.65, 0.65], [-0.3, 0.3]);
-    clampAxis(b.Head, [-0.48, 0.55], [-1.05, 1.05], [-0.42, 0.42]);
+    clampAxis('Spine', b.Spine, signs.spineFwdX === -1 ? [-0.38, 0.55] : [-0.55, 0.38], [-0.45, 0.45], [-0.28, 0.28]);
+    clampAxis('Chest', b.Chest, signs.chestFwdX === -1 ? [-0.36, 0.45] : [-0.45, 0.36], [-0.45, 0.45], [-0.25, 0.25]);
+    clampAxis('Neck', b.Neck, [-0.42, 0.42], [-0.65, 0.65], [-0.3, 0.3]);
+    clampAxis('Head', b.Head, [-0.48, 0.55], [-1.05, 1.05], [-0.42, 0.42]);
 
     // Shoulders / upper arms (allow full natural reach up toward taller partner's cheek/head)
-    clampAxis(b.LeftArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
-    clampAxis(b.RightArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
+    clampAxis('LeftArm', b.LeftArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
+    clampAxis('RightArm', b.RightArm, [-1.75, 1.75], [-1.55, 1.55], [-1.75, 1.75]);
 
-    // Elbows (strictly 1-DOF hinge on Y using per-rig probed flexion sign).
+    // Elbows (strictly 1-DOF hinge on Y using per-rig probed flexion sign, relative to rest pose).
     // Use 'YXZ' Euler order so the hinge axis Y is extracted FIRST, eliminating
     // XYZ gimbal wrap when deep hug bends exceed 90° (1.57 rad)!
     const clampElbowYXZ = (
+      boneName: CanonicalBoneName,
       bone: THREE.Bone | undefined,
       ry: [number, number],
     ) => {
       if (!bone) return;
-      tmpEuler.setFromQuaternion(bone.quaternion, 'YXZ');
+      const restQ = restQuats.get(boneName);
+      if (restQ) {
+        invRest.copy(restQ).invert();
+        deltaQ.copy(invRest).multiply(bone.quaternion);
+      } else {
+        deltaQ.copy(bone.quaternion);
+      }
+      tmpEuler.setFromQuaternion(deltaQ, 'YXZ');
       const cx = Math.max(-0.55, Math.min(0.55, tmpEuler.x));
       const cy = Math.max(ry[0], Math.min(ry[1], tmpEuler.y));
       const cz = Math.max(-0.85, Math.min(0.85, tmpEuler.z));
       if (cx !== tmpEuler.x || cy !== tmpEuler.y || cz !== tmpEuler.z) {
         tmpEuler.set(cx, cy, cz, 'YXZ');
-        bone.quaternion.setFromEuler(tmpEuler);
+        deltaQ.setFromEuler(tmpEuler);
+        if (restQ) {
+          bone.quaternion.copy(restQ).multiply(deltaQ).normalize();
+        } else {
+          bone.quaternion.copy(deltaQ);
+        }
       }
     };
     clampElbowYXZ(
+      'LeftForeArm',
       b.LeftForeArm,
       signs.leftElbowBendY === -1 ? [-2.25, 0.15] : [-0.15, 2.25],
     );
     clampElbowYXZ(
+      'RightForeArm',
       b.RightForeArm,
       signs.rightElbowBendY === 1 ? [-0.15, 2.25] : [-2.25, 0.15],
     );
 
     // Wrists / hands (prevent impossible palm flips/twists)
-    clampAxis(b.LeftHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
-    clampAxis(b.RightHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
+    clampAxis('LeftHand', b.LeftHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
+    clampAxis('RightHand', b.RightHand, [-0.75, 0.75], [-0.55, 0.55], [-0.45, 0.45]);
 
     // Legs / hips (thigh — calibrated per rig so forward flexion always works on VRM 0.x & 1.0)
     clampAxis(
+      'LeftUpLeg',
       b.LeftUpLeg,
       signs.leftThighFwdX === -1 ? [-1.65, 0.55] : [-0.55, 1.65],
       [-0.55, 0.55],
       [-0.45, 0.45],
     );
     clampAxis(
+      'RightUpLeg',
       b.RightUpLeg,
       signs.rightThighFwdX === -1 ? [-1.65, 0.55] : [-0.55, 1.65],
       [-0.55, 0.55],
@@ -1063,12 +1098,14 @@ export class ProceduralPoseController {
 
     // Knees (strictly one-way backward hinge using per-rig probed flexion sign!)
     clampAxis(
+      'LeftLeg',
       b.LeftLeg,
       signs.leftKneeBackX === 1 ? [0.0, 2.05] : [-2.05, 0.0],
       [-0.15, 0.15],
       [-0.08, 0.08],
     );
     clampAxis(
+      'RightLeg',
       b.RightLeg,
       signs.rightKneeBackX === 1 ? [0.0, 2.05] : [-2.05, 0.0],
       [-0.15, 0.15],
@@ -1076,8 +1113,8 @@ export class ProceduralPoseController {
     );
 
     // Ankles / feet
-    clampAxis(b.LeftFoot, [-0.55, 0.65], [-0.28, 0.28], [-0.25, 0.25]);
-    clampAxis(b.RightFoot, [-0.55, 0.65], [-0.28, 0.28], [-0.25, 0.25]);
+    clampAxis('LeftFoot', b.LeftFoot, [-0.55, 0.65], [-0.28, 0.28], [-0.25, 0.25]);
+    clampAxis('RightFoot', b.RightFoot, [-0.55, 0.65], [-0.28, 0.28], [-0.25, 0.25]);
   }
 
   /**
