@@ -772,6 +772,7 @@ export class LimelightController {
       active,
       skipNarrator: true,
       manualSegmentAdvance: true,
+      disableAutoSfx: true,
     });
   }
 

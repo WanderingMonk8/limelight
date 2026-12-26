@@ -3,7 +3,9 @@ import type {
   CustomVoiceCastMember,
   CustomVoicePlaybackPlanPayload,
   CustomVoicePlaybackSegment,
+  CustomVoicePlaySfxPayload,
   CustomVoiceSegmentStartPayload,
+  CustomVoiceSetAmbiencePayload,
 } from '../types/events';
 import type { EventBus } from './EventBus';
 
@@ -92,13 +94,19 @@ export class CustomVoiceBridge {
 
   playMessage(
     messageId: string,
-    options: { skipNarrator?: boolean; manualSegmentAdvance?: boolean; preferSavedAudio?: boolean } = {},
+    options: {
+      skipNarrator?: boolean;
+      manualSegmentAdvance?: boolean;
+      disableAutoSfx?: boolean;
+      preferSavedAudio?: boolean;
+    } = {},
   ): void {
     this.activeMessageId = messageId;
     this.bus.emit('custom_voice:play-message', {
       messageId,
       skipNarrator: options.skipNarrator ?? true,
       manualSegmentAdvance: options.manualSegmentAdvance ?? true,
+      disableAutoSfx: options.disableAutoSfx ?? true,
       ...(options.preferSavedAudio !== undefined ? { preferSavedAudio: options.preferSavedAudio } : {}),
     });
   }
@@ -109,6 +117,42 @@ export class CustomVoiceBridge {
       messageId,
       index,
     });
+  }
+
+  /**
+   * Emits a one-shot action-synced SFX cue timed directly to rendered animation,
+   * contact, or collision events (bypassing narration-text SFX timing).
+   */
+  playSfx(payload: CustomVoicePlaySfxPayload): void {
+    if (this.muted || !payload.cueId.trim()) return;
+    const clamped: CustomVoicePlaySfxPayload = {
+      cueId: payload.cueId.trim(),
+      ...(payload.prompt ? { prompt: payload.prompt } : {}),
+      ...(payload.volume !== undefined
+        ? { volume: Math.max(0, Math.min(1, payload.volume)) }
+        : {}),
+      ...(payload.pitchRate !== undefined
+        ? { pitchRate: Math.max(0.5, Math.min(2, payload.pitchRate)) }
+        : {}),
+      ...(payload.pan !== undefined
+        ? { pan: Math.max(-1, Math.min(1, payload.pan)) }
+        : {}),
+    };
+    this.bus.emit('custom_voice:play-sfx', clamped);
+  }
+
+  /** Updates the continuous scene ambience bed on location or mood changes. */
+  setAmbience(payload: CustomVoiceSetAmbiencePayload): void {
+    if (!payload.locationId.trim()) return;
+    const clamped: CustomVoiceSetAmbiencePayload = {
+      locationId: payload.locationId.trim(),
+      ...(payload.mood ? { mood: payload.mood } : {}),
+      ...(payload.volume !== undefined
+        ? { volume: Math.max(0, Math.min(1, payload.volume)) }
+        : {}),
+      ...(payload.fadeMs !== undefined ? { fadeMs: Math.max(0, payload.fadeMs) } : {}),
+    };
+    this.bus.emit('custom_voice:set-ambience', clamped);
   }
 
   /**

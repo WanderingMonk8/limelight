@@ -16,6 +16,7 @@ describe('EventBus & CustomVoiceBridge', () => {
         messageId: 'msg-42',
         skipNarrator: true,
         manualSegmentAdvance: true,
+        disableAutoSfx: true,
       },
     ]);
 
@@ -65,6 +66,32 @@ describe('EventBus & CustomVoiceBridge', () => {
     });
     expect(onPlaybackPlan).toHaveBeenCalledTimes(1);
     expect(bridge.getLastPlan()?.messageId).toBe('m1');
+
+    bridge.dispose();
+    bus.dispose();
+  });
+
+  it('emits clamped action-synced SFX and ambience cues while respecting mute', () => {
+    const bus = new EventBus();
+    const sfx: unknown[] = [];
+    const ambience: unknown[] = [];
+    bus.on('custom_voice:play-sfx', (p) => sfx.push(p));
+    bus.on('custom_voice:set-ambience', (p) => ambience.push(p));
+
+    const bridge = new CustomVoiceBridge(bus);
+    bridge.playSfx({ cueId: 'cup_set_down', volume: 1.5, pitchRate: 0.96, pan: -2 });
+    expect(sfx).toEqual([
+      { cueId: 'cup_set_down', volume: 1, pitchRate: 0.96, pan: -1 },
+    ]);
+
+    bridge.setMuted(true);
+    bridge.playSfx({ cueId: 'footstep_wood', volume: 0.5 });
+    expect(sfx).toHaveLength(1);
+
+    bridge.setAmbience({ locationId: 'loc_cafe', mood: 'quiet_cafe', volume: 0.4, fadeMs: 600 });
+    expect(ambience).toEqual([
+      { locationId: 'loc_cafe', mood: 'quiet_cafe', volume: 0.4, fadeMs: 600 },
+    ]);
 
     bridge.dispose();
     bus.dispose();

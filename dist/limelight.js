@@ -33336,6 +33336,7 @@ class LI {
       messageId: e,
       skipNarrator: t.skipNarrator ?? !0,
       manualSegmentAdvance: t.manualSegmentAdvance ?? !0,
+      disableAutoSfx: t.disableAutoSfx ?? !0,
       ...t.preferSavedAudio !== void 0 ? { preferSavedAudio: t.preferSavedAudio } : {}
     });
   }
@@ -33344,6 +33345,32 @@ class LI {
       messageId: e,
       index: t
     });
+  }
+  /**
+   * Emits a one-shot action-synced SFX cue timed directly to rendered animation,
+   * contact, or collision events (bypassing narration-text SFX timing).
+   */
+  playSfx(e) {
+    if (this.muted || !e.cueId.trim()) return;
+    const t = {
+      cueId: e.cueId.trim(),
+      ...e.prompt ? { prompt: e.prompt } : {},
+      ...e.volume !== void 0 ? { volume: Math.max(0, Math.min(1, e.volume)) } : {},
+      ...e.pitchRate !== void 0 ? { pitchRate: Math.max(0.5, Math.min(2, e.pitchRate)) } : {},
+      ...e.pan !== void 0 ? { pan: Math.max(-1, Math.min(1, e.pan)) } : {}
+    };
+    this.bus.emit("custom_voice:play-sfx", t);
+  }
+  /** Updates the continuous scene ambience bed on location or mood changes. */
+  setAmbience(e) {
+    if (!e.locationId.trim()) return;
+    const t = {
+      locationId: e.locationId.trim(),
+      ...e.mood ? { mood: e.mood } : {},
+      ...e.volume !== void 0 ? { volume: Math.max(0, Math.min(1, e.volume)) } : {},
+      ...e.fadeMs !== void 0 ? { fadeMs: Math.max(0, e.fadeMs) } : {}
+    };
+    this.bus.emit("custom_voice:set-ambience", t);
   }
   /**
    * Simulates a `custom_voice` playback sequence with realistic 25 Hz RMS envelopes.
@@ -43128,7 +43155,8 @@ class zk {
     this.bus.emit("limelight:voice-mode", {
       active: t,
       skipNarrator: !0,
-      manualSegmentAdvance: !0
+      manualSegmentAdvance: !0,
+      disableAutoSfx: !0
     });
   }
   getUserCharacterId() {

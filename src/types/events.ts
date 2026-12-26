@@ -24,7 +24,23 @@ export interface CustomVoicePlayMessagePayload {
   messageId: string;
   skipNarrator: boolean;
   manualSegmentAdvance: boolean;
+  disableAutoSfx?: boolean;
   preferSavedAudio?: boolean;
+}
+
+export interface CustomVoicePlaySfxPayload {
+  cueId: string;
+  prompt?: string;
+  volume?: number;
+  pitchRate?: number;
+  pan?: number;
+}
+
+export interface CustomVoiceSetAmbiencePayload {
+  locationId: string;
+  mood?: string;
+  volume?: number;
+  fadeMs?: number;
 }
 
 export interface CustomVoicePlaySegmentPayload {
@@ -92,12 +108,15 @@ export interface LimelightVoiceModePayload {
   active: boolean;
   skipNarrator: boolean;
   manualSegmentAdvance: boolean;
+  disableAutoSfx?: boolean;
 }
 
 export interface LimelightEvents {
   // Outgoing to custom_voice
   'custom_voice:play-message': CustomVoicePlayMessagePayload;
   'custom_voice:play-segment': CustomVoicePlaySegmentPayload;
+  'custom_voice:play-sfx': CustomVoicePlaySfxPayload;
+  'custom_voice:set-ambience': CustomVoiceSetAmbiencePayload;
   'limelight:voice-mode': LimelightVoiceModePayload;
 
   // Incoming from custom_voice
