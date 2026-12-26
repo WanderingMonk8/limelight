@@ -4,6 +4,76 @@ import { DirectorBeatSheetSchema, type DirectorBeatSheet } from './schemas';
 
 export type DecisionLlmFn = (prompt: string) => Promise<string>;
 
+export interface ShortFilmMessageInput {
+  messageId: string;
+  role: 'user' | 'assistant';
+  speakerName?: string;
+  text: string;
+  swipeId?: string;
+}
+
+export function selectShortFilmMessages(
+  messages: ShortFilmMessageInput[],
+  lookbackMessages: number,
+  includeUserMessages = true,
+): ShortFilmMessageInput[] {
+  const count = Math.max(1, Math.min(20, Math.round(lookbackMessages)));
+  const filtered = includeUserMessages
+    ? messages
+    : messages.filter((m) => m.role === 'assistant');
+  return filtered.slice(-count);
+}
+
+export function buildShortFilmTranscript(messages: ShortFilmMessageInput[]): string {
+  return messages
+    .map((m, idx) => {
+      const label = m.speakerName?.trim() || (m.role === 'user' ? 'User' : 'Assistant');
+      return `[Turn ${idx + 1} · ${label} (${m.role})]\n${m.text.trim()}`;
+    })
+    .join('\n\n');
+}
+
+export interface DirectShortFilmParams {
+  messages: ShortFilmMessageInput[];
+  lookbackMessages: number;
+  includeUserMessages?: boolean;
+  castNames: string[];
+  locationIndex: LocationIndexEntry[];
+  previousStageState: StageStateSnapshot | null;
+  decisionLlm: DecisionLlmFn;
+}
+
+/**
+ * Directs the last N user + assistant messages as one continuous multi-beat short film.
+ */
+export async function directShortFilmToBeatSheet(
+  params: DirectShortFilmParams,
+): Promise<DirectorBeatSheet> {
+  const selected = selectShortFilmMessages(
+    params.messages,
+    params.lookbackMessages,
+    params.includeUserMessages ?? true,
+  );
+  if (selected.length === 0) {
+    throw new Error('No messages available for short-film direction.');
+  }
+  const latest = selected[selected.length - 1];
+  const combinedId =
+    selected.length === 1
+      ? latest.messageId
+      : `film_${selected[0].messageId}_${latest.messageId}`;
+  return directMessageToBeatSheet({
+    messageId: combinedId,
+    swipeId: latest.swipeId ?? '0',
+    messageText:
+      selected.length === 1 ? latest.text : buildShortFilmTranscript(selected),
+    castNames: params.castNames,
+    locationIndex: params.locationIndex,
+    previousStageState: params.previousStageState,
+    decisionLlm: params.decisionLlm,
+  });
+}
+
 export interface DirectMessageParams {
   messageId: string;
   swipeId?: string;

@@ -32,8 +32,11 @@ describe('LimelightSettings & buildFallbackBeatSheet', () => {
       shadingStyle: 'toon',
       messageLlmConnectionId: 'conn-fast-text',
       imageLlmConnectionId: 'conn-vision-pro',
+      motionSidecarUrl: 'http://127.0.0.1:8787/motion',
       idleUnloadMinutes: 5,
       keepClothed: true,
+      shortFilmLookbackMessages: 4,
+      shortFilmIncludeUserMessages: false,
     });
 
     const reloaded = await loadLimelightSettings(storage);
@@ -42,8 +45,17 @@ describe('LimelightSettings & buildFallbackBeatSheet', () => {
     expect(reloaded.shadingStyle).toBe('toon');
     expect(reloaded.messageLlmConnectionId).toBe('conn-fast-text');
     expect(reloaded.imageLlmConnectionId).toBe('conn-vision-pro');
+    expect(reloaded.motionSidecarUrl).toBe('http://127.0.0.1:8787/motion');
     expect(reloaded.idleUnloadMinutes).toBe(5);
     expect(reloaded.keepClothed).toBe(true);
+    expect(reloaded.shortFilmLookbackMessages).toBe(4);
+    expect(reloaded.shortFilmIncludeUserMessages).toBe(false);
+
+    // Clamping out-of-range lookback values
+    await storage.set('settings', { shortFilmLookbackMessages: 999 });
+    expect((await loadLimelightSettings(storage)).shortFilmLookbackMessages).toBe(20);
+    await storage.set('settings', { shortFilmLookbackMessages: -3 });
+    expect((await loadLimelightSettings(storage)).shortFilmLookbackMessages).toBe(1);
   });
 
   it('splits narration and quoted dialogue into ordered beats without capping duration', () => {

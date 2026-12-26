@@ -14,6 +14,10 @@ export interface LimelightSettings {
   motionSidecarUrl: string;
   idleUnloadMinutes: number;
   keepClothed: boolean;
+  /** Number of recent messages to direct as a continuous short film (1 = single message, max 20). */
+  shortFilmLookbackMessages: number;
+  /** Include user messages when building a multi-message short-film cutscene. */
+  shortFilmIncludeUserMessages: boolean;
 }
 
 export const DEFAULT_LIMELIGHT_SETTINGS: LimelightSettings = {
@@ -25,6 +29,8 @@ export const DEFAULT_LIMELIGHT_SETTINGS: LimelightSettings = {
   motionSidecarUrl: '',
   idleUnloadMinutes: 10,
   keepClothed: false,
+  shortFilmLookbackMessages: 1,
+  shortFilmIncludeUserMessages: true,
 };
 
 const SETTINGS_KEY = 'settings';
@@ -56,6 +62,15 @@ export async function loadLimelightSettings(
         typeof saved.keepClothed === 'boolean'
           ? saved.keepClothed
           : DEFAULT_LIMELIGHT_SETTINGS.keepClothed,
+      shortFilmLookbackMessages:
+        typeof saved.shortFilmLookbackMessages === 'number' &&
+        Number.isFinite(saved.shortFilmLookbackMessages)
+          ? Math.max(1, Math.min(20, Math.round(saved.shortFilmLookbackMessages)))
+          : DEFAULT_LIMELIGHT_SETTINGS.shortFilmLookbackMessages,
+      shortFilmIncludeUserMessages:
+        typeof saved.shortFilmIncludeUserMessages === 'boolean'
+          ? saved.shortFilmIncludeUserMessages
+          : DEFAULT_LIMELIGHT_SETTINGS.shortFilmIncludeUserMessages,
     };
   } catch {
     return { ...DEFAULT_LIMELIGHT_SETTINGS };
