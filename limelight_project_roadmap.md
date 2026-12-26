@@ -179,7 +179,7 @@
 ### Phase A — Unified Tier 2 Registry, Imports & External Providers
 - [ ] Extend `MotionProvider` with user-imported **`.vrma`**, **`.bvh`**, and **retargeted `.glb`/Mixamo** clip storage in IndexedDB (editable tags, `energyClass`, `loop`, `rootMotion` metadata).
 - [ ] Add **local GPU sidecar presets** (`/health` check, no API key required): **Kimodo / `kimodo.cpp`**, **HY-Motion 1.0**, **MoMask**, **MotionLCM**, and **MDM**.
-- [ ] Add **configurable cloud text-to-animation API connector** (REST/WebSocket URL, API key/auth header, model/preset ID, output format adapter, async job polling) + shared IndexedDB prompt cache (`motionPrompt + duration + provider + model`).
+- [ ] Add **configurable cloud text-to-animation API connector** (REST/WebSocket URL, API key/auth header, model/preset ID, output format adapter, async job polling) + **cache-first IndexedDB store** (`normalizedPrompt + 0.5s bucketedDuration + provider + model`, tag/alias reuse before API calls, in-flight deduplication, replay-from-cache guarantee, promote/export `.vrma`, clear unpinned entries).
 - [ ] Add UI management panel for importing/tagging clips and configuring local GPU or cloud API providers.
 - [ ] **Dev-Time Library Expansion:** Build a dev-only batch script to generate, screen via the v3 gauntlet, license-verify, and bundle reusable solo/expressive `.vrma` clips into the Built-In RP Animation Library.
 

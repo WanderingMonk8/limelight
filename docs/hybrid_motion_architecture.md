@@ -30,7 +30,12 @@ A single unified `MotionProvider` interface with configurable priority order and
      - **HY-Motion 1.0 / MoMask / MotionLCM / MDM** (configurable local FastAPI/HTTP sidecar).
    - **Cloud Text-to-Motion API presets:**
      - Any REST/WS provider (e.g., Uthana-style or custom hosted endpoint) with user-supplied endpoint + API key.
-   - **Offline Local Result Cache** (IndexedDB keyed by normalized `motionPrompt + duration + provider + model`) so replaying or reusing common motions is instant and never wastes GPU/API calls.
+   - **Cache-First Reuse & API-Cost Guardrails (IndexedDB):**
+     - **Normalized exact key:** `(normalizedPrompt, bucketedDuration, provider, model)` — duration bucketed to `0.5s` increments so near-identical requests reuse cached clips.
+     - **Tag / alias reuse before API calls:** checks built-in, imported, and cached clips by canonical action/tags before hitting any external API or local GPU sidecar.
+     - **In-flight deduplication:** concurrent requests for the same normalized key share one pending promise.
+     - **Replay guarantee:** replaying a saved scene always loads from IndexedDB (zero redundant API/GPU calls).
+     - **Cache management:** inspect count/size, **promote/tag** favorite generated clips into the permanent User Library, **export** as `.vrma`, or clear unpinned cache entries.
 3. **Built-In RP Animation Library** *(works richly out of the box with zero GPU or API setup)*
    - Covers core everyday & roleplay actions right away using Limelight's existing controllers and starter clips (`BuiltInClipFactory.ts` + procedural/IK libraries):
      - **Locomotion & spatial:** idle, walk toward/away, turn, wave, look at, bow/lean in, step back.
