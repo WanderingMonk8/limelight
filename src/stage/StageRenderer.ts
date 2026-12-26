@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { LightingPreset } from '../director/schemas';
 import { LIGHTING_PRESETS } from '../spaces/RoomTemplateLoader';
 import {
@@ -82,12 +83,12 @@ export class StageRenderer {
     this.renderer.domElement.style.display = 'block';
     options.container.appendChild(this.renderer.domElement);
 
-    // Anime-friendly lighting rig (balanced hemisphere for clean MToon skin tones, soft key + subtle rim)
-    this.hemiLight = new THREE.HemisphereLight('#e8f0ff', '#4e4a5e', 1.15);
+    // Soft 3-point portrait lighting rig (warm key, cool fill, crisp rim + subtle hemisphere)
+    this.hemiLight = new THREE.HemisphereLight('#dce6f7', '#42393d', 0.85);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight('#fff8ee', 1.45);
-    this.keyLight.position.set(2.4, 4.2, 3.6);
+    this.keyLight = new THREE.DirectionalLight('#fff4e4', 1.65);
+    this.keyLight.position.set(2.6, 3.8, 3.4);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.camera.near = 0.5;
     this.keyLight.shadow.camera.far = 14;
@@ -96,16 +97,16 @@ export class StageRenderer {
     this.keyLight.shadow.camera.top = 2.8;
     this.keyLight.shadow.camera.bottom = -2.4;
     this.keyLight.shadow.bias = -0.00025;
-    this.keyLight.shadow.normalBias = 0.035;
-    this.keyLight.shadow.radius = 2.5;
+    this.keyLight.shadow.normalBias = 0.03;
+    this.keyLight.shadow.radius = 3.5;
     this.scene.add(this.keyLight);
 
-    this.fillLight = new THREE.DirectionalLight('#c4d8ff', 0.55);
-    this.fillLight.position.set(-3.0, 2.2, 2.4);
+    this.fillLight = new THREE.DirectionalLight('#bdd4fa', 0.52);
+    this.fillLight.position.set(-3.2, 2.1, 2.2);
     this.scene.add(this.fillLight);
 
-    this.rimLight = new THREE.DirectionalLight('#e2d4ff', 0.65);
-    this.rimLight.position.set(-1.5, 3.0, -3.5);
+    this.rimLight = new THREE.DirectionalLight('#f2e6ff', 0.78);
+    this.rimLight.position.set(-1.6, 2.9, -3.4);
     this.scene.add(this.rimLight);
 
     // Shadow-catcher floor at y = 0 (PRD Section 3.3 Mode A)
@@ -191,6 +192,24 @@ export class StageRenderer {
       this.keyLight.shadow.map = null;
       this.shadowFloor.visible = true;
     }
+
+    // Generate a soft studio PMREM environment map for lifelike eye catchlights & PBR skin wrap
+    if (cfg.id === 'lite') {
+      this.setEnvironmentTarget(null);
+    } else if (!this.envTarget) {
+      try {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const roomEnv = new RoomEnvironment();
+        const target = pmrem.fromScene(roomEnv, 0.04);
+        roomEnv.dispose();
+        pmrem.dispose();
+        this.envTarget = target;
+        this.scene.environment = target.texture;
+      } catch {
+        // Ignore in headless / software contexts lacking PMREM support
+      }
+    }
+    this.scene.environmentIntensity = cfg.id === 'high' || cfg.id === 'ultra' ? 0.85 : 0.62;
 
     this.renderOnce();
     this.emitStats(true);

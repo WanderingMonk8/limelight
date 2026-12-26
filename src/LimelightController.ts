@@ -60,6 +60,7 @@ import { ReferenceGallery } from './quickcast/ReferenceGallery';
 import { CameraController } from './stage/CameraController';
 import { IdleUnloadGuard } from './stage/IdleUnloadGuard';
 import { StageRenderer } from './stage/StageRenderer';
+import { enhanceActorPortraitMaterials } from './stage/RealisticPortraitEnhancer';
 import { applyShadingStyle, type ShadingStyle } from './stage/toonShading';
 import { CharacterCreateModal } from './ui/CharacterCreateModal';
 import { ConfirmCastModal } from './ui/ConfirmCastModal';
@@ -1197,6 +1198,9 @@ export class LimelightController {
     this.actors.set(actor.actorId, actor);
     this.stage.actorsRoot.add(actor.root);
     if (!actor.isNativeVrm) {
+      if (this.settings.shadingStyle === 'pbr') {
+        enhanceActorPortraitMaterials(actor.root);
+      }
       applyShadingStyle(actor.root, this.settings.shadingStyle);
     }
     if (!this.activeActorId || this.activeActorId === actor.actorId || actor.actorId === 'primary') {
