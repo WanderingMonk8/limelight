@@ -26,6 +26,10 @@ import {
 import type { DirectorBeatSheet, SceneDirective } from './director/schemas';
 import { applyWetnessToActor } from './effects/WaterAndWetnessSystem';
 import {
+  CollisionPhysicsEngine,
+  type StaticBoxCollider,
+} from './interaction/CollisionPhysicsEngine';
+import {
   ContactInteractionEngine,
   inferContactInteractionsFromText,
   inferContactReleaseFromText,
@@ -174,6 +178,7 @@ export class LimelightController {
   readonly cutsceneRunner: CutsceneRunner;
   readonly pairedInteraction: PairedInteractionController;
   readonly contactEngine: ContactInteractionEngine;
+  readonly collisionEngine: CollisionPhysicsEngine;
   readonly spatialEngine: SpatialChoreographyEngine;
   readonly objectEngine: ObjectInteractionEngine;
   private readonly postureControllers = new Map<string, BodyPostureController>();
@@ -378,6 +383,7 @@ export class LimelightController {
     this.poseController = new ProceduralPoseController();
     this.pairedInteraction = new PairedInteractionController();
     this.contactEngine = new ContactInteractionEngine();
+    this.collisionEngine = new CollisionPhysicsEngine();
     this.spatialEngine = new SpatialChoreographyEngine();
     this.objectEngine = new ObjectInteractionEngine();
     this.wardrobeManager = new WardrobeManager();
@@ -799,6 +805,7 @@ export class LimelightController {
     this.voiceBridge.stopSimulation();
     this.pairedInteraction.stop();
     this.resetTier3Engines(true);
+    this.collisionEngine.dispose();
 
     // Clear live actors from the stage
     for (const actor of this.actors.values()) {
@@ -2246,7 +2253,17 @@ export class LimelightController {
       const presetId = this.stage.getPreset().id;
       // Keep actors from walking through each other or clipping into room walls/furniture
       this.enforceActorBoundsAndSeparation();
-      for (const rig of this.actors.values()) {
+      const actorList = Array.from(this.actors.values());
+      const exemptPairs: Array<[string, string]> =
+        actor && partner && hasContact ? [[actor.actorId, partner.actorId]] : [];
+      const obstacles = this.deriveStaticObstacles();
+      this.collisionEngine.step(actorList, deltaSec, {
+        obstacles,
+        exemptActorPairs: exemptPairs,
+        separateActors: true,
+        applyRecoil: true,
+      });
+      for (const rig of actorList) {
         const rigPostureCtrl = this.postureControllers.get(rig.actorId);
         const rigPostureActive = Boolean(
           rigPostureCtrl &&
@@ -2339,12 +2356,28 @@ export class LimelightController {
 
   private resetTier3Engines(resetPostures = false): void {
     this.contactEngine.reset();
+    this.collisionEngine.reset();
     this.spatialEngine.setAction(null);
     this.objectEngine.setAction(null);
     this.activeSceneObject = null;
     if (resetPostures) {
       this.postureControllers.clear();
     }
+  }
+
+  /** Derives static AABB obstacle colliders from room furniture props. */
+  private deriveStaticObstacles(): StaticBoxCollider[] {
+    if (!this.mountedRoom) return [];
+    const obstacles: StaticBoxCollider[] = [];
+    this.mountedRoom.root.updateMatrixWorld(true);
+    for (const child of this.mountedRoom.root.children) {
+      if (!/^slot_(table|desk|counter|vanity|bed|seating_main$)/.test(child.name)) continue;
+      const box = new THREE.Box3().setFromObject(child);
+      if (!box.isEmpty()) {
+        obstacles.push({ id: child.name, box });
+      }
+    }
+    return obstacles;
   }
 
   /**
@@ -2418,6 +2451,7 @@ export class LimelightController {
     this.idleGuard.dispose();
     this.pairedInteraction.stop();
     this.resetTier3Engines(true);
+    this.collisionEngine.dispose();
     this.motionPlayer.dispose();
     this.cutsceneRunner.dispose();
     this.voiceBridge.dispose();

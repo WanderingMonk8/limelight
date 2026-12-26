@@ -33,8 +33,8 @@ describe('Tier 3 composed engine integration', () => {
   });
 
   it('hands off limb ownership cleanly between kneeling posture and shoulder touch', () => {
-    const actor = createPlaceholderActor('a', 'Actor A', '#d9a48f', 1.65);
-    const partner = createPlaceholderActor('b', 'Actor B', '#c4907c', 1.72);
+    const actor = createPlaceholderActor({ actorId: 'a', displayName: 'Actor A', skinColor: '#d9a48f', heightMeters: 1.65 });
+    const partner = createPlaceholderActor({ actorId: 'b', displayName: 'Actor B', skinColor: '#c4907c', heightMeters: 1.72 });
     partner.root.position.set(0, 0, 0.55);
     partner.root.rotation.y = Math.PI;
     actor.root.position.set(0, 0, 0);
@@ -76,7 +76,7 @@ describe('Tier 3 composed engine integration', () => {
   });
 
   it('grounds released cup props onto room SupportSurface bounds instead of floating', () => {
-    const actor = createPlaceholderActor('a', 'Actor A', '#d9a48f', 1.68);
+    const actor = createPlaceholderActor({ actorId: 'a', displayName: 'Actor A', skinColor: '#d9a48f', heightMeters: 1.68 });
     actor.root.position.set(0, 0, 0);
     actor.root.rotation.y = 0;
 
