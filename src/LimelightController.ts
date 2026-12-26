@@ -3,6 +3,10 @@ import limelightCss from './ui/styles.css?inline';
 import { loadAndNormalizeGLB } from './actors/ActorNormalizer';
 import { applyBodyProportionsToActor } from './actors/BodyProportions';
 import { createPlaceholderActor } from './actors/ProceduralPlaceholderActor';
+import {
+  BodyPostureController,
+  inferBodyPostureFromText,
+} from './animation/BodyPostureController';
 import { ExpressionMixer } from './animation/ExpressionMixer';
 import { MotionPlayer } from './animation/MotionPlayer';
 import { HybridMotionProvider } from './animation/MotionProvider';
@@ -26,7 +30,19 @@ import {
   inferContactInteractionsFromText,
   inferContactReleaseFromText,
 } from './interaction/ContactInteractionEngine';
+import {
+  ObjectInteractionEngine,
+  inferObjectActionFromText,
+  type ObjectActionId,
+  type SceneObject,
+  type SceneObjectKind,
+  type SupportSurface,
+} from './interaction/ObjectInteractionEngine';
 import { PairedInteractionController } from './interaction/PairedInteractionController';
+import {
+  SpatialChoreographyEngine,
+  inferSpatialActionFromText,
+} from './interaction/SpatialChoreographyEngine';
 import { LocationRegistry } from './spaces/LocationRegistry';
 import { buildRoomTemplate, type MountedRoom } from './spaces/RoomTemplateLoader';
 import { inferAutoCastFromDescription, type AutoCastProfile } from './quickcast/AutoCast';
@@ -158,6 +174,10 @@ export class LimelightController {
   readonly cutsceneRunner: CutsceneRunner;
   readonly pairedInteraction: PairedInteractionController;
   readonly contactEngine: ContactInteractionEngine;
+  readonly spatialEngine: SpatialChoreographyEngine;
+  readonly objectEngine: ObjectInteractionEngine;
+  private readonly postureControllers = new Map<string, BodyPostureController>();
+  private activeSceneObject: SceneObject | null = null;
   readonly idleGuard: IdleUnloadGuard;
   readonly referenceGallery: ReferenceGallery;
   readonly referenceOverlay: ReferenceOverlay;
@@ -358,6 +378,8 @@ export class LimelightController {
     this.poseController = new ProceduralPoseController();
     this.pairedInteraction = new PairedInteractionController();
     this.contactEngine = new ContactInteractionEngine();
+    this.spatialEngine = new SpatialChoreographyEngine();
+    this.objectEngine = new ObjectInteractionEngine();
     this.wardrobeManager = new WardrobeManager();
     // Default 10-minute idle VRAM guard; protects local LLM memory when stage is unused
     this.idleGuard = new IdleUnloadGuard(10 * 60 * 1000, () => {
@@ -514,7 +536,7 @@ export class LimelightController {
           return;
         }
         this.resetAllLipSync();
-        this.contactEngine.setInteraction(null);
+        this.resetTier3Engines();
         this.widget.setFadeBlack(false);
         this.setPlaybackStatus('ended');
       },
@@ -776,7 +798,7 @@ export class LimelightController {
     this.cutsceneRunner.stop();
     this.voiceBridge.stopSimulation();
     this.pairedInteraction.stop();
-    this.contactEngine.setInteraction(null);
+    this.resetTier3Engines(true);
 
     // Clear live actors from the stage
     for (const actor of this.actors.values()) {
@@ -1455,7 +1477,7 @@ export class LimelightController {
   async reloadLastMessage(): Promise<void> {
     this.clearVoicePlanWait();
     this.cutsceneRunner.stop();
-    this.contactEngine.setInteraction(null);
+    this.resetTier3Engines(true);
     this.voiceBridge.stopSimulation();
     this.resetAllLipSync();
     this.voicePlanReceivedForMessage = null;
@@ -1474,7 +1496,7 @@ export class LimelightController {
     if (this.playbackStatus === 'playing') {
       this.clearVoicePlanWait();
       this.cutsceneRunner.pause();
-      this.contactEngine.setInteraction(null);
+      this.resetTier3Engines();
       this.voiceBridge.stopSimulation();
       this.resetAllLipSync();
       this.setPlaybackStatus('paused');
@@ -1886,7 +1908,7 @@ export class LimelightController {
       }
     } else if (this.pairedInteraction.isActive()) {
       this.pairedInteraction.stop();
-    this.contactEngine.setInteraction(null);
+      this.resetTier3Engines();
     }
 
     // Schedule micro-expression impulses
@@ -1998,6 +2020,35 @@ export class LimelightController {
     const resolvedActions = actions.map((a) =>
       a === 'step_forward' && isAlreadyClose ? 'neutral' : a,
     );
+
+    // Infer Tier 3 body posture, spatial choreography, and object interaction from beat text
+    const inferredPosture = inferBodyPostureFromText(beatText);
+    if (inferredPosture && activeRig) {
+      this.getPostureController(activeRig.actorId).setPosture(inferredPosture);
+      this.logAction('posture', `${activeRig.actorId} -> ${inferredPosture}`);
+    }
+
+    const inferredSpatial = inferSpatialActionFromText(beatText);
+    if (inferredSpatial === 'walk_toward' && isAlreadyClose) {
+      this.spatialEngine.setAction(null);
+      this.logAction('spatial', 'skipped walk_toward (already within contact range)');
+    } else if (inferredSpatial && activeRig && otherRig) {
+      this.spatialEngine.setAction(inferredSpatial, {
+        stopDist: Math.max(0.56, minContactDist + 0.08),
+      });
+      this.logAction('spatial', `${activeRig.actorId} -> ${inferredSpatial}`);
+    } else if (interactionIds.length > 0) {
+      this.spatialEngine.setAction(null);
+    }
+
+    const inferredObject = inferObjectActionFromText(beatText);
+    if (inferredObject && activeRig) {
+      const obj = this.ensureActiveObjectForAction(inferredObject, activeRig);
+      this.objectEngine.setAction(inferredObject, obj.id);
+      this.logAction('object', `${activeRig.actorId} -> ${inferredObject} (${obj.id})`);
+    } else if (shouldRelease || (interactionIds.length > 0 && !this.activeSceneObject?.heldBy)) {
+      this.objectEngine.setAction(null);
+    }
     const playedClip = activeRig
       ? this.motionPlayer.play(activeRig, resolvedActions[0], {
           text: beat.text ?? '',
@@ -2099,8 +2150,24 @@ export class LimelightController {
       this.pairedInteraction.update(deltaSec);
       this.updateAllActorsBlinkingAndLookAt(elapsedSec);
 
-      // Natural relaxed stance, breathing, head idle, beat actions, and RMS-reactive speaking gestures
-      // (skipped when a `.vrma` mocap clip is driving the actor's full-body bones)
+      const partner = actor
+        ? Array.from(this.actors.values()).find((a) => a !== actor) ?? null
+        : null;
+      const hasClip = actor ? this.motionPlayer.isPlayingClip(actor.actorId) : false;
+      const hasContact = Boolean(actor && this.contactEngine.getActiveInteraction());
+      const hasObjectAction = Boolean(actor && this.activeSceneObject && this.objectEngine.getActiveAction());
+      const hasObjectHeld = Boolean(
+        actor && this.activeSceneObject && this.activeSceneObject.heldBy === actor.actorId,
+      );
+      const hasSpatial = Boolean(actor && partner && this.spatialEngine.getAction());
+      const actorPostureCtrl = actor ? this.getPostureController(actor.actorId) : null;
+      const actorPostureActive = Boolean(
+        actorPostureCtrl &&
+          (actorPostureCtrl.getPosture() !== 'standing' ||
+            actorPostureCtrl.getTransitionPhase() !== 'idle'),
+      );
+
+      // Base idle/breathing/speaking gestures when neither a mocap clip nor a non-standing posture owns the rig
       if (actor) {
         this.poseController.ensureBound(actor);
         const isSpeaking =
@@ -2108,14 +2175,51 @@ export class LimelightController {
         if (this.currentRms > 0.01) {
           actor.setLipSync(this.currentRms);
         }
-        if (!this.motionPlayer.isPlayingClip(actor.actorId)) {
+        if (!hasClip && !actorPostureActive) {
           this.poseController.update(elapsedSec, isSpeaking, this.currentRms, deltaSec);
         }
       }
-      // Generalized analytical 2-bone IK contact interaction engine (arms with elbow pole vector,
-      // legs with forward knee pole vector) replacing the legacy hardcoded handshake block.
-      const partner = Array.from(this.actors.values()).find((a) => a !== actor) ?? null;
-      if (actor && this.contactEngine.getActiveInteraction()) {
+
+      // Channel 1: Body posture (staggered kneel/sit/crouch/prone transitions & support-polygon floor grounding)
+      if (actor && actorPostureCtrl && !hasClip && actorPostureActive) {
+        const skipArms =
+          hasContact ||
+          hasObjectAction ||
+          hasObjectHeld ||
+          (hasSpatial && this.spatialEngine.getAction() === 'wave_at');
+        const skipTorsoHead = hasContact || hasObjectAction;
+        actorPostureCtrl.update(actor, deltaSec, { skipArms, skipTorsoHead });
+      }
+
+      // Channel 2: Spatial multi-character choreography (wave_at, look_at, turn_away, walk_toward, walk_away)
+      if (actor && partner && hasSpatial) {
+        const spatialAction = this.spatialEngine.getAction();
+        if (spatialAction === 'walk_toward' && hasContact) {
+          const minDist = this.contactEngine.getMinSeparationDistance();
+          const liveDist = Math.hypot(
+            partner.root.position.x - actor.root.position.x,
+            partner.root.position.z - actor.root.position.z,
+          );
+          if (minDist !== null && liveDist <= Math.max(0.56, minDist + 0.08)) {
+            this.spatialEngine.setAction(null);
+          }
+        }
+        if (this.spatialEngine.getAction()) {
+          this.spatialEngine.update(actor, partner, elapsedSec, deltaSec, {
+            skipArms: hasContact || hasObjectAction || hasObjectHeld,
+          });
+        }
+      }
+
+      // Channel 3: Object interaction (outer-surface grasp, drinking tilt, surface-snapped placement, ball kick)
+      if (actor && this.activeSceneObject && (hasObjectAction || hasObjectHeld)) {
+        this.objectEngine.update(actor, this.activeSceneObject, deltaSec, {
+          surfaces: this.deriveSupportSurfaces(),
+        });
+      }
+
+      // Channel 4: Generalized analytical 2-bone IK contact interaction engine
+      if (actor && hasContact) {
         // When executing a solo leg action (stretch_leg / kick), clear any walk/step pose
         // so both legs don't swing off the floor simultaneously.
         if (this.contactEngine.isSoloLegAction()) {
@@ -2137,15 +2241,26 @@ export class LimelightController {
         }
         this.contactEngine.update(actor, partner, elapsedSec, deltaSec);
       }
+
       const presetSpring = this.stage.getPreset().secondaryPhysics;
       const presetId = this.stage.getPreset().id;
       // Keep actors from walking through each other or clipping into room walls/furniture
       this.enforceActorBoundsAndSeparation();
       for (const rig of this.actors.values()) {
+        const rigPostureCtrl = this.postureControllers.get(rig.actorId);
+        const rigPostureActive = Boolean(
+          rigPostureCtrl &&
+            (rigPostureCtrl.getPosture() !== 'standing' ||
+              rigPostureCtrl.getTransitionPhase() !== 'idle'),
+        );
         // Mandatory last-step self-collision rule: no action or IK solver may push arms through torso
-        ProceduralPoseController.enforceTorsoSelfCollision(rig);
-        // Always keep at least one foot grounded on the floor when stationary
-        this.enforceFloorContact(rig);
+        ProceduralPoseController.enforceTorsoSelfCollision(rig, {
+          allowFullBodyOrientation: rigPostureActive,
+        });
+        // Standing foot-clamp only when BodyPostureController does not own floor grounding
+        if (!rigPostureActive) {
+          this.enforceFloorContact(rig);
+        }
         // Keep secondary spring-bone physics only on the active actor under `balanced` to avoid CPU spikes
         const enableSprings = presetSpring && (presetId === 'high' || presetId === 'ultra' || rig === actor);
         rig.update?.(deltaSec, enableSprings);
@@ -2213,6 +2328,84 @@ export class LimelightController {
     }
   }
 
+  private getPostureController(actorId: string): BodyPostureController {
+    let ctrl = this.postureControllers.get(actorId);
+    if (!ctrl) {
+      ctrl = new BodyPostureController({ initialPosture: 'standing' });
+      this.postureControllers.set(actorId, ctrl);
+    }
+    return ctrl;
+  }
+
+  private resetTier3Engines(resetPostures = false): void {
+    this.contactEngine.reset();
+    this.spatialEngine.setAction(null);
+    this.objectEngine.setAction(null);
+    this.activeSceneObject = null;
+    if (resetPostures) {
+      this.postureControllers.clear();
+    }
+  }
+
+  /**
+   * Derives horizontal SupportSurface bounds from mounted room furniture so
+   * ObjectInteractionEngine grounds released props on tabletops instead of floating.
+   */
+  private deriveSupportSurfaces(): SupportSurface[] {
+    if (!this.mountedRoom) return [];
+    const surfaces: SupportSurface[] = [];
+    this.mountedRoom.root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    for (const child of this.mountedRoom.root.children) {
+      if (!/^slot_(table|desk|counter|vanity|bed|seating_main$)/.test(child.name)) continue;
+      box.setFromObject(child);
+      if (!box.isEmpty()) {
+        surfaces.push({
+          id: child.name,
+          minX: box.min.x,
+          maxX: box.max.x,
+          minZ: box.min.z,
+          maxZ: box.max.z,
+          topY: box.max.y,
+        });
+      }
+    }
+    return surfaces;
+  }
+
+  private ensureActiveObjectForAction(action: ObjectActionId, actor: ActorRig): SceneObject {
+    const desiredKind: SceneObjectKind =
+      action === 'kick_ball' ? 'ball' : action === 'reach_object' ? 'phone' : 'cup';
+    if (this.activeSceneObject && this.activeSceneObject.kind === desiredKind) {
+      return this.activeSceneObject;
+    }
+    const scale = Math.max(0.7, Math.min(1.4, actor.heightMeters / 1.7));
+    const fwd = new THREE.Vector3(Math.sin(actor.root.rotation.y), 0, Math.cos(actor.root.rotation.y));
+    const surfaces = this.deriveSupportSurfaces();
+    const radius = desiredKind === 'ball' ? 0.11 : desiredKind === 'cup' ? 0.042 : 0.045;
+    const halfHeight = desiredKind === 'cup' ? 0.055 : radius;
+    const pos = actor.root.position.clone().addScaledVector(fwd, 0.42 * scale);
+    if (desiredKind === 'ball') {
+      pos.y = radius;
+    } else if (surfaces.length > 0) {
+      pos.y = surfaces[0].topY + halfHeight;
+    } else {
+      pos.y = 0.72 * scale + halfHeight;
+    }
+    const obj: SceneObject = {
+      id: `runtime_${desiredKind}`,
+      kind: desiredKind,
+      position: pos,
+      velocity: new THREE.Vector3(),
+      radius,
+      halfHeight,
+      quaternion: new THREE.Quaternion(),
+      heldBy: null,
+    };
+    this.activeSceneObject = obj;
+    return obj;
+  }
+
   dispose(): void {
     this.clearVoicePlanWait();
     this.emitVoiceMode(false);
@@ -2224,7 +2417,7 @@ export class LimelightController {
     this.referenceGallery.revokeObjectUrls();
     this.idleGuard.dispose();
     this.pairedInteraction.stop();
-    this.contactEngine.setInteraction(null);
+    this.resetTier3Engines(true);
     this.motionPlayer.dispose();
     this.cutsceneRunner.dispose();
     this.voiceBridge.dispose();
