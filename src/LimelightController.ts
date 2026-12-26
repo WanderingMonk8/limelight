@@ -1034,6 +1034,9 @@ export class LimelightController {
     this.widget.setShadingStyle(style);
     for (const actor of this.actors.values()) {
       applyShadingStyle(actor.root, style);
+      if (style === 'pbr' && !actor.isNativeVrm) {
+        enhanceActorPortraitMaterials(actor.root);
+      }
     }
     this.stage.renderOnce();
     void saveLimelightSettings(this.storage, this.settings);

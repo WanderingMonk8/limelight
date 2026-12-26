@@ -11,3 +11,5 @@ scripts/run-gauntlet.mjs
 scripts/run-mixed-videos.mjs
 src/__tests__/animationGauntlet.test.ts
 src/__tests__/gauntlet*.test.ts
+*.blend
+*.blend1
