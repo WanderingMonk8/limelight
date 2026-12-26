@@ -177,7 +177,7 @@
 - [x] **Initial `.vrma` & Provider Scaffolding:** Installed `@pixiv/three-vrm-animation` and created `VrmaLoader.ts`, `MotionPlayer.ts`, `MotionProvider.ts` (`LibraryMotionProvider`, `SidecarTextToMotionProvider`, `HybridMotionProvider`), and `BuiltInClipFactory.ts`.
 
 ### Phase A — Unified Tier 2 Registry, Imports & External Providers
-- [ ] Extend `MotionProvider` with user-imported **`.vrma`**, **`.bvh`**, and **retargeted `.glb`/Mixamo** clip storage in IndexedDB (editable tags, `energyClass`, `loop`, `rootMotion` metadata).
+- [ ] Extend `MotionProvider` with user-imported **`.vrma`**, **`.bvh`**, and **retargeted `.glb`/Mixamo** clip storage in IndexedDB (editable tags, `energyClass`, `loop`, `rootMotion` metadata), plus a canonical **`ActorRig` retargeter** for non-VRM `.glb` models (e.g., Humanoit exports).
 - [ ] Add **local GPU sidecar presets** (`/health` check, no API key required): **Kimodo / `kimodo.cpp`**, **HY-Motion 1.0**, **MoMask**, **MotionLCM**, and **MDM**.
 - [ ] Add **configurable cloud text-to-animation API connector** (REST/WebSocket URL, API key/auth header, model/preset ID, output format adapter, async job polling) + **cache-first IndexedDB store** (`normalizedPrompt + 0.5s bucketedDuration + provider + model`, tag/alias reuse before API calls, in-flight deduplication, replay-from-cache guarantee, promote/export `.vrma`, clear unpinned entries).
 - [ ] Add UI management panel for importing/tagging clips and configuring local GPU or cloud API providers.
@@ -190,6 +190,7 @@
 - [ ] Create a **combat/impact gauntlet suite** (punch/block, shove/stagger, shoulder bump, prop clash, wall slide) and iterate until passing v3 criteria.
 - [ ] *(Optional future adapter)* **Rapier WASM** plugin for full rigid-body debris / active ragdoll (kept outside default bundle).
 
-### Phase C — Live Pipeline Wiring & Polish
+### Phase C — Live Pipeline Wiring, Short-Film Mode & Polish
 - [ ] Wire Tier 1 (`DirectorService` / `CutsceneRunner`), Tier 2 (unified `MotionProvider` registry), and Tier 3 (`BodyPostureController`, `ContactInteractionEngine`, `ObjectInteractionEngine`, `SpatialChoreographyEngine`, `CollisionPhysicsEngine`) end-to-end into `LimelightController.ts` and `frontend.ts`.
+- [ ] Implement **Short-Film / Multi-Message Lookback Mode**: `lookbackMessages` (`1` default, `2–N` reel) + `includeUserMessages` toggle, per-message sequential directing with running `StageState` continuity, chained cached `custom_voice` playback (silent fallback for unvoiced user messages), chapter-pill message jump/scrub markers, and zero-cost cached replay.
 - [ ] Resolve remaining gauntlet polish items: trail-leg-first half-kneel clearance near partners, deeper crouch for floor-level pickups (`y < 0.05m`), and smooth `walkBlend` deceleration on walk-halt frames.
