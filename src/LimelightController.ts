@@ -54,6 +54,7 @@ import {
 } from './spaces/ProceduralRoomGenerator';
 import { type MountedRoom } from './spaces/RoomTemplateLoader';
 import { inferAutoCastFromDescription, type AutoCastProfile } from './quickcast/AutoCast';
+import { scanCardForCharacters } from './quickcast/CardScanner';
 import { applyPaletteToActor, samplePaletteFromImageUrl } from './quickcast/PaletteSampler';
 import { ReferenceGallery } from './quickcast/ReferenceGallery';
 import { CameraController } from './stage/CameraController';
@@ -235,6 +236,7 @@ export class LimelightController {
   private lastLookAtUpdateAt = 0;
   private readonly tmpLookAtPos = new THREE.Vector3();
   private lastCastProfile: AutoCastProfile | null = null;
+  private readonly context?: LumiverseSpindleContext;
   private readonly debugLogs: string[] = [];
 
   private resolveActorByVoiceSpeaker(
@@ -376,6 +378,7 @@ export class LimelightController {
     }
 
     this.chatId = options.chatId?.trim() || 'default';
+    this.context = options.context;
     this.bus = new EventBus(options.context?.events);
     this.storage = options.context?.storage ?? new LocalStorageAdapter();
     this.modelStore = new ModelStore();
@@ -1287,11 +1290,42 @@ export class LimelightController {
     this.createModal = new CharacterCreateModal(this.widget.root, {
       file,
       existingCast,
+      onScanCard: () => {
+        const ctxAny = this.context as Record<string, unknown> | undefined;
+        const charObj = ctxAny?.character as Record<string, unknown> | undefined;
+        const personaObj = ctxAny?.persona as Record<string, unknown> | undefined;
+        return scanCardForCharacters({
+          cardName:
+            typeof charObj?.name === 'string'
+              ? charObj.name
+              : this.pendingMessage?.castNames?.[0],
+          description:
+            typeof charObj?.description === 'string'
+              ? charObj.description
+              : this.pendingMessage?.text,
+          personality: typeof charObj?.personality === 'string' ? charObj.personality : undefined,
+          scenario: typeof charObj?.scenario === 'string' ? charObj.scenario : undefined,
+          avatarUrl: typeof charObj?.avatar === 'string' ? charObj.avatar : undefined,
+          userName: typeof personaObj?.name === 'string' ? personaObj.name : undefined,
+          userDescription:
+            typeof personaObj?.description === 'string' ? personaObj.description : undefined,
+          userAvatarUrl: typeof personaObj?.avatar === 'string' ? personaObj.avatar : undefined,
+        });
+      },
       onCancel: () => {
         this.createModal = null;
       },
       onSubmit: (res) => {
         this.createModal = null;
+        const attachReference = (actorId: string) => {
+          if (!res.referenceImageFile) return;
+          const url = URL.createObjectURL(res.referenceImageFile);
+          this.referenceGallery.addReference(actorId, {
+            url,
+            label: res.referenceImageFile.name,
+            isObjectUrl: true,
+          });
+        };
         if (res.file) {
           const uploadedFile = res.file;
           void uploadedFile.arrayBuffer().then(async (buffer) => {
@@ -1300,6 +1334,10 @@ export class LimelightController {
               displayName: res.displayName,
               heightMeters: res.heightMeters,
             });
+            if (res.bodyMorphs && Object.keys(res.bodyMorphs).length > 0) {
+              applyBodyProportionsToActor(rig, res.bodyMorphs, res.heightMeters);
+            }
+            attachReference(rig.actorId);
             if (res.isUser) {
               this.userActorId = rig.actorId;
               await this.modelStore.setUserCharacter(rig.actorId, this.chatId);
@@ -1340,6 +1378,10 @@ export class LimelightController {
             outfitColor: color,
           });
           this.registerActor(placeholder);
+          if (res.bodyMorphs && Object.keys(res.bodyMorphs).length > 0) {
+            applyBodyProportionsToActor(placeholder, res.bodyMorphs, res.heightMeters);
+          }
+          attachReference(placeholder.actorId);
           if (res.isUser) {
             this.userActorId = placeholder.actorId;
             void this.modelStore.setUserCharacter(placeholder.actorId, this.chatId);
