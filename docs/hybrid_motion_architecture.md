@@ -55,7 +55,14 @@ During development, text-to-animation APIs and local GPU models (`Kimodo`, `HY-M
 2. Convert/retarget to lightweight `.vrma` clips so users get zero-latency, zero-GPU, zero-API-cost motion out of the box.
 3. Screen and polish every clip through [animation_inspection_criteria.md](file:///d:/Programming/limelight/docs/animation_inspection_criteria.md) (v3) (`knee/elbow hinges`, `floor grounding`, `foot locking`, `velocity smoothness`) plus visual review before bundling.
 4. Keep **solo/expressive base clips** cleanly separated from **Tier 3 overlays** (exact two-person contacts, prop grips/tilts, height-disparity compensation, and collisions).
-5. **License check:** verify each model/API used during development permits redistributing generated animation assets with Limelight.
+5. **License & redistribution compliance:** verify each model/API used during development permits redistributing generated animation assets with Limelight.
+   - **Code vs. asset split:** keep Limelight's source code under its standard open-source license, and place API-generated clips in a dedicated folder (e.g., `assets/motions/`) with a separate `LICENSE-ASSETS.md` instead of bundling them under unrestricted MIT / Apache-2.0 / CC0.
+   - **Uthana Terms of Use (v2.0.0, effective Nov 9, 2026):**
+     - **Paid account required:** only generate bundled clips under a paying account (at least one credit purchase/subscription). Paying status grants ownership/distribution rights (including animation packs) and removes the attribution requirement, retroactively covering earlier free-credit outputs on the same account. Free-only accounts require attribution (*"Animation generated with Uthana (uthana.com)"*) and do not transfer full output rights.
+     - **No competing model training:** outputs may **not** be used to develop, train, fine-tune, or distill competing animation-generation, motion-generation, or motion-extraction models without a separate written agreement.
+     - **No AI-training dataset redistribution:** outputs may **not** be sold, licensed, or distributed as AI-training datasets without a separate written agreement.
+     - **Mandatory pass-through clause:** `LICENSE-ASSETS.md` must require downstream recipients to honor the same no-competing-training and no-dataset-redistribution restrictions.
+     - *(Optional alternative: use open-weights models whose licenses permit unrestricted redistribution if pure MIT/CC0 clips are required.)*
 
 ---
 
