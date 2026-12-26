@@ -63,6 +63,11 @@ Both tiers resolve to a unified runtime `ActorRig` interface so animations, prop
     * Base skin tone + soft cheek blush + lip tint → `mat_skin` map.
     * Layered iris base + highlight + pupil tint → `mat_eyes` map.
   * Synthesized textures are cached as `512px–1024px` WebP `CanvasTexture`s keyed by `actorId`.
+* **Guided 4-Step Character Creation Flow (Card Scan → Reference Images → Vision Scan → Slider Customization):**
+  1. **Automated Character Import (`Scan Card` Button):** One-click scan reads the active character card (and active persona) to discover **all named characters** (primary character + supporting cast/NPCs) and automatically imports **any available avatar images** (reusing `custom_voice`'s cast roster when connected).
+  2. **Import Reference Images:** Users can attach or drag-and-drop additional reference images per character (full-body art, side/3/4 profile, outfit sheet, hair back-view) into the character's `ReferenceGallery` (`limelight_ref_{actorId}_{index}`).
+  3. **Vision + Description Auto-Scan:** Passes all active references + text description to generate a starter **`CharacterRecipe`** (body proportions/morphs, face sculpting sliders, skin/blush/lip/makeup/scars/iris/hair palette, hair/accessories, and starter wardrobe).
+  4. **Customize with Sliders + Click-Through `ReferenceOverlay`:** Users fine-tune the final model directly with Skyrim-style sliders (**body build**, **face sculpting** on the split Head mesh, **palette/makeup/scars/tattoos**, **hair & accessories**, and **modular wardrobe**) while referencing the avatar/art directly through the locked, click-through `ReferenceOverlay` on the 3D turntable.
 * **Post-Scan Multi-Character Confirm Cast Modal & In-App `ReferenceOverlay`:**
   * Includes a **Cast Switcher** strip at the top to inspect, edit, and confirm multiple chat characters without leaving the modal.
   * Opens with an interactive, rotatable **3D MToon turntable preview** and a quick **Clothing Toggle** (dressed ↔ underwear/base).
