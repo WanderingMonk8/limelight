@@ -101,11 +101,14 @@
 - [x] Build **Multi-Character Confirm Cast Modal** with Cast Switcher tabs, MToon 3D turntable preview, dressed ↔ underwear toggle, palette swatches, hair swap, reference gallery controls (`Add Reference`, `Remove`, `Re-scan with References`), collapsed Fine-Tune Proportions accordion, and `Confirm & Save` / `Reset to Scan` / `Import Custom .vrm / .glb`.
 - [x] Build in-app **`ReferenceOverlay`** over the turntable canvas (UI-only, excluded from snapshots): thumbnail switcher, **Lock / Unlock** click-through (`pointer-events: none`), opacity (`10%–100%`, default `40%`), drag/wheel-zoom/rotate/flip H/V/reset/show-hide, per-image transform memory, and objectURL revocation on close.
 
-### 3.3 Modular `WardrobeManager` (MToon-Consistent) & v1.0 Animated Undressing
-- [ ] Implement slot-based mounting (`outerwear`, `top`, `bottom`, `full_body`, `underwear`, `legwear`, `shoes`) with `MToonMaterial` / toon-tuned materials, grayscale 2-channel tinting (`mat_primary`, `mat_accent`), and fabric finishes (`Cotton`, `Denim`, `Silk`, `Leather`, `Nylon`).
+### 3.3 Modular `WardrobeManager` (Skyrim/Sims-Style Customization) & Cloth Physics
+- [ ] Implement **two-track compatibility**: external `.glb` garment mounting/swapping on canonical base templates (transferred CPU-baked `bodyMorphs`, skin-occlusion masks, and fit morphs `under_jacket` / `tucked_in_boot` / `tucked_in_pants`), alongside sub-mesh slot toggling & per-character `.vrm` outfit variants for arbitrary imported `.vrm` avatars.
+- [ ] Implement **3-channel mask tinting** (`primary`, `accent`, `trim/hardware`) with MToon shade/rim tuning, **2D Canvas pattern/decal overlays** (stripes, plaid, lace, camo, denim weave, fishnet, leather grain, logos), and expanded fabric finishes (`Cotton`, `Denim`, `Silk`, `Leather`, `Nylon`, metallic, latex, sheer lace).
+- [ ] Add **`accessories` slot** (gloves, hat, glasses, scarf, belt, bag, jewelry, horns/ears/tail/wings) and **garment state toggles** (open/zipped, rolled sleeves, unbuttoned, straps down) on hero garments.
 - [ ] Implement `legwear` sheer/opacity slider (`0.2–1.0`) and standalone legging occlusion.
-- [ ] Implement `shoes` heel grounding (`heelHeightMeters` root offset + `footPitchDeg` ankle arch) and `in_shoe` / `tucked_in_boot` occlusion.
-- [ ] Implement **v1.0 Animated Undressing**: play reusable reach/pull clips, hide/dissolve garment at `0.70–0.80` arm-occlusion peak, update `StageState.visibleLayers`, and optionally spawn tinted `clothes_pile.glb` / `shoes_pair.glb` via `propsPatch`.
+- [ ] Implement `shoes` heel grounding (`heelHeightMeters` composed cleanly with `BodyPostureController` floor plane + `footPitchDeg` ankle arch) and `in_shoe` / `tucked_in_boot` occlusion.
+- [ ] Implement **v1.0 Animated Undressing**: play reusable reach/pull clips, hide/dissolve garment at `0.70–0.80` arm-occlusion peak, update `StageState.visibleLayers`, and spawn color/pattern-matched `clothes_pile.glb` / `shoes_pair.glb` via `propsPatch`.
+- [ ] Implement **preset-gated cloth simulation**: `Lite` off, `Balanced` lightweight VRM SpringBones, **`High` / `Ultra`** VRM SpringBones + capsule-collided Verlet/PBD cloth panels for skirts, coats, capes, and scarves (colliding with `CollisionPhysicsEngine` actor capsules).
 
 ### 3.4 Mode A: Async AI Backdrops
 - [ ] Implement `GroundedSkybox` (360° equirectangular) and 2D flat backdrop (`Lite` mode) generation via Lumiverse Image-Gen with empty-environment guardrails and `locationId` WebP caching.

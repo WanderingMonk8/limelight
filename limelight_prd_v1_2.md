@@ -85,28 +85,38 @@ Both tiers resolve to a unified runtime `ActorRig` interface so animations, prop
 
 ---
 
-### 3.2 Modular Wardrobe, Legwear, Footwear & Animated Undressing
+### 3.2 Modular Wardrobe, Customization, Footwear & Cloth Physics
 
-* **Universal Fit Across All Body Types:** Every premade garment `.glb` is rigged to the canonical base skeleton and carries transferred **body identity morph targets**—which are **CPU-baked at load time** alongside the body mesh and stripped before GPU upload.
-* **Consistent MToon Cel-Shading:** Modular wardrobe `.glb`s and Quick Cast base templates use `MToonMaterial` (or toon-tuned materials) so clothing and skin share consistent cel-shaded lighting and rim highlights.
-* **Variable Colors & Finishes:** Grayscale base textures with 2-channel runtime tinting (`mat_primary` + optional `mat_accent`) and selectable fabric finishes (`Cotton`, `Denim`, `Silk`, `Leather`, `Nylon`).
-* **Mix-and-Match Slots & Layering Rules:**
+* **Two-Track Compatibility (Honest Scope):**
+  * **Canonical Quick-Cast Base Templates (`fem_base` / `masc_base`):** Full **Skyrim / Sims-style modular interchangeability** — external `.glb` garments rigged to the canonical skeleton carry transferred **body identity morph targets** (CPU-baked at load time and stripped before GPU upload), **body skin-occlusion masks** (prevents skin poking through tight clothes), and **fit morphs** (`under_jacket`, `tucked_in_boot`, `tucked_in_pants`).
+  * **Arbitrary Imported `.vrm` Avatars:** Uses **sub-mesh slot toggling**, **per-character `.vrm` outfit variants**, and **material tint/wetness** (does not attempt brittle real-time auto-fitting of unrelated internet garments across mismatched skeletons).
+* **Multi-Channel Tinting, Patterns & Finishes (2D Canvas Compositor):**
+  * **3-Channel Mask Tinting:** `primary`, `accent`, and `trim/hardware` channels using MToon-consistent shade/rim tuning (plus PBR roughness/metalness fallback).
+  * **Pattern & Decal Overlays:** Runtime 2D Canvas compositing for stripes, plaid, lace, camo, denim weave, fishnet, leather grain, and chest/back decals.
+  * **Fabric Finishes:** `Cotton`, `Denim`, `Silk`, `Leather`, `Nylon`, plus metallic armor, glossy latex/vinyl, and sheer lace.
+  * **Per-Garment Surface State:** Wetness/darkening, dirt/scuff masks, and optional emissive trim.
+* **Mix-and-Match Slots, Sub-Slots & Accessories:**
 
 | Slot | Examples | Layering & Occlusion Rules |
 | :--- | :--- | :--- |
-| **`outerwear`** | Jacket, blazer, hoodie, cardigan | Sits over `top`; optionally triggers `under_jacket` shrink morph on `top`. |
-| **`top`** | T-shirt, tank, button-down, sweater | Hides upper anatomical sub-meshes when visible. |
-| **`bottom`** | Jeans, slacks, shorts, skirt | Hides lower anatomical sub-meshes when visible. |
+| **`outerwear`** | Jacket, blazer, hoodie, cardigan, coat | Sits over `top`; optionally triggers `under_jacket` shrink morph on `top`. |
+| **`top`** | T-shirt, tank, button-down, sweater | Hides upper anatomical sub-meshes + masks covered torso skin. |
+| **`bottom`** | Jeans, slacks, shorts, skirt | Hides lower anatomical sub-meshes + masks covered leg/hip skin. |
 | **`full_body`** | Dress, jumpsuit, robe | Automatically unequips/hides `top` and `bottom` while active. |
 | **`underwear`** | Briefs/boxers, bra, panties, lingerie | Base layer; stays visible if **Privacy / Keep Clothed** is enabled. |
 | **`legwear`** | Socks, sheer/opaque stockings & tights, fishnets, leggings | Independent layer tucked under `bottom`/`shoes` with a `sheer`/`opacity` slider (`0.2–1.0`). Full leggings cover lower anatomical sub-meshes when worn standalone. |
-| **`shoes`** | Sneakers, boots, loafers, flats, pumps/stilettos, sandals, slippers | Stores `heelHeightMeters` and `footPitchDeg` to arch the foot and offset root `y` so soles stay planted at `y = 0`. Closed shoes hide/shrink sock toes (`in_shoe`); tall boots trigger `tucked_in_boot` on pants. |
+| **`shoes`** | Sneakers, boots, loafers, flats, pumps/stilettos, sandals, slippers | Stores `heelHeightMeters` and `footPitchDeg` (composed cleanly with posture grounding so soles stay planted at `y = 0`). Closed shoes hide/shrink sock toes (`in_shoe`); tall boots trigger `tucked_in_boot` on pants. |
+| **`accessories`** | Gloves, hat, glasses, scarf, belt, bag, jewelry, horns/ears/tail/wings | Attached to canonical bone sockets or modular slots without replacing core clothing. |
 
-* **Animated Undressing (Pragmatic Phased Approach):**
-  * **v1.0 (Clip + Timed Occlusion Dissolve):** Actors play reusable undressing reach/pull clips (`undress_jacket_slip`, `undress_top_pullover`, `undress_bottom_slide`, `undress_shoes_kick`, etc.), and Limelight hides or smoothly dissolves the garment mesh at the `0.70–0.80` peak of arm/hand occlusion—avoiding linear morph-target clipping artifacts and heavy per-garment authoring.
-  * **Post-v1.0 Enhancement:** Optional multi-stage sequential garment morphs (`bunch` → `lift` → `off`) for hero garments.
+* **Garment State Toggles & Animated Undressing:**
+  * **State Variants:** Optional mesh/shape-key states on hero garments (zipped/open jacket, rolled sleeves, unbuttoned top, hiked skirt, pulled-down strap/stocking).
+  * **v1.0 Animated Undressing (Clip + Timed Occlusion Dissolve):** Plays reusable undressing reach/pull clips and dissolves the garment mesh at the `0.70–0.80` arm-occlusion peak.
   * **Partner-Assisted Undressing:** Uses `PairAnchor` + 2-Bone IK so Actor A's hands track garment sockets (`collar_left`, `waistband_front`, `strap_right`) on Actor B during the clip.
-  * **Discarded Clothes Continuity:** Optionally spawns a tinted `clothes_pile.glb` or `shoes_pair.glb` near the actor's feet or nearby furniture and records it as a `propsPatch` in `StageState`.
+  * **Discarded Clothes Continuity:** Spawns a color/pattern-matched `clothes_pile.glb` or `shoes_pair.glb` near the actor's feet or nearby furniture as a `propsPatch` in `StageState`.
+* **Preset-Gated Cloth & Secondary Physics:**
+  * **`Lite` (Mobile):** Static/baked cloth pose (SpringBones paused).
+  * **`Balanced` (Default):** Lightweight VRM SpringBones on hair, tails, and skirt/coat hems.
+  * **`High` / `Ultra` (Desktop):** VRM SpringBones **plus** optional **capsule-collided secondary cloth simulation** (lightweight Verlet / position-based cloth panels for skirts, coats, capes, scarves, and loose fabric colliding against actor leg/torso capsules from `CollisionPhysicsEngine`).
 
 ---
 
@@ -239,7 +249,7 @@ Framing presets are computed dynamically relative to the target actor's `Head` a
 | **Shadows** | Off (blob shadow) | Static / 512px | Soft / 1024px | Soft / 2048px |
 | **Antialiasing** | Off | MSAA | MSAA | Post-process SMAA |
 | **Backdrop Mode** | 2D Flat | 360° GroundedSkybox | 360° GroundedSkybox | 360° GroundedSkybox |
-| **Secondary Physics** | Off (VRM SpringBones paused) | Off / Light | VRM SpringBones On | VRM SpringBones On |
+| **Secondary Physics** | Off (VRM SpringBones paused) | VRM SpringBones (light) | VRM SpringBones + cloth panel sim (capsule-collided) | Full SpringBones + high-res cloth panel sim |
 | **Water & Wetness** | Roughness sheen + simple water plane | Clearcoat + animated water + light steam | Scrolling droplet normals + ripples + dense steam | Full droplets + depth-fade water + dense steam |
 
 * **Budgets & Cleanup:** Keep mobile VRAM under **150–200 MB** (Draco + WebP/KTX2 + CPU-baked body morphs + separated ARKit Head mesh) and under **100 draw calls/frame**. Every scene swap, outfit swap, or idle unload must call `VRMUtils.deepDispose(vrm.scene)` (or traverse removed subtrees) to explicitly `.dispose()` geometries, materials, MToon shaders, textures, and PMREM render targets. Includes a configurable **Auto-Unload Idle Stage** timer to protect local LLM VRAM.
