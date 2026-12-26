@@ -1807,15 +1807,18 @@ export class LimelightController {
         this.mountedRoom = null;
       }
       const templateId = resolution.manifest.templateId ?? 'apartment_living';
-      const room = buildProceduralRoom(
-        generateRoomRecipe({
+      let recipe = resolution.manifest.recipe;
+      if (!recipe) {
+        recipe = generateRoomRecipe({
           locationId: resolution.manifest.locationId,
           templateId,
           label: resolution.manifest.name,
           wallTint: resolution.manifest.wallTint,
           floorTint: resolution.manifest.floorTint,
-        }),
-      );
+        });
+        this.locationRegistry.saveRecipe(resolution.manifest.locationId, recipe);
+      }
+      const room = buildProceduralRoom(recipe);
       this.stage.propsRoot.add(room.root);
       this.stage.setGridVisible(false);
       this.mountedRoom = room;

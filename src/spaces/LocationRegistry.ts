@@ -4,6 +4,7 @@ import type {
   RoomTemplateId,
 } from '../director/schemas';
 import type { LumiverseStorageAdapter } from '../types/stage';
+import type { RoomRecipe } from './ProceduralRoomGenerator';
 
 export interface LocationSlotProp {
   slot: string;
@@ -21,6 +22,8 @@ export interface LocationManifest {
   backdropAssetId?: string;
   wallTint?: string;
   floorTint?: string;
+  /** Persisted procedural 3D room recipe reused identically across revisits in this chat. */
+  recipe?: RoomRecipe;
   defaultLighting: LightingPreset;
   slotProps: LocationSlotProp[];
   savedCameraAngleIds: string[];
@@ -89,6 +92,14 @@ export class LocationRegistry {
 
   save(manifest: LocationManifest): void {
     this.locations.set(manifest.locationId, structuredClone(manifest));
+    void this.persist();
+  }
+
+  /** Attaches and persists a generated `RoomRecipe` so future revisits reuse the exact room. */
+  saveRecipe(locationId: string, recipe: RoomRecipe): void {
+    const existing = this.locations.get(locationId);
+    if (!existing) return;
+    existing.recipe = structuredClone(recipe);
     void this.persist();
   }
 

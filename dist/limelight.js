@@ -38874,6 +38874,11 @@ class wy {
   save(e) {
     this.locations.set(e.locationId, structuredClone(e)), this.persist();
   }
+  /** Attaches and persists a generated `RoomRecipe` so future revisits reuse the exact room. */
+  saveRecipe(e, t) {
+    const n = this.locations.get(e);
+    n && (n.recipe = structuredClone(t), this.persist());
+  }
   /**
    * Resolves a scene directive against the previous active `locationId` and registry.
    */
@@ -44139,16 +44144,17 @@ class Yk {
     });
     if (n.needsReload || !this.mountedRoom) {
       this.mountedRoom && (this.stage.propsRoot.remove(this.mountedRoom.root), this.mountedRoom.dispose(), this.mountedRoom = null);
-      const i = n.manifest.templateId ?? "apartment_living", r = fk(
-        dk({
-          locationId: n.manifest.locationId,
-          templateId: i,
-          label: n.manifest.name,
-          wallTint: n.manifest.wallTint,
-          floorTint: n.manifest.floorTint
-        })
-      );
-      this.stage.propsRoot.add(r.root), this.stage.setGridVisible(!1), this.mountedRoom = r;
+      const i = n.manifest.templateId ?? "apartment_living";
+      let r = n.manifest.recipe;
+      r || (r = dk({
+        locationId: n.manifest.locationId,
+        templateId: i,
+        label: n.manifest.name,
+        wallTint: n.manifest.wallTint,
+        floorTint: n.manifest.floorTint
+      }), this.locationRegistry.saveRecipe(n.manifest.locationId, r));
+      const o = fk(r);
+      this.stage.propsRoot.add(o.root), this.stage.setGridVisible(!1), this.mountedRoom = o;
     }
     this.activeLocationId = n.manifest.locationId, this.stage.setLighting(e.lighting), this.currentStageState && (this.currentStageState.locationId = n.manifest.locationId, this.currentStageState.lighting = e.lighting), this.stage.renderOnce();
   }

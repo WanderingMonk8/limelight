@@ -78,4 +78,46 @@ describe('StageStateStore & LocationRegistry', () => {
     expect(room.propsGroup.children).toHaveLength(0);
     room.dispose();
   });
+
+  it('persists and reuses a generated RoomRecipe across revisits and hydration within the same chat', async () => {
+    const { generateRoomRecipe } = await import('../spaces/ProceduralRoomGenerator');
+    const store = new Map<string, unknown>();
+    const storage = {
+      get: <T>(k: string) => (store.has(k) ? (store.get(k) as T) : null),
+      set: (k: string, v: unknown) => {
+        store.set(k, v);
+      },
+      remove: (k: string) => {
+        store.delete(k);
+      },
+    };
+    const reg1 = new LocationRegistry('chat-reuse', storage);
+
+    const created = reg1.resolve({
+      requestedMode: 'new_location',
+      locationId: 'loc_rainy_cafe',
+      previousLocationId: null,
+      name: 'Rainy Café',
+      templateId: 'cafe_corner',
+    });
+    const recipe = generateRoomRecipe({
+      locationId: 'loc_rainy_cafe',
+      templateId: 'cafe_corner',
+      label: 'Rainy Café',
+    });
+    reg1.saveRecipe('loc_rainy_cafe', recipe);
+
+    // Simulate reload / second session in the same chat
+    const reg2 = new LocationRegistry('chat-reuse', storage);
+    await reg2.hydrate();
+    const revisited = reg2.resolve({
+      requestedMode: 'revisit',
+      locationId: 'loc_rainy_cafe',
+      previousLocationId: 'loc_other',
+    });
+
+    expect(created.action).toBe('new_location');
+    expect(revisited.action).toBe('revisit');
+    expect(revisited.manifest.recipe).toEqual(recipe);
+  });
 });
