@@ -28,6 +28,10 @@ A single unified `MotionProvider` interface with configurable priority order and
    - **Local GPU presets** *(zero cloud cost, private, same companion-server pattern as `custom_voice`)*:
      - **Kimodo / `kimodo.cpp`** (local GPU server outputting `.vrma` / `.bvh` / skeleton frames from text + optional duration/constraints).
      - **HY-Motion 1.0 / MoMask / MotionLCM / MDM** (configurable local FastAPI/HTTP sidecar).
+   - **Remote GPU Notebook / Tunnel presets** *(Kaggle, Google Colab, RunPod, etc.)*:
+     - Same companion-server contract exposed via a session tunnel URL (Cloudflare Tunnel / ngrok) for low-end devices without local GPUs.
+     - One-click tunnel URL update (handles rotating URLs), `/health` wake check, automatic fallback to cached/built-in animations when the notebook times out, and personal-use quota awareness.
+     - *(Optional future mode:)* remote GPU frame/video streaming (WebRTC/MJPEG) for offloading path-traced lighting, heavy cloth/hair simulation, or ultra-dense 3D scenes.
    - **Cloud Text-to-Motion API presets:**
      - Any REST/WS provider (e.g., Uthana-style or custom hosted endpoint) with user-supplied endpoint + API key.
    - **Cache-First Reuse & API-Cost Guardrails (IndexedDB):**
