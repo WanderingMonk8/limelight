@@ -167,9 +167,29 @@
 
 ---
 
-## Hybrid Motion Engine Milestones (`v0.4.0+`)
+## Hybrid Motion, Surface Contact & Collision Milestones (`v0.9.x+`)
 
-- [x] **Step 1 — PRD & Roadmap Alignment:** Document the 3-layer hybrid motion architecture (`@pixiv/three-vrm-animation` + thin procedural micro-life + pluggable `MotionProvider`).
-- [ ] **Step 2 — `MotionPlayer` & `.vrma` Library:** Install `@pixiv/three-vrm-animation`, build per-actor `THREE.AnimationMixer` crossfader, IndexedDB `.vrma` clip cache, and drag-and-drop `.vrma` import.
-- [ ] **Step 3 — `MotionProvider` & Optional Text-to-Motion Sidecar:** Implement `LibraryMotionProvider` and `SidecarTextToMotionProvider` (`POST /generate` returning `.vrma`, compatible with local `kimodo.cpp` / Hunyuan / Uthana adapters) running in parallel with `custom_voice` TTS.
-- [ ] **Step 4 — Live Library Expansion:** Curate starter Mixamo-to-`.vrma` pack (idle, walk, wave, handshake, hug, sit, talk, shrug, nod, shake head, think, lean in).
+**Reference Docs:** [hybrid_motion_architecture.md](file:///d:/Programming/limelight/docs/hybrid_motion_architecture.md) · [animation_inspection_criteria.md](file:///d:/Programming/limelight/docs/animation_inspection_criteria.md) (v3)
+
+### Completed Foundation (`v0.9.0`–`v0.9.6`)
+- [x] **Architecture & v3 Rubric:** Documented 3-tier hybrid architecture and biomechanical/surface-contact inspection criteria (`P0 7/7 | P1 8/8` gate passing across 23+ fresh scenarios).
+- [x] **Tier 3 Core Engines:** Implemented `RigFrame.ts` (per-rig axis probing + energy caps), `BodyPostureController.ts` (3-phase staggered half-kneel, nose-over-toes sit-to-stand, flat insteps, CoM/support-polygon checks), `ContactInteractionEngine.ts` (signed outer-surface contact, `hug + kiss` mid-back placement, release ramp, bilateral asymmetry, gaze-leads-action), `ObjectInteractionEngine.ts` (outer-surface grip, `SupportSurface` placement, vessel drink/pour tilt & upright return, rear-surface kick), `SpatialChoreographyEngine.ts` (`skipArms` ownership), and `YXZ` elbow hinge clamping in `ProceduralPoseController.ts`.
+- [x] **Initial `.vrma` & Provider Scaffolding:** Installed `@pixiv/three-vrm-animation` and created `VrmaLoader.ts`, `MotionPlayer.ts`, `MotionProvider.ts` (`LibraryMotionProvider`, `SidecarTextToMotionProvider`, `HybridMotionProvider`), and `BuiltInClipFactory.ts`.
+
+### Phase A — Unified Tier 2 Registry, Imports & External Providers
+- [ ] Extend `MotionProvider` with user-imported **`.vrma`**, **`.bvh`**, and **retargeted `.glb`/Mixamo** clip storage in IndexedDB (editable tags, `energyClass`, `loop`, `rootMotion` metadata).
+- [ ] Add **local GPU sidecar presets** (`/health` check, no API key required): **Kimodo / `kimodo.cpp`**, **HY-Motion 1.0**, **MoMask**, **MotionLCM**, and **MDM**.
+- [ ] Add **configurable cloud text-to-animation API connector** (REST/WebSocket URL, API key/auth header, model/preset ID, output format adapter, async job polling) + shared IndexedDB prompt cache (`motionPrompt + duration + provider + model`).
+- [ ] Add UI management panel for importing/tagging clips and configuring local GPU or cloud API providers.
+- [ ] **Dev-Time Library Expansion:** Build a dev-only batch script to generate, screen via the v3 gauntlet, license-verify, and bundle reusable solo/expressive `.vrma` clips into the Built-In RP Animation Library.
+
+### Phase B — `CollisionPhysicsEngine`, Wireframe Renderer & Combat Gauntlet
+- [ ] Build auto-fitted **capsule/sphere collider proxy rig** per actor from live `RigFrame` bone lengths plus prop/furniture/wall colliders.
+- [ ] Implement solid separation & sliding, impact velocity × normal detection, damped spring-damper hit recoil, momentum-coupled stagger/step-back (tied to `CoM`/support polygon), optional brief hit-stop (`30–60 ms`), and prop deflection/knock-over.
+- [ ] Add toggleable **wireframe collision debug renderer** (capsules, contact points, normals) for gauntlets and dev staging.
+- [ ] Create a **combat/impact gauntlet suite** (punch/block, shove/stagger, shoulder bump, prop clash, wall slide) and iterate until passing v3 criteria.
+- [ ] *(Optional future adapter)* **Rapier WASM** plugin for full rigid-body debris / active ragdoll (kept outside default bundle).
+
+### Phase C — Live Pipeline Wiring & Polish
+- [ ] Wire Tier 1 (`DirectorService` / `CutsceneRunner`), Tier 2 (unified `MotionProvider` registry), and Tier 3 (`BodyPostureController`, `ContactInteractionEngine`, `ObjectInteractionEngine`, `SpatialChoreographyEngine`, `CollisionPhysicsEngine`) end-to-end into `LimelightController.ts` and `frontend.ts`.
+- [ ] Resolve remaining gauntlet polish items: trail-leg-first half-kneel clearance near partners, deeper crouch for floor-level pickups (`y < 0.05m`), and smooth `walkBlend` deceleration on walk-halt frames.

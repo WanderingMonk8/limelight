@@ -236,15 +236,22 @@ To prevent the 3D asset pipeline from blocking software delivery, v1.0 targets a
 
 ---
 
-## v1.4 Addendum — Hybrid Motion Architecture (VRMA + Optional Text-to-Motion)
+## v1.5 Addendum — 3-Tier Hybrid Motion, Contact & Collision Architecture
 
-To avoid hand-coding endless procedural Euler poses for open-ended roleplay, Limelight adopts a **3-layer hybrid motion architecture** built on `@pixiv/three-vrm-animation`:
+To cover the open-ended possibilities of roleplay (conversation, intimate scenes, object manipulation, dance, combat, and impacts) without relying solely on hand-coded rules, Limelight uses a **3-tier hybrid motion architecture** (detailed in [hybrid_motion_architecture.md](file:///d:/Programming/limelight/docs/hybrid_motion_architecture.md)):
 
-1. **Primary Motion Layer (`MotionPlayer` + `THREE.AnimationMixer`):**
-   * Plays standard **`.vrma` (VRM Animation)** motion-capture clips across any compliant VRM rig via `VRMAnimationLoaderPlugin` and `createVRMAnimationClip(vrmAnimation, vrm)`, with smooth crossfading (`fadeOut`/`fadeIn`) and clean looping.
-   * Supports bundled/user-imported `.vrma` clips cached locally in IndexedDB, keyed by canonical action name (e.g., `idle`, `walk`, `wave`, `handshake`, `hug`, `sit`, `shrug`, `nod`, `think`, `lean_in`, etc.).
-2. **Micro-Life & Integrity Layer (`ProceduralPoseController`):**
-   * Retained strictly for continuous life layered over clips (breathing, blinking, lip-sync, eye `lookAt`, subtle talking gestures), fallback poses when no `.vrma` clip exists yet for an action, torso self-collision checks, and full-body anatomical joint limits.
-3. **Pluggable `MotionProvider` Interface:**
-   * **`LibraryMotionProvider` (default):** Zero-latency offline lookup from bundled/imported `.vrma` clips (including Mixamo FBX → `.vrma` retargeted packs).
-   * **`SidecarTextToMotionProvider` (optional):** Calls a local or remote text-to-motion endpoint (e.g., `kimodo.cpp` / NVIDIA Kimodo, Tencent Hunyuan Motion 1.0, or Uthana API) **in parallel with `custom_voice` TTS synthesis** when an action isn't in the local library, caching returned `.vrma` binaries in IndexedDB for instant replay.
+1. **Tier 1 — LLM Director → Structured Scene Plan:**
+   * Decomposes each roleplay message into beats specifying `motionPrompt`, `posture`, `locomotion`, `contacts[]`, `props[]`, `gaze`, `energyClass` (`intimate` | `conversational` | `athletic`), and `durationSec`.
+2. **Tier 2 — Open, User-Extensible Motion Source Registry (`MotionProvider`):**
+   * **Built-In RP Animation Library:** Works richly out of the box with zero GPU or API setup (locomotion/spatial, all 7 postures & staged transitions, intimate/social contacts, object manipulation & vessel tilt). During development, text-to-animation APIs or local GPU models may be used offline to accelerate authoring reusable solo/expressive `.vrma` clips (vetted against [animation_inspection_criteria.md](file:///d:/Programming/limelight/docs/animation_inspection_criteria.md) v3 and license-checked for redistribution).
+   * **User-Imported Animation Library (IndexedDB):** Allows users to import, tag, loop, and manage **`.vrma`** (`@pixiv/three-vrm-animation` + `VrmaLoader.ts`), **`.bvh`** (mocap/CMU-style), and **retargeted `.glb`/Mixamo** clips with editable metadata (`tags`, `energyClass`, `loop`, `rootMotion`).
+   * **Local GPU Text-to-Motion Sidecars (No API Key Required):** Companion-server presets following the same pattern as `custom_voice` — e.g., **Kimodo / `kimodo.cpp`**, **HY-Motion 1.0**, **MoMask**, **MotionLCM**, and **MDM** (with `/health` checks and offline caching).
+   * **Cloud Text-to-Animation API Connectors:** Configurable REST/WebSocket endpoint, API key/auth header, model/preset ID, timeout, output format (`vrma` | `bvh` | `gltf` | `smpl_json` | `canonical_frames`), and async job polling.
+   * **Shared Local Result Cache & Procedural Fallback:** Generated clips are cached in IndexedDB keyed by `(motionPrompt, duration, provider, model)` for instant replay; unmatched/offline beats fall back gracefully to the closest built-in pose + Tier 3 constraints.
+3. **Tier 3 — Biomechanics, Signed Surface Contact & Collision/Physics Layer:**
+   * Runs deterministically **on top of** any Tier 2 base motion (baked, imported, API/GPU-generated, or procedural):
+   * **Rig Calibration (`RigFrame.ts`):** Per-rig rest pose, probed axis signs (VRM 0.x / 1.0 / custom GLBs), bone lengths, palm offset, and energy-class slew caps.
+   * **Weight Distribution & Posture (`BodyPostureController.ts`):** Staggered multi-phase transitions (3-phase half-kneel → weight shift → double-kneel, nose-over-toes sit-to-stand), flat kneeling insteps, CoM-over-support-polygon balance, and channel yielding (`skipArms` / `skipTorsoHead`).
+   * **Signed Surface Contact (`ContactInteractionEngine.ts`, `ObjectInteractionEngine.ts`):** Outer-surface clearances `[0, 25 mm]` (zero hover, zero clipping) across both body-to-body (`hug + kiss` mid-back contact, bilateral asymmetry, gaze-leads-action) and body-part-to-object (outer-wall grip, support-surface placement, vessel drink/pour tilt & upright return, rear-surface kick impulse).
+   * **Collision Detection, Response & Debug Rendering (`CollisionPhysicsEngine` — Planned):** Auto-fitted capsule/sphere proxy rigs per actor plus prop/wall colliders, solid separation & sliding, impact velocity → damped spring-damper recoil/stagger/hit-stop for combat and impacts, prop knock-over, toggleable wireframe collision debug renderer, and optional future **Rapier WASM** plugin (kept outside the default bundle).
+   * **Safety & Life Signs:** `YXZ` elbow hinge clamping, one-way knee hinges, ROM limits, self-collision guards, floor grounding (`y = 0`), foot locking, lip-sync, independent blinking, and gaze.
