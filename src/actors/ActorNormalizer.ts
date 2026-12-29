@@ -455,6 +455,11 @@ export function normalizeActorModel(
       } else if (/anat|genital|nipple|pubic|intimate/i.test(mesh.name)) {
         anatomicalMeshes.push(mesh);
       }
+
+      // Embedded optional hairstyles (hair_Afro01, hair_Bob01, etc.) start hidden so base models default to Bald
+      if (/^hair_/i.test(mesh.name)) {
+        mesh.visible = false;
+      }
     }
   });
 

@@ -416,6 +416,24 @@ def build_one(key):
     attach("teeth", "Teeth base", "Teeth")
     attach("tongue", "Tongue01", "Tongue")
 
+    # Attach all 10 CC0 MPFB2 hairstyles as toggleable hair_<Name> meshes
+    # (Limelight defaults to Bald and lets users switch styles + tint live!)
+    hair_assets = AssetService.get_asset_list("hair")
+    for hair_name in sorted(hair_assets.keys()):
+        h_obj = HumanService.add_mhclo_asset(
+            hair_assets[hair_name]["full_path"],
+            basemesh,
+            asset_type="Hair",
+            subdiv_levels=0,
+            material_type="MAKESKIN",
+            set_up_rigging=True,
+            interpolate_weights=True,
+        )
+        if h_obj:
+            h_obj.name = f"hair_{hair_name}"
+            if h_obj.data:
+                h_obj.data.name = f"hair_{hair_name}"
+
     TargetService.bake_targets(basemesh)
 
     # Apply MASK modifier to remove hidden MakeHuman helper cages
@@ -471,7 +489,22 @@ def build_one(key):
         if not bsdf:
             continue
         lower = mat.name.lower()
-        is_alpha_hair = any(k in lower for k in ("eyebrow", "eyelash", "hair", "lash", "brow"))
+        is_alpha_hair = any(
+            k in lower
+            for k in (
+                "eyebrow",
+                "eyelash",
+                "hair",
+                "lash",
+                "brow",
+                "afro",
+                "bob",
+                "braid",
+                "long01",
+                "ponytail",
+                "short0",
+            )
+        )
         if is_alpha_hair:
             if hasattr(mat, "blend_method"):
                 mat.blend_method = "CLIP"

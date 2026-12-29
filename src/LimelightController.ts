@@ -60,6 +60,10 @@ import {
   countFaceSculptMorphs,
 } from './quickcast/FaceSculptPresets';
 import { applySkinDetailsToActor } from './quickcast/SkinDetailsCompositor';
+import {
+  applyHairStyleToActor,
+  listAvailableHairStyles,
+} from './quickcast/HairStyleSwitcher';
 import { applyPaletteToActor, samplePaletteFromImageUrl } from './quickcast/PaletteSampler';
 import { ReferenceGallery } from './quickcast/ReferenceGallery';
 import { CameraController } from './stage/CameraController';
@@ -1682,6 +1686,7 @@ export class LimelightController {
           if (active) {
             applyBodyProportionsToActor(active, profile.bodyMorphs, profile.heightMeters);
             if (profile.faceMorphs) applyFaceSculptToActor(active, profile.faceMorphs);
+            applyHairStyleToActor(active, profile.hairAsset);
             if (profile.palette) applyPaletteToActor(active, profile.palette);
             if (profile.skinDetails) {
               applySkinDetailsToActor(active, profile.skinDetails, profile.palette);
@@ -1799,6 +1804,10 @@ export class LimelightController {
           const active = this.actors.get(actorId) ?? this.getActiveActor();
           return active ? countFaceSculptMorphs(active) : 0;
         },
+        onGetHairStyles: (actorId) => {
+          const active = this.actors.get(actorId) ?? this.getActiveActor();
+          return active ? listAvailableHairStyles(active) : [{ id: 'none', label: 'Bald' }];
+        },
         onChange: (profile, dressed) => {
           this.castProfiles.set(profile.actorId, structuredClone(profile));
           const active = this.actors.get(profile.actorId) ?? this.getActiveActor();
@@ -1809,6 +1818,7 @@ export class LimelightController {
             active.setWardrobeSlotVisible('underwear', true);
             applyBodyProportionsToActor(active, profile.bodyMorphs, profile.heightMeters);
             if (profile.faceMorphs) applyFaceSculptToActor(active, profile.faceMorphs);
+            applyHairStyleToActor(active, profile.hairAsset);
             if (profile.palette) {
               applyPaletteToActor(active, profile.palette);
             }

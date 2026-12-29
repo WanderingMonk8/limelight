@@ -7,6 +7,7 @@ import {
   listFaceSculptGroups,
 } from '../quickcast/FaceSculptPresets';
 import type { ReferenceImageEntry } from '../quickcast/ReferenceGallery';
+import type { HairStyleOption } from '../quickcast/HairStyleSwitcher';
 import type { WardrobeSlot } from '../types/actor';
 
 export interface DetectedWardrobeSlotInfo {
@@ -45,6 +46,7 @@ export interface ConfirmCastModalCallbacks {
     patch: { visible?: boolean; color?: string; opacity?: number },
   ) => void;
   onGetFaceMorphCount?: (actorId: string) => number;
+  onGetHairStyles?: (actorId: string) => HairStyleOption[];
   onChange?: (profile: AutoCastProfile, dressed: boolean) => void;
   onClose?: () => void;
 }
@@ -445,6 +447,51 @@ export class ConfirmCastModal {
         this.emitChange();
       }),
     );
+
+    // Hairstyle slider (Skyrim-style index stepper across embedded hairstyles + Bald)
+    if (this.callbacks.onGetHairStyles) {
+      const hairOptions = this.callbacks.onGetHairStyles(this.profile.actorId);
+      const currentRaw = (this.profile.hairAsset || 'none').replace(/^hair_/i, '').toLowerCase();
+      let curIdx = hairOptions.findIndex((o) => o.id.toLowerCase() === currentRaw);
+      if (curIdx < 0) curIdx = 0;
+
+      const wrap = document.createElement('label');
+      wrap.style.cssText = 'display:block;margin-bottom:8px;';
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;justify-content:space-between;color:#9aa6be;margin-bottom:2px;';
+      const lbl = document.createElement('span');
+      lbl.textContent = `Hairstyle (${Math.max(0, hairOptions.length - 1)} available)`;
+      const valEl = document.createElement('span');
+      valEl.style.color = '#eef1f7';
+      valEl.textContent = hairOptions[curIdx]?.label ?? 'Bald';
+      row.append(lbl, valEl);
+
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = '0';
+      input.max = String(Math.max(0, hairOptions.length - 1));
+      input.step = '1';
+      input.value = String(curIdx);
+      input.disabled = hairOptions.length <= 1;
+      input.style.width = '100%';
+      input.addEventListener('input', () => {
+        const idx = parseInt(input.value, 10);
+        const opt = hairOptions[idx] ?? { id: 'none', label: 'Bald' };
+        valEl.textContent = opt.label;
+        this.profile.hairAsset = opt.id;
+        if (this.profile.modularPicks) this.profile.modularPicks.hair = opt.id;
+        this.emitChange();
+      });
+
+      wrap.append(row, input);
+      if (hairOptions.length <= 1) {
+        const hint = document.createElement('div');
+        hint.style.cssText = 'font-size:10px;color:#fbbf24;margin-top:2px;';
+        hint.textContent = 'Re-upload the latest base .glb from assets/models/ to unlock 10 hairstyles.';
+        wrap.appendChild(hint);
+      }
+      card.appendChild(wrap);
+    }
 
     // Anime Palette Swatches (skin, blush, iris, hair)
     const colorRow = document.createElement('div');
