@@ -191,16 +191,20 @@ export function applyPaletteToActor(actor: ActorRig, palette: AnimePalette): num
         }
       };
 
-      if (/hair|bang|ponytail|braid|mat_hair/.test(combined)) {
+      if (/teeth|tongue/.test(combined)) {
+        continue;
+      }
+
+      if (/hair|bang|ponytail|braid|mat_hair|eyebrow|eyelash/.test(combined)) {
         applyColor(palette.hairBaseHex, 0.55);
         if (m.isMToonMaterial && m.parametricRimColorFactor) {
           m.parametricRimColorFactor.set(palette.hairSheenHex).multiplyScalar(0.45);
         }
         updatedCount++;
-      } else if (/iris|mat_eyes|eye_left|eye_right|eyeball/.test(combined)) {
+      } else if (/iris|mat_eyes|eye_left|eye_right|eyeball|low-poly|base_eyes/.test(combined)) {
         applyColor(palette.irisPrimaryHex, 0.75);
         updatedCount++;
-      } else if (/skin|face|head_mesh|neck_mesh|jaw_mouth|forearm|body_skin|mat_skin/.test(combined)) {
+      } else if (/skin|face|head_mesh|neck_mesh|jaw_mouth|forearm|body_skin|mat_skin|\.body\b|base_body/.test(combined)) {
         applyColor(palette.skinHex, 0.86);
         updatedCount++;
       }

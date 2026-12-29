@@ -129,6 +129,26 @@ export function applyFaceSculptToActor(
   return applied;
 }
 
+export function countFaceSculptMorphs(actor: ActorRig): number {
+  const wanted = new Set(FACE_SCULPT_SLIDERS.map((s) => s.key.toLowerCase()));
+  const found = new Set<string>();
+  actor.model.traverse((node) => {
+    const mesh = node as {
+      isMesh?: boolean;
+      morphTargetDictionary?: Record<string, number>;
+    };
+    if (!mesh.isMesh || !mesh.morphTargetDictionary) return;
+    for (const rawKey of Object.keys(mesh.morphTargetDictionary)) {
+      const lower = rawKey.toLowerCase();
+      if (wanted.has(lower)) found.add(lower);
+    }
+  });
+  for (const key of wanted) {
+    if (actor.blendshapes.has(key)) found.add(key);
+  }
+  return found.size;
+}
+
 export function listFaceSculptGroups(): FaceSculptGroup[] {
   return ['Eyes', 'Brows', 'Nose', 'Lips', 'Cheeks', 'Jaw & Chin'];
 }

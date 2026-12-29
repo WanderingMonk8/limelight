@@ -55,7 +55,11 @@ import {
 import { type MountedRoom } from './spaces/RoomTemplateLoader';
 import { inferAutoCastFromDescription, type AutoCastProfile } from './quickcast/AutoCast';
 import { scanCardForCharacters } from './quickcast/CardScanner';
-import { applyFaceSculptToActor } from './quickcast/FaceSculptPresets';
+import {
+  applyFaceSculptToActor,
+  countFaceSculptMorphs,
+} from './quickcast/FaceSculptPresets';
+import { applySkinDetailsToActor } from './quickcast/SkinDetailsCompositor';
 import { applyPaletteToActor, samplePaletteFromImageUrl } from './quickcast/PaletteSampler';
 import { ReferenceGallery } from './quickcast/ReferenceGallery';
 import { CameraController } from './stage/CameraController';
@@ -1679,6 +1683,9 @@ export class LimelightController {
             applyBodyProportionsToActor(active, profile.bodyMorphs, profile.heightMeters);
             if (profile.faceMorphs) applyFaceSculptToActor(active, profile.faceMorphs);
             if (profile.palette) applyPaletteToActor(active, profile.palette);
+            if (profile.skinDetails) {
+              applySkinDetailsToActor(active, profile.skinDetails, profile.palette);
+            }
           }
           void this.storage.set(`cast:${profile.actorId}`, profile);
           this.stage.renderOnce();
@@ -1788,6 +1795,10 @@ export class LimelightController {
             this.stage.renderOnce();
           }
         },
+        onGetFaceMorphCount: (actorId) => {
+          const active = this.actors.get(actorId) ?? this.getActiveActor();
+          return active ? countFaceSculptMorphs(active) : 0;
+        },
         onChange: (profile, dressed) => {
           this.castProfiles.set(profile.actorId, structuredClone(profile));
           const active = this.actors.get(profile.actorId) ?? this.getActiveActor();
@@ -1800,6 +1811,9 @@ export class LimelightController {
             if (profile.faceMorphs) applyFaceSculptToActor(active, profile.faceMorphs);
             if (profile.palette) {
               applyPaletteToActor(active, profile.palette);
+            }
+            if (profile.skinDetails) {
+              applySkinDetailsToActor(active, profile.skinDetails, profile.palette);
             }
             this.stage.renderOnce();
           }

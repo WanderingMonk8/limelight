@@ -44,6 +44,7 @@ export interface ConfirmCastModalCallbacks {
     slot: WardrobeSlot,
     patch: { visible?: boolean; color?: string; opacity?: number },
   ) => void;
+  onGetFaceMorphCount?: (actorId: string) => number;
   onChange?: (profile: AutoCastProfile, dressed: boolean) => void;
   onClose?: () => void;
 }
@@ -506,12 +507,24 @@ export class ConfirmCastModal {
     faceDetails.style.cssText =
       'margin:10px 0;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:rgba(0,0,0,0.2);';
     const faceSummary = document.createElement('summary');
-    faceSummary.textContent = 'Face Sculpting';
+    const faceMorphCount = this.callbacks.onGetFaceMorphCount?.(this.profile.actorId);
+    faceSummary.textContent =
+      typeof faceMorphCount === 'number'
+        ? `Face Sculpting (${faceMorphCount}/${FACE_SCULPT_SLIDERS.length})`
+        : 'Face Sculpting';
     faceSummary.style.cssText = 'cursor:pointer;font-weight:600;color:#b8c6e0;';
     faceDetails.appendChild(faceSummary);
 
     const faceWrap = document.createElement('div');
     faceWrap.style.marginTop = '8px';
+    if (faceMorphCount === 0) {
+      const warn = document.createElement('div');
+      warn.style.cssText =
+        'font-size:10px;color:#fbbf24;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.3);border-radius:6px;padding:6px;margin-bottom:6px;line-height:1.35;';
+      warn.textContent =
+        'Loaded model has 0 face-sculpt shape keys. Re-upload the latest base .glb from assets/models/ to enable facial morphing.';
+      faceWrap.appendChild(warn);
+    }
     if (!this.profile.faceMorphs) this.profile.faceMorphs = {};
     for (const group of listFaceSculptGroups()) {
       const gLabel = document.createElement('div');
