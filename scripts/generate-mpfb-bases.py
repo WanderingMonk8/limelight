@@ -194,12 +194,90 @@ def add_body_morph_shape_keys(body_obj, arm_obj, preset_key="fem"):
         d_chest[:, 2] = -0.005 * chest_w
     add_key("chest_size", d_chest)
 
+    # 5b. chest_firmness: vertical lift / perky roundness (+1) vs natural teardrop/relaxed drop (-1)
+    ax = np.abs(x)
+    if preset_key == "masc":
+        pec_zone = (
+            np.exp(-0.5 * ((zn - 0.728) / 0.058) ** 2)
+            * (1.0 - smoothstep(0.11, 0.22, ax))
+            * (0.3 + 0.7 * smoothstep(0.0, 0.055, ax))
+            * front_mask
+            * head_fade
+            * hand_fade
+        )
+        d_cfirm = np.zeros_like(co)
+        d_cfirm[:, 2] = 0.015 * pec_zone  # lift up when positive, lower/soften when negative
+        d_cfirm[:, 1] = -0.008 * pec_zone * smoothstep(0.71, 0.76, zn) + 0.006 * pec_zone * smoothstep(0.72, 0.67, zn)
+    else:
+        bust_zone = (
+            np.exp(-0.5 * (((ax - 0.082) / 0.064) ** 2 + ((zn - 0.72) / 0.056) ** 2))
+            * front_mask
+            * head_fade
+            * hand_fade
+        )
+        d_cfirm = np.zeros_like(co)
+        d_cfirm[:, 2] = 0.022 * bust_zone  # lifts smoothly upward (+1) or droops softly (-1)
+        # Subtle upper fullness when firm, lower fullness when soft
+        d_cfirm[:, 1] = -0.008 * bust_zone * (smoothstep(0.71, 0.76, zn) - smoothstep(0.71, 0.66, zn))
+    add_key("chest_firmness", d_cfirm)
+
+    # 5c. chest_spacing: wider lateral separation (+1) vs closer cleavage/narrow-set (-1)
+    if preset_key == "masc":
+        cspace_zone = (
+            np.exp(-0.5 * ((zn - 0.73) / 0.056) ** 2)
+            * smoothstep(0.005, 0.06, ax)
+            * (1.0 - smoothstep(0.13, 0.22, ax))
+            * front_mask
+            * head_fade
+            * hand_fade
+        )
+        d_cspace = np.zeros_like(co)
+        d_cspace[:, 0] = np.sign(x) * 0.014 * cspace_zone
+    else:
+        cspace_zone = (
+            np.exp(-0.5 * (((ax - 0.082) / 0.058) ** 2 + ((zn - 0.72) / 0.052) ** 2))
+            * smoothstep(0.008, 0.04, ax)
+            * front_mask
+            * head_fade
+            * hand_fade
+        )
+        d_cspace = np.zeros_like(co)
+        d_cspace[:, 0] = np.sign(x) * 0.018 * cspace_zone
+    add_key("chest_spacing", d_cspace)
+
     # 6. waist_width: lateral + subtle depth pinch/expand around waist (zn ~ 0.60-0.67)
     waist_w = bell(zn, 0.635, 0.075) * (1.0 - smoothstep(0.16, 0.26, np.abs(x)))
     d_waist = np.zeros_like(co)
     d_waist[:, 0] = x * 0.24 * waist_w
     d_waist[:, 1] = y * 0.14 * waist_w
     add_key("waist_width", d_waist)
+
+    # 6b. stomach_size: natural rounded belly forward projection (+1.5 full) vs flat/taut (-1)
+    stomach_front = smoothstep(0.04, -0.09, y)
+    stomach_z = np.exp(-0.5 * ((zn - 0.595) / 0.058) ** 2)
+    stomach_x = 1.0 - smoothstep(0.06, 0.17, ax)
+    stomach_w = stomach_z * stomach_x * stomach_front * head_fade * feet_fade * hand_fade
+    d_stom = np.zeros_like(co)
+    d_stom[:, 1] = -0.048 * stomach_w
+    d_stom[:, 0] = np.sign(x) * 0.010 * stomach_w * smoothstep(0.01, 0.12, ax)
+    # Slight natural downward weight curve as stomach grows
+    d_stom[:, 2] = -0.008 * stomach_w * smoothstep(0.62, 0.54, zn)
+    add_key("stomach_size", d_stom)
+
+    # 6c. stomach_firmness: toned/flat abdominal lift (+1) vs soft/lower relaxed belly (-1)
+    sf_w = (
+        np.exp(-0.5 * ((zn - 0.59) / 0.062) ** 2)
+        * (1.0 - smoothstep(0.07, 0.18, ax))
+        * stomach_front
+        * head_fade
+        * feet_fade
+        * hand_fade
+    )
+    d_sfirm = np.zeros_like(co)
+    # Positive tightens lower belly slightly upward & flattens; negative softens lower curve downward & outward
+    d_sfirm[:, 2] = 0.016 * sf_w
+    d_sfirm[:, 1] = 0.014 * sf_w * smoothstep(0.61, 0.54, zn)
+    add_key("stomach_firmness", d_sfirm)
 
     # 7. hip_width: lateral + posterior rounding around pelvis/glutes (zn ~ 0.49-0.57)
     hip_w = bell(zn, 0.525, 0.085) * (1.0 - smoothstep(0.20, 0.30, np.abs(x)))

@@ -6,7 +6,11 @@ export const BODY_MORPH_KEYS = [
   'muscle_tone',
   'shoulder_width',
   'chest_size',
+  'chest_firmness',
+  'chest_spacing',
   'waist_width',
+  'stomach_size',
+  'stomach_firmness',
   'hip_width',
   'torso_ratio',
 ] as const;

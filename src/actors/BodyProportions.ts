@@ -2,6 +2,21 @@ import * as THREE from 'three';
 import type { ActorRig, CanonicalBoneName } from '../types/actor';
 import type { BodyMorphWeights } from './BodyMorphBaker';
 
+const EMBEDDED_BODY_MORPH_KEYS = new Set<string>([
+  'build_slim',
+  'build_heavy',
+  'muscle_tone',
+  'shoulder_width',
+  'chest_size',
+  'chest_firmness',
+  'chest_spacing',
+  'waist_width',
+  'stomach_size',
+  'stomach_firmness',
+  'hip_width',
+  'torso_ratio',
+]);
+
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
@@ -40,22 +55,14 @@ export function applyBodyProportionsToActor(
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh || !mesh.morphTargetDictionary || !mesh.morphTargetInfluences) return;
     for (const key of Object.keys(mesh.morphTargetDictionary)) {
-      const lower = key.toLowerCase() as keyof BodyMorphWeights;
-      if (
-        lower === 'build_slim' ||
-        lower === 'build_heavy' ||
-        lower === 'muscle_tone' ||
-        lower === 'shoulder_width' ||
-        lower === 'chest_size' ||
-        lower === 'waist_width' ||
-        lower === 'hip_width' ||
-        lower === 'torso_ratio'
-      ) {
+      const lower = key.toLowerCase();
+      if (EMBEDDED_BODY_MORPH_KEYS.has(lower)) {
+        const k = lower as keyof BodyMorphWeights;
         const idx = mesh.morphTargetDictionary[key];
-        const minVal = lower === 'chest_size' ? 0.0 : -1.0;
-        const maxVal = lower === 'chest_size' ? 2.0 : 1.0;
-        mesh.morphTargetInfluences[idx] = clamp(m(lower, maxVal), minVal, maxVal);
-        drivenMorphKeys.add(lower);
+        const minVal = k === 'chest_size' ? 0.0 : -1.0;
+        const maxVal = k === 'chest_size' ? 2.0 : k === 'stomach_size' ? 1.5 : 1.0;
+        mesh.morphTargetInfluences[idx] = clamp(m(k, maxVal), minVal, maxVal);
+        drivenMorphKeys.add(k);
       }
     }
   });
@@ -161,16 +168,7 @@ export function resetBodyProportions(actor: ActorRig): void {
     if (!mesh.isMesh || !mesh.morphTargetDictionary || !mesh.morphTargetInfluences) return;
     for (const key of Object.keys(mesh.morphTargetDictionary)) {
       const lower = key.toLowerCase();
-      if (
-        lower === 'build_slim' ||
-        lower === 'build_heavy' ||
-        lower === 'muscle_tone' ||
-        lower === 'shoulder_width' ||
-        lower === 'chest_size' ||
-        lower === 'waist_width' ||
-        lower === 'hip_width' ||
-        lower === 'torso_ratio'
-      ) {
+      if (EMBEDDED_BODY_MORPH_KEYS.has(lower)) {
         mesh.morphTargetInfluences[mesh.morphTargetDictionary[key]] = 0;
       }
     }
