@@ -1,0 +1,365 @@
+"""
+Generates Limelight's 100% CC0 base models (fem_base_mpfb, masc_base_mpfb, neutral_base_mpfb)
+via Blender 4.5+ and MPFB2, complete with:
+  - Bald, clean neutral skin (no baked freckles or modesty bodysuit lines)
+  - Single-layer Low-poly eyes (no opaque cornea shell hiding pupils)
+  - 52 Mixamo deform bones (all non-bone helper groups purged, max 4 weights/vertex)
+  - Verified OPAQUE solid materials (body, eyes, teeth, tongue) & alpha brows/lashes
+  - Embedded glTF shape keys for all 8 Limelight BodyMorphWeights:
+      build_slim, build_heavy, muscle_tone, shoulder_width,
+      chest_size, waist_width, hip_width, torso_ratio
+
+Usage:
+  "D:\Program Files\Blender\blender.exe" --background --python scripts/generate-mpfb-bases.py -- [fem|masc|neutral|all]
+"""
+
+import json
+import os
+import struct
+import sys
+import numpy as np
+import bpy
+from bl_ext.user_default.mpfb.services.assetservice import AssetService
+from bl_ext.user_default.mpfb.services.humanservice import HumanService
+from bl_ext.user_default.mpfb.services.targetservice import TargetService
+
+OUT_DIR = r"D:\Programming\limelight\assets\models"
+
+PRESETS = {
+    "fem": {
+        "base": "fem_base",
+        "gender": 0.0,
+        "age": 0.52,
+        "muscle": 0.42,
+        "weight": 0.48,
+        "proportions": 0.55,
+        "height": 0.52,
+        "cupsize": 0.55,
+        "firmness": 0.56,
+        "skin": "Young caucasian female",
+        "brows": "Eyebrow001",
+    },
+    "masc": {
+        "base": "masc_base",
+        "gender": 1.0,
+        "age": 0.54,
+        "muscle": 0.56,
+        "weight": 0.50,
+        "proportions": 0.55,
+        "height": 0.54,
+        "cupsize": 0.0,
+        "firmness": 0.50,
+        "skin": "Young caucasian male",
+        "brows": "Eyebrow002",
+    },
+    "neutral": {
+        "base": "neutral_base",
+        "gender": 0.5,
+        "age": 0.52,
+        "muscle": 0.46,
+        "weight": 0.48,
+        "proportions": 0.54,
+        "height": 0.52,
+        "cupsize": 0.15,
+        "firmness": 0.52,
+        "skin": "Young caucasian female",
+        "brows": "Eyebrow001",
+    },
+}
+
+
+def smoothstep(edge0, edge1, x):
+    t = np.clip((x - edge0) / max(1e-6, edge1 - edge0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def bell(z, center, half_width):
+    d = np.abs(z - center) / max(1e-6, half_width)
+    return np.clip(1.0 - d * d, 0.0, 1.0) ** 2
+
+
+def add_body_morph_shape_keys(body_obj, arm_obj):
+    """
+    Authors Limelight's 8 canonical BodyMorphWeights shape keys directly onto the
+    body mesh using smooth, height-normalized anatomical displacement fields.
+    Blender Z-up coordinates: X = left/right, Y = front(-)/back(+), Z = up.
+    """
+    n = len(body_obj.data.vertices)
+    basis = np.empty(n * 3, dtype=np.float32)
+    body_obj.data.vertices.foreach_get("co", basis)
+    co = basis.reshape((n, 3))
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
+
+    z_min = float(z.min())
+    z_max = float(z.max())
+    h = max(0.5, z_max - z_min)
+    zn = (z - z_min) / h  # normalized height [0..1]
+
+    # Mask head/neck top above 0.85 so body morphs never distort the face!
+    head_fade = 1.0 - smoothstep(0.81, 0.86, zn)
+    feet_fade = smoothstep(0.03, 0.10, zn)
+    body_mask = head_fade * feet_fade
+
+    # Radial horizontal vector from spine midline (X=0, Y=0)
+    r_xz = np.sqrt(x * x + y * y) + 1e-6
+    rx = x / r_xz
+    ry = y / r_xz
+
+    # Also compute vertex normals for clean outward expansion (build_heavy / muscle_tone)
+    normals = np.empty(n * 3, dtype=np.float32)
+    body_obj.data.vertices.foreach_get("normal", normals)
+    nm = normals.reshape((n, 3))
+
+    if not body_obj.data.shape_keys:
+        body_obj.shape_key_add(name="Basis", from_mix=False)
+
+    def add_key(name, delta):
+        kb = body_obj.shape_key_add(name=name, from_mix=False)
+        target = (co + delta).astype(np.float32).ravel()
+        kb.data.foreach_set("co", target)
+
+    # 1. build_slim: gentle radial slimming across torso/limbs (preserves height & face)
+    torso_lim = body_mask * (1.0 - 0.55 * smoothstep(0.72, 0.82, zn))
+    d_slim = -0.012 * nm * torso_lim[:, None]
+    d_slim[:, 2] = 0.0
+    add_key("build_slim", d_slim)
+
+    # 2. build_heavy: soft outward expansion, strongest around midsection/thighs/hips
+    heavy_w = body_mask * (0.45 + 0.65 * bell(zn, 0.56, 0.24))
+    d_heavy = 0.022 * nm * heavy_w[:, None]
+    d_heavy[:, 2] *= 0.25
+    add_key("build_heavy", d_heavy)
+
+    # 3. muscle_tone: subtle expansion on shoulders, upper arms, chest, thighs, calves
+    m_w = body_mask * (
+        0.85 * bell(zn, 0.77, 0.09)
+        + 0.75 * bell(zn, 0.70, 0.08)
+        + 0.65 * bell(zn, 0.38, 0.14)
+        + 0.55 * bell(zn, 0.19, 0.09)
+    )
+    d_muscle = 0.011 * nm * m_w[:, None]
+    d_muscle[:, 2] *= 0.2
+    add_key("muscle_tone", d_muscle)
+
+    # 4. shoulder_width: lateral widening around shoulder line (zn ~ 0.78-0.82)
+    sh_w = bell(zn, 0.79, 0.08) * head_fade
+    d_sh = np.zeros_like(co)
+    d_sh[:, 0] = np.sign(x) * 0.032 * sh_w * smoothstep(0.05, 0.18, np.abs(x))
+    add_key("shoulder_width", d_sh)
+
+    # 5. chest_size: forward projection (-Y in Blender) around bust/pectoral zone (zn ~ 0.70-0.76)
+    front_mask = smoothstep(0.02, -0.06, y)  # front faces -Y
+    chest_w = bell(zn, 0.725, 0.068) * front_mask * smoothstep(0.01, 0.08, np.abs(x)) * (1.0 - smoothstep(0.14, 0.22, np.abs(x)))
+    d_chest = np.zeros_like(co)
+    d_chest[:, 1] = -0.036 * chest_w
+    d_chest[:, 0] = np.sign(x) * 0.008 * chest_w
+    d_chest[:, 2] = -0.006 * chest_w
+    add_key("chest_size", d_chest)
+
+    # 6. waist_width: lateral + subtle depth pinch/expand around waist (zn ~ 0.60-0.67)
+    waist_w = bell(zn, 0.635, 0.075) * (1.0 - smoothstep(0.16, 0.26, np.abs(x)))
+    d_waist = np.zeros_like(co)
+    d_waist[:, 0] = x * 0.24 * waist_w
+    d_waist[:, 1] = y * 0.14 * waist_w
+    add_key("waist_width", d_waist)
+
+    # 7. hip_width: lateral + posterior rounding around pelvis/glutes (zn ~ 0.49-0.57)
+    hip_w = bell(zn, 0.525, 0.085) * (1.0 - smoothstep(0.20, 0.30, np.abs(x)))
+    d_hip = np.zeros_like(co)
+    d_hip[:, 0] = x * 0.26 * hip_w
+    d_hip[:, 1] = y * 0.12 * hip_w
+    add_key("hip_width", d_hip)
+
+    # 8. torso_ratio: shifts waist/hip height up or down smoothly relative to legs
+    ratio_w = bell(zn, 0.55, 0.24) * head_fade * feet_fade
+    d_ratio = np.zeros_like(co)
+    d_ratio[:, 2] = -0.035 * ratio_w
+    add_key("torso_ratio", d_ratio)
+
+    return [kb.name for kb in body_obj.data.shape_keys.key_blocks[1:]]
+
+
+def build_one(key):
+    cfg = PRESETS[key]
+    os.makedirs(OUT_DIR, exist_ok=True)
+    blend_out = os.path.join(OUT_DIR, f"{cfg['base']}_mpfb.blend")
+    glb_out = os.path.join(OUT_DIR, f"{cfg['base']}_mpfb.glb")
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    AssetService.update_all_asset_lists()
+
+    macro = TargetService.get_default_macro_info_dict()
+    macro["gender"] = cfg["gender"]
+    macro["age"] = cfg["age"]
+    macro["muscle"] = cfg["muscle"]
+    macro["weight"] = cfg["weight"]
+    macro["proportions"] = cfg["proportions"]
+    macro["height"] = cfg["height"]
+    macro["cupsize"] = cfg["cupsize"]
+    macro["firmness"] = cfg["firmness"]
+    macro["race"] = {"asian": 0.25, "caucasian": 0.55, "african": 0.20}
+
+    basemesh = HumanService.create_human(
+        mask_helpers=True,
+        detailed_helpers=True,
+        extra_vertex_groups=True,
+        feet_on_ground=True,
+        scale=0.1,
+        macro_detail_dict=macro,
+    )
+    basemesh.name = f"{cfg['base']}_body"
+
+    rig = HumanService.add_builtin_rig(basemesh, "mixamo", import_weights=True)
+    rig.name = f"{cfg['base']}_rig"
+
+    skins = AssetService.get_asset_list("skins")
+    skin_key = cfg["skin"] if cfg["skin"] in skins else next(iter(skins.keys()))
+    HumanService.set_character_skin(
+        skins[skin_key]["full_path"],
+        basemesh,
+        skin_type="MAKESKIN",
+        material_instances=False,
+    )
+
+    def attach(section, preferred_name, asset_type):
+        assets = AssetService.get_asset_list(section)
+        akey = preferred_name if preferred_name in assets else next(iter(assets.keys()))
+        return HumanService.add_mhclo_asset(
+            assets[akey]["full_path"],
+            basemesh,
+            asset_type=asset_type,
+            subdiv_levels=0,
+            material_type="MAKESKIN",
+            set_up_rigging=True,
+            interpolate_weights=True,
+        )
+
+    eyes_obj = attach("eyes", "Low-poly", "Eyes")
+    if eyes_obj:
+        eyes_obj.name = f"{cfg['base']}_eyes"
+    attach("eyebrows", cfg["brows"], "Eyebrows")
+    attach("eyelashes", "Eyelashes01", "Eyelashes")
+    attach("teeth", "Teeth base", "Teeth")
+    attach("tongue", "Tongue01", "Tongue")
+
+    TargetService.bake_targets(basemesh)
+
+    # Apply MASK modifier to remove hidden MakeHuman helper cages
+    bpy.context.view_layer.objects.active = basemesh
+    basemesh.select_set(True)
+    for mod in list(basemesh.modifiers):
+        if mod.type == "MASK":
+            mod.show_viewport = True
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+    basemesh.select_set(False)
+
+    # Purge non-bone vertex groups and normalize deform weights to max 4
+    bone_names = set(rig.data.bones.keys())
+    for obj in bpy.data.objects:
+        if obj.type != "MESH":
+            continue
+        for p in obj.data.polygons:
+            p.use_smooth = True
+        for vg in list(obj.vertex_groups):
+            if vg.name not in bone_names:
+                obj.vertex_groups.remove(vg)
+
+    # Apply Subsurf level 1 on body & eyes BEFORE authoring shape keys (so glTF exports both smoothly!)
+    for obj in [basemesh, eyes_obj]:
+        if not obj:
+            continue
+        bpy.context.view_layer.objects.active = obj
+        obj.select_set(True)
+        sub = obj.modifiers.new(name="Subsurf", type="SUBSURF")
+        sub.levels = 1
+        sub.render_levels = 1
+        bpy.ops.object.modifier_move_to_index(modifier=sub.name, index=0)
+        bpy.ops.object.modifier_apply(modifier=sub.name)
+        if obj.vertex_groups:
+            bpy.ops.object.vertex_group_limit_total(group_select_mode="BONE_DEFORM", limit=4)
+            bpy.ops.object.vertex_group_normalize_all(group_select_mode="BONE_DEFORM", lock_active=False)
+        obj.select_set(False)
+
+    # Normalize remaining meshes
+    for obj in bpy.data.objects:
+        if obj.type == "MESH" and obj not in (basemesh, eyes_obj) and obj.vertex_groups:
+            bpy.context.view_layer.objects.active = obj
+            obj.select_set(True)
+            bpy.ops.object.vertex_group_limit_total(group_select_mode="BONE_DEFORM", limit=4)
+            bpy.ops.object.vertex_group_normalize_all(group_select_mode="BONE_DEFORM", lock_active=False)
+            obj.select_set(False)
+
+    # Fix material alphaMode: strictly OPAQUE for solid meshes; CLIP for brows/lashes
+    for mat in bpy.data.materials:
+        if not mat.use_nodes:
+            continue
+        bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if not bsdf:
+            continue
+        lower = mat.name.lower()
+        is_alpha_hair = any(k in lower for k in ("eyebrow", "eyelash", "hair", "lash", "brow"))
+        if is_alpha_hair:
+            if hasattr(mat, "blend_method"):
+                mat.blend_method = "CLIP"
+            if hasattr(mat, "alpha_threshold"):
+                mat.alpha_threshold = 0.35
+        else:
+            alpha_inp = bsdf.inputs.get("Alpha")
+            if alpha_inp:
+                for link in list(alpha_inp.links):
+                    mat.node_tree.links.remove(link)
+                alpha_inp.default_value = 1.0
+            if hasattr(mat, "blend_method"):
+                mat.blend_method = "OPAQUE"
+            if hasattr(mat, "surface_render_method"):
+                mat.surface_render_method = "DITHERED"
+
+    # Author Limelight's 8 BodyMorphWeights shape keys directly on the body mesh
+    morph_names = add_body_morph_shape_keys(basemesh, rig)
+
+    zs = [v.co.z for v in basemesh.data.vertices]
+    print(
+        f"[{key}] HEIGHT={max(zs)-min(zs):.3f}m, VERTS={len(basemesh.data.vertices)}, "
+        f"BONES={len(bone_names)}, MORPHS={len(morph_names)} ({', '.join(morph_names)})"
+    )
+
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=blend_out)
+
+    bpy.ops.export_scene.gltf(
+        filepath=glb_out,
+        export_format="GLB",
+        export_yup=True,
+        export_apply=False,
+        export_texcoords=True,
+        export_normals=True,
+        export_tangents=False,
+        export_materials="EXPORT",
+        export_image_format="WEBP",
+        export_image_quality=90,
+        export_skins=True,
+        export_all_influences=False,
+        export_morph=True,
+        export_morph_normal=False,
+        export_morph_tangent=False,
+        export_draco_mesh_compression_enable=False,
+    )
+
+    with open(glb_out, "rb") as f:
+        f.read(12)
+        chunk_len, _ = struct.unpack("<II", f.read(8))
+        gltf = json.loads(f.read(chunk_len).decode("utf-8"))
+    for m in gltf.get("materials", []):
+        print(f"  [{key}] GLB MAT: {m.get('name')} alphaMode={m.get('alphaMode', 'OPAQUE')}")
+    print(f"  [{key}] SAVED: {glb_out} ({os.path.getsize(glb_out)/1024/1024:.2f} MB)")
+
+
+def main():
+    args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else ["all"]
+    targets = ["fem", "masc", "neutral"] if "all" in args else [a for a in args if a in PRESETS]
+    for t in targets:
+        build_one(t)
+
+
+if __name__ == "__main__":
+    main()
