@@ -295,16 +295,21 @@ export function applySkinDetailsToActor(
       }
 
       // Freckles across nose bridge & upper cheeks
+      // Fixed tiny radius & natural opacity; slider strictly controls COUNT / density.
       if (details.freckles > 0.01) {
         const rand = mulberry32(4219);
-        const count = Math.round(details.freckles * 140);
-        ctx.fillStyle = `rgba(110, 62, 34, ${(0.22 + details.freckles * 0.42).toFixed(3)})`;
+        const count = Math.round(details.freckles * 260);
         for (let i = 0; i < count; i++) {
-          const du = (rand() - 0.5) * spanU * 0.62;
-          const dv = (rand() - 0.5) * spanV * 0.22 - spanV * 0.03;
+          // Gaussian-ish cluster biased toward nose bridge & cheekbones
+          const g1 = (rand() + rand() - 1) * 0.5;
+          const g2 = (rand() + rand() - 1) * 0.5;
+          const du = g1 * spanU * 0.68;
+          const dv = g2 * spanV * 0.24 - spanV * 0.03;
           const x = uvToX(faceUv.uCenter + du);
           const y = uvToY(faceUv.vCenter + dv);
-          const rad = Math.max(0.8, facePx * (0.004 + rand() * 0.006));
+          const rad = Math.max(0.6, Math.min(1.4, facePx * (0.0018 + rand() * 0.0018)));
+          const alpha = 0.2 + rand() * 0.22;
+          ctx.fillStyle = `rgba(116, 66, 36, ${alpha.toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(x, y, rad, 0, Math.PI * 2);
           ctx.fill();
@@ -312,16 +317,18 @@ export function applySkinDetailsToActor(
       }
 
       // Beauty marks / Moles
+      // Fixed delicate spot size; slider strictly controls HOW MANY appear.
       if (details.moles > 0.01) {
         const rand = mulberry32(9917);
-        const count = Math.max(1, Math.round(details.moles * 9));
-        ctx.fillStyle = `rgba(58, 34, 22, ${(0.55 + details.moles * 0.35).toFixed(3)})`;
+        const count = Math.max(1, Math.round(details.moles * 12));
         for (let i = 0; i < count; i++) {
           const du = (rand() - 0.5) * spanU * 0.68;
           const dv = (rand() - 0.5) * spanV * 0.55;
           const x = uvToX(faceUv.uCenter + du);
           const y = uvToY(faceUv.vCenter + dv);
-          const rad = Math.max(1.2, facePx * (0.008 + rand() * 0.008));
+          const rad = Math.max(0.85, Math.min(1.9, facePx * (0.0028 + rand() * 0.002)));
+          const alpha = 0.55 + rand() * 0.2;
+          ctx.fillStyle = `rgba(58, 34, 22, ${alpha.toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(x, y, rad, 0, Math.PI * 2);
           ctx.fill();
