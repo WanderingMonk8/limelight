@@ -2,6 +2,118 @@ import * as THREE from 'three';
 import type { ActorRig } from '../types/actor';
 import type { AnimePalette } from './AutoCast';
 
+interface CachedEyeTexture {
+  baseData: Uint8ClampedArray;
+  width: number;
+  height: number;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  texture: THREE.CanvasTexture;
+}
+
+const eyeTextureCache = new WeakMap<THREE.Material, CachedEyeTexture>();
+
+/**
+ * Tints ONLY the iris ring on a combined sclera+iris eyeball texture (e.g. MPFB2 `brown_eye`)
+ * using a cached Canvas 2D buffer:
+ * - High-luminance white sclera stays 100% pure white.
+ * - Low-luminance black pupil stays 100% crisp black.
+ * - Mid-tone iris pixels adopt `irisHex` while keeping their radial fiber luminance detail.
+ */
+function applyIrisTintToCombinedEyeTexture(mat: THREE.MeshStandardMaterial, irisHex: string): boolean {
+  if (typeof document === 'undefined' || !mat.map) return false;
+
+  let cache = eyeTextureCache.get(mat);
+  if (!cache) {
+    const img = mat.map.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap | undefined;
+    if (!img || !('width' in img) || img.width <= 0 || img.height <= 0) return false;
+
+    const width = Math.min(512, img.width);
+    const height = Math.min(512, img.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+
+    try {
+      ctx.drawImage(img as CanvasImageSource, 0, 0, width, height);
+      const id = ctx.getImageData(0, 0, width, height);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.flipY = mat.map.flipY;
+      texture.wrapS = mat.map.wrapS;
+      texture.wrapT = mat.map.wrapT;
+      texture.colorSpace = mat.map.colorSpace;
+      cache = {
+        baseData: new Uint8ClampedArray(id.data),
+        width,
+        height,
+        canvas,
+        ctx,
+        texture,
+      };
+      eyeTextureCache.set(mat, cache);
+    } catch {
+      return false;
+    }
+  }
+
+  const target = new THREE.Color(irisHex);
+  const tr = target.r;
+  const tg = target.g;
+  const tb = target.b;
+
+  const src = cache.baseData;
+  const out = cache.ctx.createImageData(cache.width, cache.height);
+  const dst = out.data;
+
+  for (let i = 0; i < src.length; i += 4) {
+    const r = src[i] / 255;
+    const g = src[i + 1] / 255;
+    const b = src[i + 2] / 255;
+    const a = src[i + 3];
+
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const sat = maxC > 0.001 ? (maxC - minC) / maxC : 0;
+
+    // Mask: 0 on bright white sclera & pure black pupil, 1 across the colored iris ring
+    let mask = 0;
+    if (lum > 0.08 && lum < 0.78) {
+      // Smooth ramp up from pupil boundary and down toward white sclera
+      const fromPupil = Math.min(1, Math.max(0, (lum - 0.08) / 0.14));
+      const fromSclera = Math.min(1, Math.max(0, (0.78 - lum) / 0.2));
+      // Slight saturation boost keeps desaturated sclera corners from tinting
+      const satGate = lum > 0.5 ? Math.min(1, sat / 0.22) : 1;
+      mask = fromPupil * fromSclera * satGate;
+    }
+
+    if (mask > 0.01) {
+      // Preserve natural iris radial fiber contrast by multiplying target color by boosted luminance
+      const gain = Math.min(1.65, lum * 2.15 + 0.15);
+      const nr = Math.min(1, tr * gain);
+      const ng = Math.min(1, tg * gain);
+      const nb = Math.min(1, tb * gain);
+      dst[i] = Math.round((r * (1 - mask) + nr * mask) * 255);
+      dst[i + 1] = Math.round((g * (1 - mask) + ng * mask) * 255);
+      dst[i + 2] = Math.round((b * (1 - mask) + nb * mask) * 255);
+    } else {
+      dst[i] = src[i];
+      dst[i + 1] = src[i + 1];
+      dst[i + 2] = src[i + 2];
+    }
+    dst[i + 3] = a;
+  }
+
+  cache.ctx.putImageData(out, 0, 0);
+  mat.map = cache.texture;
+  cache.texture.needsUpdate = true;
+  mat.color.set('#ffffff');
+  mat.needsUpdate = true;
+  return true;
+}
+
 function rgbToHex(r: number, g: number, b: number): string {
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
   return (
@@ -202,9 +314,15 @@ export function applyPaletteToActor(actor: ActorRig, palette: AnimePalette): num
         }
         updatedCount++;
       } else if (/low-poly|base_eyes|eyeball/.test(combined) && !/iris/.test(combined)) {
-        // Combined sclera+iris eyeball textures (e.g. MPFB2 Low-poly) must stay white
-        // so multiplying mat.color doesn't tint the white sclera dark!
-        m.color.set('#ffffff');
+        // Tint ONLY the iris ring on combined sclera+iris eyeball textures (e.g. MPFB2 Low-poly)
+        // so the eye whites remain crisp pure white and pupils stay sharp black!
+        const tinted = applyIrisTintToCombinedEyeTexture(
+          mat as THREE.MeshStandardMaterial,
+          palette.irisPrimaryHex,
+        );
+        if (!tinted) {
+          m.color.set('#ffffff');
+        }
         updatedCount++;
       } else if (/iris|mat_eyes|eye_left|eye_right/.test(combined)) {
         applyColor(palette.irisPrimaryHex, 0.75);
