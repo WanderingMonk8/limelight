@@ -44348,112 +44348,116 @@ class aU {
     );
   }
   openCastEditor() {
+    var o;
     this.castModal && (this.castModal.dispose(), this.castModal = null);
-    const e = (o) => {
-      const a = this.castProfiles.get(o);
-      if (a) return structuredClone(a);
-      const l = this.actors.get(o), c = Ap({
-        actorId: o,
-        description: (l == null ? void 0 : l.displayName) ?? "A slender woman, 170 cm",
-        isUserPersona: o === "user"
+    const e = (a) => {
+      const l = this.castProfiles.get(a);
+      if (l) return structuredClone(l);
+      const c = this.actors.get(a), h = Ap({
+        actorId: a,
+        description: (c == null ? void 0 : c.displayName) ?? "A slender woman, 170 cm",
+        isUserPersona: a === "user"
       });
-      return this.castProfiles.set(o, c), structuredClone(c);
-    }, t = this.getActiveActor(), n = this.lastCastProfile ?? e((t == null ? void 0 : t.actorId) ?? "primary"), i = structuredClone(n), r = Array.from(this.actors.values()).map((o) => ({
-      actorId: o.actorId,
-      label: o.displayName,
-      isUser: o.actorId === this.userActorId
+      return this.castProfiles.set(a, h), structuredClone(h);
+    }, t = this.getActiveActor(), n = e(
+      (t == null ? void 0 : t.actorId) ?? ((o = this.lastCastProfile) == null ? void 0 : o.actorId) ?? "primary"
+    ), i = structuredClone(n), r = Array.from(this.actors.values()).map((a) => ({
+      actorId: a.actorId,
+      label: a.displayName,
+      isUser: a.actorId === this.userActorId
     }));
     this.castModal = new Kk(
       this.widget.root,
       n,
       {
-        onConfirm: (o) => {
-          this.lastCastProfile = o, this.castProfiles.set(o.actorId, structuredClone(o));
-          const a = this.actors.get(o.actorId) ?? this.getActiveActor();
-          a && (Sc(a, o.bodyMorphs, o.heightMeters), o.faceMorphs && Cy(a, o.faceMorphs), o.palette && Pf(a, o.palette)), this.storage.set(`cast:${o.actorId}`, o), this.stage.renderOnce();
+        onConfirm: (a) => {
+          this.lastCastProfile = a, this.castProfiles.set(a.actorId, structuredClone(a));
+          const l = this.actors.get(a.actorId) ?? this.getActiveActor();
+          l && (Sc(l, a.bodyMorphs, a.heightMeters), a.faceMorphs && Cy(l, a.faceMorphs), a.palette && Pf(l, a.palette)), this.storage.set(`cast:${a.actorId}`, a), this.stage.renderOnce();
         },
         onResetToScan: () => structuredClone(i),
         onImportCustomGlb: () => {
-          const o = this.widget.root.querySelector('input[type="file"]');
-          o == null || o.click();
+          const a = this.widget.root.querySelector('input[type="file"]');
+          a == null || a.click();
         },
-        onSelectCastMember: (o) => (this.activeActorId = o, e(o)),
+        onSelectCastMember: (a) => (this.activeActorId = a, e(a)),
         onCreateCharacter: () => {
           this.openCharacterCreateModal(null);
         },
-        onDeleteCharacter: (o) => {
-          this.removeActor(o);
+        onDeleteCharacter: (a) => {
+          this.removeActor(a);
         },
-        onSetUserCharacter: (o) => {
-          this.setUserCharacter(o);
+        onSetUserCharacter: (a) => {
+          this.setUserCharacter(a);
         },
-        onGetReferences: (o) => this.referenceGallery.list(o),
-        onAddReference: (o, a) => {
-          const l = URL.createObjectURL(a), c = this.referenceGallery.addReference(o, {
-            url: l,
-            label: a.name,
+        onGetReferences: (a) => this.referenceGallery.list(a),
+        onAddReference: (a, l) => {
+          const c = URL.createObjectURL(l), h = this.referenceGallery.addReference(a, {
+            url: c,
+            label: l.name,
             isObjectUrl: !0
           });
           if (typeof FileReader < "u") {
-            const h = new FileReader();
-            h.onload = () => {
-              typeof h.result == "string" && this.modelStore.saveReference(
+            const d = new FileReader();
+            d.onload = () => {
+              typeof d.result == "string" && this.modelStore.saveReference(
                 {
-                  id: c.id,
+                  id: h.id,
                   chatId: this.chatId,
-                  actorId: o,
-                  assetId: c.assetId,
-                  label: c.label,
+                  actorId: a,
+                  assetId: h.assetId,
+                  label: h.label,
                   source: "upload",
-                  isPrimary: c.isPrimary,
-                  dataUrl: h.result,
-                  createdAt: c.createdAt
+                  isPrimary: h.isPrimary,
+                  dataUrl: d.result,
+                  createdAt: h.createdAt
                 },
                 this.chatId
               );
-            }, h.readAsDataURL(a);
+            }, d.readAsDataURL(l);
           }
-          return c;
+          return h;
         },
-        onRemoveReference: (o, a) => {
-          this.referenceGallery.removeReference(o, a), this.modelStore.deleteReference(a);
+        onRemoveReference: (a, l) => {
+          this.referenceGallery.removeReference(a, l), this.modelStore.deleteReference(l);
         },
-        onToggleOverlay: (o, a) => {
-          o ? this.referenceOverlay.setReference(o, a) : this.referenceOverlay.setVisible(!1);
+        onToggleOverlay: (a, l) => {
+          a ? this.referenceOverlay.setReference(a, l) : this.referenceOverlay.setVisible(!1);
         },
-        onRescanWithReferences: async (o, a) => {
-          const l = e(o), c = a[a.length - 1] ?? a[0];
-          if (c != null && c.url) {
-            const d = await Uk(c.url, l.palette);
-            l.palette = d, l.complexion.baseHex = d.skinHex, l.hairTint = d.hairBaseHex, l.eyeColor = d.irisPrimaryHex;
+        onRescanWithReferences: async (a, l) => {
+          const c = e(a), h = l[l.length - 1] ?? l[0];
+          if (h != null && h.url) {
+            const u = await Uk(h.url, c.palette);
+            c.palette = u, c.complexion.baseHex = u.skinHex, c.hairTint = u.hairBaseHex, c.eyeColor = u.irisPrimaryHex;
           }
-          this.castProfiles.set(o, structuredClone(l));
-          const h = this.actors.get(o) ?? this.getActiveActor();
-          return h && l.palette && (Pf(h, l.palette), this.stage.renderOnce()), l;
+          this.castProfiles.set(a, structuredClone(c));
+          const d = this.actors.get(a) ?? this.getActiveActor();
+          return d && c.palette && (Pf(d, c.palette), this.stage.renderOnce()), c;
         },
-        onGetWardrobeSlots: (o) => {
-          const a = this.actors.get(o) ?? this.getActiveActor();
-          return a ? Array.from(a.wardrobeMeshes.keys()).map((l) => {
-            const c = this.wardrobeManager.getConfig(l);
+        onGetWardrobeSlots: (a) => {
+          const l = this.actors.get(a) ?? this.getActiveActor();
+          return l ? Array.from(l.wardrobeMeshes.keys()).map((c) => {
+            const h = this.wardrobeManager.getConfig(c);
             return {
-              slot: l,
-              visible: c.visible,
-              color: c.primaryColor,
-              opacity: c.opacity
+              slot: c,
+              visible: h.visible,
+              color: h.primaryColor,
+              opacity: h.opacity
             };
           }) : [];
         },
-        onUpdateWardrobeSlot: (o, a, l) => {
-          const c = this.actors.get(o) ?? this.getActiveActor();
-          this.wardrobeManager.setGarment(a, {
-            ...l.visible !== void 0 ? { visible: l.visible } : {},
-            ...l.color !== void 0 ? { primaryColor: l.color } : {},
-            ...l.opacity !== void 0 ? { opacity: l.opacity } : {}
-          }), c && (this.wardrobeManager.applyToActor(c, { keepClothedPrivacy: this.keepClothed }), this.stage.renderOnce());
+        onUpdateWardrobeSlot: (a, l, c) => {
+          const h = this.actors.get(a) ?? this.getActiveActor();
+          this.wardrobeManager.setGarment(l, {
+            ...c.visible !== void 0 ? { visible: c.visible } : {},
+            ...c.color !== void 0 ? { primaryColor: c.color } : {},
+            ...c.opacity !== void 0 ? { opacity: c.opacity } : {}
+          }), h && (this.wardrobeManager.applyToActor(h, { keepClothedPrivacy: this.keepClothed }), this.stage.renderOnce());
         },
-        onChange: (o, a) => {
-          const l = this.actors.get(o.actorId) ?? this.getActiveActor();
-          l && (l.setWardrobeSlotVisible("top", a), l.setWardrobeSlotVisible("bottom", a), l.setWardrobeSlotVisible("outerwear", a), l.setWardrobeSlotVisible("underwear", !0), Sc(l, o.bodyMorphs, o.heightMeters), o.faceMorphs && Cy(l, o.faceMorphs), o.palette && Pf(l, o.palette), this.stage.renderOnce());
+        onChange: (a, l) => {
+          this.castProfiles.set(a.actorId, structuredClone(a));
+          const c = this.actors.get(a.actorId) ?? this.getActiveActor();
+          c && (c.setWardrobeSlotVisible("top", l), c.setWardrobeSlotVisible("bottom", l), c.setWardrobeSlotVisible("outerwear", l), c.setWardrobeSlotVisible("underwear", !0), Sc(c, a.bodyMorphs, a.heightMeters), a.faceMorphs && Cy(c, a.faceMorphs), a.palette && Pf(c, a.palette), this.stage.renderOnce());
         },
         onClose: () => {
           this.referenceOverlay.setVisible(!1), this.castModal = null;

@@ -1656,8 +1656,9 @@ export class LimelightController {
     };
 
     const actor = this.getActiveActor();
-    const initial =
-      this.lastCastProfile ?? getOrCreateProfile(actor?.actorId ?? 'primary');
+    const initial = getOrCreateProfile(
+      actor?.actorId ?? this.lastCastProfile?.actorId ?? 'primary',
+    );
     const scanBaseline = structuredClone(initial);
 
     const castMembers = Array.from(this.actors.values()).map((a) => ({
@@ -1788,6 +1789,7 @@ export class LimelightController {
           }
         },
         onChange: (profile, dressed) => {
+          this.castProfiles.set(profile.actorId, structuredClone(profile));
           const active = this.actors.get(profile.actorId) ?? this.getActiveActor();
           if (active) {
             active.setWardrobeSlotVisible('top', dressed);
