@@ -39969,7 +39969,7 @@ function Of(s, e) {
       const c = `${l.name ?? ""}`.toLowerCase(), h = `${r} ${c}`, d = (u, f = 0.7) => {
         l.color.set(u), l.isMToonMaterial && (l.shadeColorFactor && l.shadeColorFactor.set(u).multiplyScalar(f), l.matcapFactor && l.matcapFactor.set(u).lerp(new me("#ffffff"), 0.2));
       };
-      /teeth|tongue/.test(h) || (/hair|bang|ponytail|braid|mat_hair|eyebrow|eyelash/.test(h) ? (d(e.hairBaseHex, 0.55), l.isMToonMaterial && l.parametricRimColorFactor && l.parametricRimColorFactor.set(e.hairSheenHex).multiplyScalar(0.45), t++) : /iris|mat_eyes|eye_left|eye_right|eyeball|low-poly|base_eyes/.test(h) ? (d(e.irisPrimaryHex, 0.75), t++) : /skin|face|head_mesh|neck_mesh|jaw_mouth|forearm|body_skin|mat_skin|\.body\b|base_body/.test(h) && (d(e.skinHex, 0.86), t++));
+      /teeth|tongue/.test(h) || (/hair|bang|ponytail|braid|mat_hair|eyebrow|eyelash/.test(h) ? (d(e.hairBaseHex, 0.55), l.isMToonMaterial && l.parametricRimColorFactor && l.parametricRimColorFactor.set(e.hairSheenHex).multiplyScalar(0.45), t++) : /low-poly|base_eyes|eyeball/.test(h) && !/iris/.test(h) ? (l.color.set("#ffffff"), t++) : /iris|mat_eyes|eye_left|eye_right/.test(h) ? (d(e.irisPrimaryHex, 0.75), t++) : /skin|face|head_mesh|neck_mesh|jaw_mouth|forearm|body_skin|mat_skin|\.body\b|base_body/.test(h) && (d(e.skinHex, 0.86), t++));
     }
   }), t;
 }

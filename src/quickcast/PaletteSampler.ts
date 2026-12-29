@@ -201,7 +201,12 @@ export function applyPaletteToActor(actor: ActorRig, palette: AnimePalette): num
           m.parametricRimColorFactor.set(palette.hairSheenHex).multiplyScalar(0.45);
         }
         updatedCount++;
-      } else if (/iris|mat_eyes|eye_left|eye_right|eyeball|low-poly|base_eyes/.test(combined)) {
+      } else if (/low-poly|base_eyes|eyeball/.test(combined) && !/iris/.test(combined)) {
+        // Combined sclera+iris eyeball textures (e.g. MPFB2 Low-poly) must stay white
+        // so multiplying mat.color doesn't tint the white sclera dark!
+        m.color.set('#ffffff');
+        updatedCount++;
+      } else if (/iris|mat_eyes|eye_left|eye_right/.test(combined)) {
         applyColor(palette.irisPrimaryHex, 0.75);
         updatedCount++;
       } else if (/skin|face|head_mesh|neck_mesh|jaw_mouth|forearm|body_skin|mat_skin|\.body\b|base_body/.test(combined)) {
