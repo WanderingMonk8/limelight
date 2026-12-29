@@ -102,7 +102,28 @@ def add_body_morph_shape_keys(body_obj, arm_obj, preset_key="fem"):
     # Mask head/neck top above 0.85 so body morphs never distort the face!
     head_fade = 1.0 - smoothstep(0.81, 0.86, zn)
     feet_fade = smoothstep(0.03, 0.10, zn)
-    body_mask = head_fade * feet_fade
+
+    # Mask hands & fingers completely (plus distal wrists) so stocky/slim/heavy
+    # presets NEVER bloat, shrink, or distort hand/finger proportions!
+    hand_fade = np.ones(n, dtype=np.float32)
+    if arm_obj is not None:
+        for bname in ("mixamorig:LeftHand", "mixamorig:RightHand"):
+            b = arm_obj.data.bones.get(bname)
+            if not b:
+                continue
+            bx, by, bz = float(b.head_local[0]), float(b.head_local[1]), float(b.head_local[2])
+            # Distance from wrist joint; fade smoothly to 0 within 0.22m of hand/fingers
+            dist = np.sqrt((x - bx) ** 2 + (y - by) ** 2 + (z - bz) ** 2)
+            hand_fade *= smoothstep(0.12, 0.22, dist)
+            # Zero out every vertex more lateral than the wrist joint (all fingers/palms)
+            if bx < 0:
+                hand_fade *= smoothstep(bx + 0.04, bx + 0.12, x)
+            else:
+                hand_fade *= smoothstep(bx - 0.04, bx - 0.12, x)
+    else:
+        hand_fade = 1.0 - smoothstep(0.28, 0.36, np.abs(x))
+
+    body_mask = head_fade * feet_fade * hand_fade
 
     # Radial horizontal vector from spine midline (X=0, Y=0)
     r_xz = np.sqrt(x * x + y * y) + 1e-6
@@ -187,8 +208,8 @@ def add_body_morph_shape_keys(body_obj, arm_obj, preset_key="fem"):
     d_hip[:, 1] = y * 0.12 * hip_w
     add_key("hip_width", d_hip)
 
-    # 8. torso_ratio: shifts waist/hip height up or down smoothly relative to legs
-    ratio_w = bell(zn, 0.55, 0.24) * head_fade * feet_fade
+    # 8. torso_ratio: shifts waist/hip height up or down smoothly relative to legs (torso/pelvis only, never arms/hands)
+    ratio_w = bell(zn, 0.55, 0.24) * head_fade * feet_fade * (1.0 - smoothstep(0.20, 0.30, np.abs(x)))
     d_ratio = np.zeros_like(co)
     d_ratio[:, 2] = -0.035 * ratio_w
     add_key("torso_ratio", d_ratio)
