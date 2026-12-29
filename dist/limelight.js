@@ -39673,7 +39673,7 @@ function Cy(s, e) {
     const r = Math.max(n.min, Math.min(n.max, i)), o = s.blendshapes.get(n.key);
     if (!(!o || o.length === 0))
       for (const a of o)
-        a.mesh.morphTargetInfluences && (a.mesh.morphTargetInfluences[a.index] = Math.max(0, r), t += 1);
+        a.mesh.morphTargetInfluences && (a.mesh.morphTargetInfluences[a.index] = r, t += 1);
   }
   return t;
 }

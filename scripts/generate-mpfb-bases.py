@@ -179,6 +179,142 @@ def add_body_morph_shape_keys(body_obj, arm_obj):
     return [kb.name for kb in body_obj.data.shape_keys.key_blocks[1:]]
 
 
+def add_face_sculpt_shape_keys(body_obj, arm_obj):
+    """
+    Authors Limelight's 17 FACE_SCULPT_SLIDERS shape keys directly onto the body/head
+    mesh relative to the Head bone position so every slider works identically across
+    fem_base, masc_base, and neutral_base.
+    Blender Z-up: X = left/right, Y = front(-)/back(+), Z = up.
+    """
+    head_bone = arm_obj.data.bones.get("mixamorig:Head") if arm_obj else None
+    n = len(body_obj.data.vertices)
+    basis = np.empty(n * 3, dtype=np.float32)
+    body_obj.data.vertices.foreach_get("co", basis)
+    co = basis.reshape((n, 3))
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
+
+    z_max = float(z.max())
+    if head_bone:
+        hz0 = float(head_bone.head_local[2])
+    else:
+        hz0 = z_max - 0.24
+
+    # Normalized head coordinates: face height ~0.23m
+    fh = max(0.18, z_max - hz0)
+    # Approximate facial feature planes in normalized [0..1] from neck-base/jaw to crown
+    zf = (z - hz0) / fh
+    # Front-of-face mask (in Blender, front faces -Y)
+    front_y = float(y[zf > 0.35].min()) if np.any(zf > 0.35) else -0.10
+    front_mask = smoothstep(front_y + 0.11, front_y + 0.03, y) * smoothstep(0.0, 0.12, zf) * (1.0 - smoothstep(0.95, 1.05, zf))
+
+    def gauss2(x0, z0, sx, sz):
+        return np.exp(-0.5 * (((x - x0) / sx) ** 2 + ((zf - z0) / sz) ** 2))
+
+    def sym_gauss(abs_x0, z0, sx, sz):
+        return gauss2(abs_x0, z0, sx, sz) + gauss2(-abs_x0, z0, sx, sz)
+
+    if not body_obj.data.shape_keys:
+        body_obj.shape_key_add(name="Basis", from_mix=False)
+
+    def add_key(name, delta):
+        kb = body_obj.shape_key_add(name=name, from_mix=False)
+        target = (co + delta).astype(np.float32).ravel()
+        kb.data.foreach_set("co", target)
+
+    # Eyes (zf ~ 0.50, |x| ~ 0.032)
+    eye_m = sym_gauss(0.032, 0.50, 0.018, 0.08) * front_mask
+    d = np.zeros_like(co)
+    d[:, 0] = (x - np.sign(x) * 0.032) * 0.32 * eye_m
+    d[:, 2] = (zf - 0.50) * fh * 0.32 * eye_m
+    add_key("eye_size", d)
+
+    d = np.zeros_like(co)
+    d[:, 0] = np.sign(x) * 0.008 * eye_m
+    add_key("eye_spacing", d)
+
+    d = np.zeros_like(co)
+    d[:, 2] = (np.abs(x) - 0.032) * 0.38 * eye_m
+    add_key("eye_tilt", d)
+
+    # Brows (zf ~ 0.61, |x| ~ 0.032)
+    brow_m = sym_gauss(0.032, 0.61, 0.022, 0.065) * front_mask
+    d = np.zeros_like(co)
+    d[:, 2] = 0.009 * brow_m
+    add_key("brow_height", d)
+
+    d = np.zeros_like(co)
+    d[:, 2] = 0.008 * sym_gauss(0.042, 0.615, 0.014, 0.06) * front_mask
+    add_key("brow_arch", d)
+
+    # Nose (x ~ 0, zf ~ 0.34..0.52)
+    bridge_m = gauss2(0.0, 0.48, 0.014, 0.08) * front_mask
+    d = np.zeros_like(co)
+    d[:, 1] = -0.010 * bridge_m
+    add_key("nose_bridge", d)
+
+    ala_m = gauss2(0.0, 0.34, 0.024, 0.07) * front_mask
+    d = np.zeros_like(co)
+    d[:, 0] = x * 0.35 * ala_m
+    add_key("nose_width", d)
+
+    d = np.zeros_like(co)
+    d[:, 2] = -0.010 * gauss2(0.0, 0.34, 0.022, 0.085) * front_mask
+    add_key("nose_length", d)
+
+    tip_m = gauss2(0.0, 0.33, 0.016, 0.055) * front_mask
+    d = np.zeros_like(co)
+    d[:, 2] = 0.008 * tip_m
+    d[:, 1] = -0.004 * tip_m
+    add_key("nose_tip_angle", d)
+
+    # Lips (x ~ 0, zf ~ 0.21..0.28)
+    lip_m = gauss2(0.0, 0.23, 0.028, 0.055) * front_mask
+    d = np.zeros_like(co)
+    d[:, 0] = x * 0.32 * lip_m
+    add_key("lip_width", d)
+
+    ulip_m = gauss2(0.0, 0.25, 0.020, 0.032) * front_mask
+    d = np.zeros_like(co)
+    d[:, 1] = -0.007 * ulip_m
+    d[:, 2] = 0.003 * ulip_m
+    add_key("lip_fullness_upper", d)
+
+    llip_m = gauss2(0.0, 0.205, 0.020, 0.034) * front_mask
+    d = np.zeros_like(co)
+    d[:, 1] = -0.008 * llip_m
+    d[:, 2] = -0.003 * llip_m
+    add_key("lip_fullness_lower", d)
+
+    # Cheeks (|x| ~ 0.055, zf ~ 0.36..0.44)
+    cheek_m = sym_gauss(0.055, 0.41, 0.026, 0.11) * front_mask
+    d = np.zeros_like(co)
+    d[:, 0] = np.sign(x) * 0.011 * cheek_m
+    add_key("cheekbone_width", d)
+
+    cfull_m = sym_gauss(0.044, 0.33, 0.028, 0.11) * front_mask
+    d = np.zeros_like(co)
+    d[:, 1] = -0.010 * cfull_m
+    d[:, 0] = np.sign(x) * 0.007 * cfull_m
+    add_key("cheek_fullness", d)
+
+    # Jaw & Chin (zf ~ 0.05..0.24)
+    jaw_m = sym_gauss(0.052, 0.18, 0.028, 0.11) * smoothstep(front_y + 0.14, front_y + 0.05, y)
+    d = np.zeros_like(co)
+    d[:, 0] = np.sign(x) * 0.012 * jaw_m
+    add_key("jaw_width", d)
+
+    chin_m = gauss2(0.0, 0.10, 0.026, 0.075) * front_mask
+    d = np.zeros_like(co)
+    d[:, 2] = -0.012 * chin_m
+    add_key("chin_length", d)
+
+    d = np.zeros_like(co)
+    d[:, 1] = -0.012 * chin_m
+    add_key("chin_projection", d)
+
+    return [kb.name for kb in body_obj.data.shape_keys.key_blocks[1:]]
+
+
 def build_one(key):
     cfg = PRESETS[key]
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -314,8 +450,9 @@ def build_one(key):
             if hasattr(mat, "surface_render_method"):
                 mat.surface_render_method = "DITHERED"
 
-    # Author Limelight's 8 BodyMorphWeights shape keys directly on the body mesh
-    morph_names = add_body_morph_shape_keys(basemesh, rig)
+    # Author Limelight's 8 BodyMorphWeights + 17 FACE_SCULPT_SLIDERS shape keys on the body mesh
+    add_body_morph_shape_keys(basemesh, rig)
+    morph_names = add_face_sculpt_shape_keys(basemesh, rig)
 
     zs = [v.co.z for v in basemesh.data.vertices]
     print(

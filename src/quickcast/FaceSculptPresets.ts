@@ -94,7 +94,8 @@ export function applyFaceSculptToActor(
     if (!handles || handles.length === 0) continue;
     for (const h of handles) {
       if (h.mesh.morphTargetInfluences) {
-        h.mesh.morphTargetInfluences[h.index] = Math.max(0, clamped);
+        // Three.js supports signed morph weights so sliders spanning [-1, 1] work both directions
+        h.mesh.morphTargetInfluences[h.index] = clamped;
         applied += 1;
       }
     }
