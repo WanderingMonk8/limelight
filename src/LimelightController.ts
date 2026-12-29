@@ -64,6 +64,10 @@ import {
   applyHairStyleToActor,
   listAvailableHairStyles,
 } from './quickcast/HairStyleSwitcher';
+import {
+  analyzeReferencesWithVisionLlm,
+  type VisionLlmFn,
+} from './quickcast/VisionProfileAnalyzer';
 import { applyPaletteToActor, samplePaletteFromImageUrl } from './quickcast/PaletteSampler';
 import { ReferenceGallery } from './quickcast/ReferenceGallery';
 import { CameraController } from './stage/CameraController';
@@ -237,6 +241,7 @@ export class LimelightController {
   private settings: LimelightSettings = { ...DEFAULT_LIMELIGHT_SETTINGS };
   private availableLlmConnections: LlmConnectionOption[] = [];
   private decisionLlm: DecisionLlmFn | null = null;
+  private visionLlm: VisionLlmFn | null = null;
   private pendingMessage: { messageId: string; swipeId?: string; text: string; castNames?: string[] } | null = null;
   private castModal: ConfirmCastModal | null = null;
   private createModal: CharacterCreateModal | null = null;
@@ -1104,6 +1109,10 @@ export class LimelightController {
     this.decisionLlm = fn;
   }
 
+  setVisionLlm(fn: VisionLlmFn | null): void {
+    this.visionLlm = fn;
+  }
+
   /**
    * Handles an incoming chat message from Lumiverse (`CHARACTER_MESSAGE_RENDERED` / `GENERATION_ENDED`).
    * Respects `playbackTrigger` (`manual` / `auto` / `snapshot`).
@@ -1759,21 +1768,53 @@ export class LimelightController {
         },
         onRescanWithReferences: async (actorId, refs) => {
           const base = getOrCreateProfile(actorId);
+          const urls = refs.map((r) => r.url).filter(Boolean);
           const primaryRef = refs[refs.length - 1] ?? refs[0];
-          if (primaryRef?.url) {
-            const sampled = await samplePaletteFromImageUrl(primaryRef.url, base.palette);
-            base.palette = sampled;
-            base.complexion.baseHex = sampled.skinHex;
-            base.hairTint = sampled.hairBaseHex;
-            base.eyeColor = sampled.irisPrimaryHex;
+
+          // Pick user-selected image/vision LLM connection (or first vision-capable connection)
+          const visionConnId =
+            this.settings.imageLlmConnectionId ||
+            this.availableLlmConnections.find((c) => c.supportsVision)?.id;
+
+          // 1. Try Vision LLM to populate EVERY customization option (body, face, hair, skin, palette)
+          let nextProfile = base;
+          let usedVision = false;
+          if (urls.length > 0) {
+            const visionRes = await analyzeReferencesWithVisionLlm({
+              baseProfile: base,
+              imageUrls: urls,
+              visionLlm: this.visionLlm,
+              connectionId: visionConnId,
+            });
+            if (visionRes.usedVision) {
+              nextProfile = visionRes.profile;
+              usedVision = true;
+            }
           }
-          this.castProfiles.set(actorId, structuredClone(base));
+
+          // 2. Always fall back to pixel palette sampling if vision LLM is unavailable
+          if (!usedVision && primaryRef?.url) {
+            const sampled = await samplePaletteFromImageUrl(primaryRef.url, nextProfile.palette);
+            nextProfile.palette = sampled;
+            nextProfile.complexion.baseHex = sampled.skinHex;
+            nextProfile.hairTint = sampled.hairBaseHex;
+            nextProfile.eyeColor = sampled.irisPrimaryHex;
+          }
+
+          this.castProfiles.set(actorId, structuredClone(nextProfile));
           const active = this.actors.get(actorId) ?? this.getActiveActor();
-          if (active && base.palette) {
-            applyPaletteToActor(active, base.palette);
+          if (active) {
+            applyBodyProportionsToActor(active, nextProfile.bodyMorphs, nextProfile.heightMeters);
+            if (nextProfile.faceMorphs) applyFaceSculptToActor(active, nextProfile.faceMorphs);
+            applyHairStyleToActor(active, nextProfile.hairAsset);
+            if (nextProfile.palette) applyPaletteToActor(active, nextProfile.palette);
+            if (nextProfile.skinDetails) {
+              applySkinDetailsToActor(active, nextProfile.skinDetails, nextProfile.palette);
+            }
             this.stage.renderOnce();
           }
-          return base;
+          void this.storage.set(`cast:${actorId}`, nextProfile);
+          return nextProfile;
         },
         onGetWardrobeSlots: (actorId) => {
           const active = this.actors.get(actorId) ?? this.getActiveActor();
