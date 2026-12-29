@@ -55,6 +55,7 @@ import {
 import { type MountedRoom } from './spaces/RoomTemplateLoader';
 import { inferAutoCastFromDescription, type AutoCastProfile } from './quickcast/AutoCast';
 import { scanCardForCharacters } from './quickcast/CardScanner';
+import { applyFaceSculptToActor } from './quickcast/FaceSculptPresets';
 import { applyPaletteToActor, samplePaletteFromImageUrl } from './quickcast/PaletteSampler';
 import { ReferenceGallery } from './quickcast/ReferenceGallery';
 import { CameraController } from './stage/CameraController';
@@ -1675,6 +1676,7 @@ export class LimelightController {
           const active = this.actors.get(profile.actorId) ?? this.getActiveActor();
           if (active) {
             applyBodyProportionsToActor(active, profile.bodyMorphs, profile.heightMeters);
+            if (profile.faceMorphs) applyFaceSculptToActor(active, profile.faceMorphs);
             if (profile.palette) applyPaletteToActor(active, profile.palette);
           }
           void this.storage.set(`cast:${profile.actorId}`, profile);
@@ -1793,6 +1795,7 @@ export class LimelightController {
             active.setWardrobeSlotVisible('outerwear', dressed);
             active.setWardrobeSlotVisible('underwear', true);
             applyBodyProportionsToActor(active, profile.bodyMorphs, profile.heightMeters);
+            if (profile.faceMorphs) applyFaceSculptToActor(active, profile.faceMorphs);
             if (profile.palette) {
               applyPaletteToActor(active, profile.palette);
             }

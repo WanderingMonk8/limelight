@@ -37,12 +37,24 @@ export const ModularPicksSchema = z.object({
 });
 export type ModularPicks = z.infer<typeof ModularPicksSchema>;
 
+export const SkinDetailsSchema = z.object({
+  freckles: z.number().min(0).max(1).default(0),
+  moles: z.number().min(0).max(1).default(0),
+  scars: z.number().min(0).max(1).default(0),
+  blushIntensity: z.number().min(0).max(1).default(0.15),
+  lipTintIntensity: z.number().min(0).max(1).default(0.25),
+  browThickness: z.number().min(0).max(1).default(0.5),
+});
+export type SkinDetails = z.infer<typeof SkinDetailsSchema>;
+
 export const AutoCastProfileSchema = z.object({
   actorId: z.string().min(1),
   source: z.enum(['card_avatar', 'persona_avatar', 'custom']).default('card_avatar'),
   baseMesh: BaseMeshIdSchema.default('fem_base'),
   bodyPreset: z.string().default('average'),
   bodyMorphs: z.record(z.number()).default({}),
+  faceMorphs: z.record(z.number()).default({}),
+  skinDetails: SkinDetailsSchema.optional(),
   heightMeters: z.number().min(1.2).max(2.3).default(1.7),
   hairAsset: z.string().default('hair_medium_wavy'),
   hairTint: z.string().default('#2f2420'),

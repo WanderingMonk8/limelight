@@ -1,5 +1,11 @@
 import { BODY_MORPH_KEYS, BODY_PRESETS, type BodyMorphKey } from '../actors/BodyMorphBaker';
 import type { AutoCastProfile, BaseMeshId, FaceMode } from '../quickcast/AutoCast';
+import {
+  DEFAULT_SKIN_DETAILS,
+  FACE_SCULPT_SLIDERS,
+  SKIN_DETAIL_SLIDERS,
+  listFaceSculptGroups,
+} from '../quickcast/FaceSculptPresets';
 import type { ReferenceImageEntry } from '../quickcast/ReferenceGallery';
 import type { WardrobeSlot } from '../types/actor';
 
@@ -494,6 +500,66 @@ export class ConfirmCastModal {
     }
     details.appendChild(slidersWrap);
     card.appendChild(details);
+
+    // Collapsed Skyrim-style Face Sculpting accordion (grouped by feature)
+    const faceDetails = document.createElement('details');
+    faceDetails.style.cssText =
+      'margin:10px 0;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:rgba(0,0,0,0.2);';
+    const faceSummary = document.createElement('summary');
+    faceSummary.textContent = 'Face Sculpting';
+    faceSummary.style.cssText = 'cursor:pointer;font-weight:600;color:#b8c6e0;';
+    faceDetails.appendChild(faceSummary);
+
+    const faceWrap = document.createElement('div');
+    faceWrap.style.marginTop = '8px';
+    if (!this.profile.faceMorphs) this.profile.faceMorphs = {};
+    for (const group of listFaceSculptGroups()) {
+      const gLabel = document.createElement('div');
+      gLabel.textContent = group;
+      gLabel.style.cssText =
+        'font-size:10px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#7e92b8;margin:6px 0 4px;';
+      faceWrap.appendChild(gLabel);
+      for (const spec of FACE_SCULPT_SLIDERS.filter((s) => s.group === group)) {
+        const cur = this.profile.faceMorphs[spec.key] ?? spec.defaultValue;
+        faceWrap.appendChild(
+          this.makeRange(spec.label, spec.min, spec.max, spec.step, cur, (val) => {
+            this.profile.faceMorphs[spec.key] = val;
+            this.emitChange();
+          }),
+        );
+      }
+    }
+    faceDetails.appendChild(faceWrap);
+    card.appendChild(faceDetails);
+
+    // Collapsed Skin Details & Makeup accordion (layered onto clean, freckle-free base models)
+    const skinDetailsBox = document.createElement('details');
+    skinDetailsBox.style.cssText =
+      'margin:10px 0;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:rgba(0,0,0,0.2);';
+    const skinSummary = document.createElement('summary');
+    skinSummary.textContent = 'Skin Details & Makeup';
+    skinSummary.style.cssText = 'cursor:pointer;font-weight:600;color:#b8c6e0;';
+    skinDetailsBox.appendChild(skinSummary);
+
+    const skinWrap = document.createElement('div');
+    skinWrap.style.marginTop = '8px';
+    if (!this.profile.skinDetails) {
+      this.profile.skinDetails = { ...DEFAULT_SKIN_DETAILS };
+    }
+    for (const spec of SKIN_DETAIL_SLIDERS) {
+      const cur = this.profile.skinDetails[spec.key] ?? DEFAULT_SKIN_DETAILS[spec.key];
+      skinWrap.appendChild(
+        this.makeRange(spec.label, spec.min, spec.max, spec.step, cur, (val) => {
+          if (!this.profile.skinDetails) {
+            this.profile.skinDetails = { ...DEFAULT_SKIN_DETAILS };
+          }
+          this.profile.skinDetails[spec.key] = val;
+          this.emitChange();
+        }),
+      );
+    }
+    skinDetailsBox.appendChild(skinWrap);
+    card.appendChild(skinDetailsBox);
 
     // Action buttons
     const actions = document.createElement('div');
