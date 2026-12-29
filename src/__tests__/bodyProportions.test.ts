@@ -54,4 +54,25 @@ describe('BodyProportions (live bone-level figure reshaping)', () => {
 
     actor.dispose();
   });
+
+  it('drives embedded glTF BodyMorphWeights shape keys directly without double-scaling bones', () => {
+    const actor = createPlaceholderActor({ actorId: 'morph_body_test', heightMeters: 1.65 });
+    const morphed = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.4, 0.2));
+    morphed.name = 'fem_base_body';
+    morphed.morphTargetDictionary = { hip_width: 0, chest_size: 1 };
+    morphed.morphTargetInfluences = [0, 0];
+    actor.model.add(morphed);
+
+    applyBodyProportionsToActor(actor, { hip_width: 0.75, chest_size: 1.4 });
+    expect(morphed.morphTargetInfluences[0]).toBeCloseTo(0.75, 4);
+    expect(morphed.morphTargetInfluences[1]).toBeCloseTo(1.4, 4);
+    // Hips bone stays at rest scale (1.0) because real mesh morph drove hip_width
+    expect(actor.bones.Hips!.scale.x).toBeCloseTo(1.0, 4);
+
+    resetBodyProportions(actor);
+    expect(morphed.morphTargetInfluences[0]).toBeCloseTo(0, 4);
+    expect(morphed.morphTargetInfluences[1]).toBeCloseTo(0, 4);
+
+    actor.dispose();
+  });
 });

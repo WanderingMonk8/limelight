@@ -34,16 +34,45 @@ export function applyBodyProportionsToActor(
   const m = (k: keyof BodyMorphWeights, maxAbs = 1) =>
     clamp(bodyMorphs[k] ?? 0, -1, maxAbs);
 
-  const chestSize = m('chest_size', 2.0);
+  // 1. Live glTF shape-key morph target driving (e.g. MPFB2 / Blender base models with embedded BodyMorphWeights)
+  const drivenMorphKeys = new Set<keyof BodyMorphWeights>();
+  actor.model.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.morphTargetDictionary || !mesh.morphTargetInfluences) return;
+    for (const key of Object.keys(mesh.morphTargetDictionary)) {
+      const lower = key.toLowerCase() as keyof BodyMorphWeights;
+      if (
+        lower === 'build_slim' ||
+        lower === 'build_heavy' ||
+        lower === 'muscle_tone' ||
+        lower === 'shoulder_width' ||
+        lower === 'chest_size' ||
+        lower === 'waist_width' ||
+        lower === 'hip_width' ||
+        lower === 'torso_ratio'
+      ) {
+        const idx = mesh.morphTargetDictionary[key];
+        const maxVal = lower === 'chest_size' ? 2.0 : 1.0;
+        mesh.morphTargetInfluences[idx] = m(lower, maxVal);
+        drivenMorphKeys.add(lower);
+      }
+    }
+  });
+
+  // Skip bone-level scaling for keys already deformed directly by real mesh morph targets
+  const bm = (k: keyof BodyMorphWeights, maxAbs = 1) =>
+    drivenMorphKeys.has(k) ? 0 : m(k, maxAbs);
+
+  const chestSize = bm('chest_size', 2.0);
   const overall = clamp(
-    1 + m('build_heavy') * 0.16 - m('build_slim') * 0.12 + m('muscle_tone') * 0.06,
+    1 + bm('build_heavy') * 0.16 - bm('build_slim') * 0.12 + bm('muscle_tone') * 0.06,
     0.76,
     1.32,
   );
-  const hipX = clamp(overall * (1 + m('hip_width') * 0.24), 0.72, 1.48);
-  const hipZ = clamp(overall * (1 + m('hip_width') * 0.16), 0.74, 1.42);
-  const waistX = clamp(overall * (1 + m('waist_width') * 0.22), 0.68, 1.4);
-  const waistZ = clamp(overall * (1 + m('waist_width') * 0.16), 0.7, 1.35);
+  const hipX = clamp(overall * (1 + bm('hip_width') * 0.24), 0.72, 1.48);
+  const hipZ = clamp(overall * (1 + bm('hip_width') * 0.16), 0.74, 1.42);
+  const waistX = clamp(overall * (1 + bm('waist_width') * 0.22), 0.68, 1.4);
+  const waistZ = clamp(overall * (1 + bm('waist_width') * 0.16), 0.7, 1.35);
 
   // Detect dedicated VRoid/Blender bust secondary bones (e.g. J_Sec_L_Bust1, J_Sec_R_Bust1)
   const bustBones = actor.secondaryBones.filter((b) =>
@@ -53,7 +82,7 @@ export function applyBodyProportionsToActor(
 
   // When dedicated bust bones exist, keep the ribcage natural & drive bust bones directly
   const chestX = clamp(
-    overall * (1 + m('shoulder_width') * 0.18 + (hasBustBones ? 0 : chestSize * 0.1)),
+    overall * (1 + bm('shoulder_width') * 0.18 + (hasBustBones ? 0 : chestSize * 0.1)),
     0.75,
     1.48,
   );
@@ -62,9 +91,9 @@ export function applyBodyProportionsToActor(
     0.75,
     1.85,
   );
-  const torsoY = clamp(1 + m('torso_ratio') * 0.12, 0.85, 1.15);
-  const legY = clamp(1 - m('torso_ratio') * 0.08, 0.88, 1.14);
-  const legThick = clamp(overall * (1 + m('hip_width') * 0.1), 0.75, 1.38);
+  const torsoY = clamp(1 + bm('torso_ratio') * 0.12, 0.85, 1.15);
+  const legY = clamp(1 - bm('torso_ratio') * 0.08, 0.88, 1.14);
+  const legThick = clamp(overall * (1 + bm('hip_width') * 0.1), 0.75, 1.38);
 
   const bones = actor.bones;
 
@@ -125,6 +154,26 @@ export function resetBodyProportions(actor: ActorRig): void {
       bone.scale.copy(bone.userData.__limelightRestScale as THREE.Vector3);
     }
   }
+  // Also reset any embedded BodyMorphWeights shape-key influences back to 0
+  actor.model.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.morphTargetDictionary || !mesh.morphTargetInfluences) return;
+    for (const key of Object.keys(mesh.morphTargetDictionary)) {
+      const lower = key.toLowerCase();
+      if (
+        lower === 'build_slim' ||
+        lower === 'build_heavy' ||
+        lower === 'muscle_tone' ||
+        lower === 'shoulder_width' ||
+        lower === 'chest_size' ||
+        lower === 'waist_width' ||
+        lower === 'hip_width' ||
+        lower === 'torso_ratio'
+      ) {
+        mesh.morphTargetInfluences[mesh.morphTargetDictionary[key]] = 0;
+      }
+    }
+  });
   actor.root.scale.setScalar(1);
   actor.root.updateMatrixWorld(true);
 }
