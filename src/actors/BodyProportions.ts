@@ -52,8 +52,9 @@ export function applyBodyProportionsToActor(
         lower === 'torso_ratio'
       ) {
         const idx = mesh.morphTargetDictionary[key];
+        const minVal = lower === 'chest_size' ? 0.0 : -1.0;
         const maxVal = lower === 'chest_size' ? 2.0 : 1.0;
-        mesh.morphTargetInfluences[idx] = m(lower, maxVal);
+        mesh.morphTargetInfluences[idx] = clamp(m(lower, maxVal), minVal, maxVal);
         drivenMorphKeys.add(lower);
       }
     }
