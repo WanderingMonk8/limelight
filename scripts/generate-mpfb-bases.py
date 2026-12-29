@@ -69,7 +69,11 @@ PRESETS = {
 
 
 def smoothstep(edge0, edge1, x):
-    t = np.clip((x - edge0) / max(1e-6, edge1 - edge0), 0.0, 1.0)
+    if edge0 <= edge1:
+        t = np.clip((x - edge0) / max(1e-6, edge1 - edge0), 0.0, 1.0)
+    else:
+        # Support descending ramps (edge0 > edge1): returns 1.0 at x <= edge1, 0.0 at x >= edge0
+        t = np.clip((edge0 - x) / max(1e-6, edge0 - edge1), 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
 
 
@@ -148,7 +152,7 @@ def add_body_morph_shape_keys(body_obj, arm_obj):
     add_key("shoulder_width", d_sh)
 
     # 5. chest_size: forward projection (-Y in Blender) around bust/pectoral zone (zn ~ 0.70-0.76)
-    front_mask = smoothstep(0.02, -0.06, y)  # front faces -Y
+    front_mask = smoothstep(-0.02, -0.09, y)  # front faces -Y
     chest_w = bell(zn, 0.725, 0.068) * front_mask * smoothstep(0.01, 0.08, np.abs(x)) * (1.0 - smoothstep(0.14, 0.22, np.abs(x)))
     d_chest = np.zeros_like(co)
     d_chest[:, 1] = -0.036 * chest_w
