@@ -8,12 +8,17 @@ const EMBEDDED_BODY_MORPH_KEYS = new Set<string>([
   'muscle_tone',
   'shoulder_width',
   'chest_size',
-  'chest_firmness',
-  'chest_spacing',
+  'breast_size',
+  'breast_firmness',
+  'breast_spacing',
+  'breast_shape',
   'waist_width',
   'stomach_size',
   'stomach_firmness',
   'hip_width',
+  'buttock_size',
+  'buttock_firmness',
+  'buttock_shape',
   'torso_ratio',
 ]);
 
@@ -59,8 +64,18 @@ export function applyBodyProportionsToActor(
       if (EMBEDDED_BODY_MORPH_KEYS.has(lower)) {
         const k = lower as keyof BodyMorphWeights;
         const idx = mesh.morphTargetDictionary[key];
-        const minVal = k === 'chest_size' ? 0.0 : -1.0;
-        const maxVal = k === 'chest_size' ? 2.0 : k === 'stomach_size' ? 1.5 : 1.0;
+        const minVal =
+          k === 'chest_size' || k === 'breast_size'
+            ? 0.0
+            : k === 'buttock_size'
+              ? -0.5
+              : -1.0;
+        const maxVal =
+          k === 'chest_size' || k === 'breast_size' || k === 'buttock_size'
+            ? 2.0
+            : k === 'stomach_size'
+              ? 1.5
+              : 1.0;
         mesh.morphTargetInfluences[idx] = clamp(m(k, maxVal), minVal, maxVal);
         drivenMorphKeys.add(k);
       }

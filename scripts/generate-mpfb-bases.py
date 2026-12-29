@@ -172,78 +172,58 @@ def add_body_morph_shape_keys(body_obj, arm_obj, preset_key="fem"):
     d_sh[:, 0] = np.sign(x) * 0.032 * sh_w * smoothstep(0.05, 0.18, np.abs(x))
     add_key("shoulder_width", d_sh)
 
-    # 5. chest_size: smooth, preset-aware pectoral (masc) vs rounded bust (fem/neutral) shape key
+    # 5. chest_size: ribcage / pectoral breadth & depth (distinct from breast tissue, identical on all bases)
     # Front faces -Y in Blender. Use a wide, soft front mask so the torso sides never crease.
     front_mask = smoothstep(0.02, -0.10, y)
+    ax = np.abs(x)
+    pec_z = np.exp(-0.5 * ((zn - 0.742) / 0.060) ** 2)
+    pec_x = (1.0 - smoothstep(0.11, 0.23, ax)) * (0.35 + 0.65 * smoothstep(0.0, 0.06, ax))
+    pec_w = pec_z * pec_x * front_mask * head_fade * hand_fade
     d_chest = np.zeros_like(co)
-    if preset_key == "masc":
-        # Broad, natural muscular pectoral shelf (no sharp spikes or sternum notch)
-        pec_z = np.exp(-0.5 * ((zn - 0.745) / 0.055) ** 2)
-        pec_x = (1.0 - smoothstep(0.11, 0.22, np.abs(x))) * (0.35 + 0.65 * smoothstep(0.0, 0.06, np.abs(x)))
-        # Flatten the lower edge slightly for a masculine pectoral crease
-        pec_w = pec_z * pec_x * front_mask * head_fade
-        d_chest[:, 1] = -0.022 * pec_w
-        d_chest[:, 0] = np.sign(x) * 0.004 * pec_w
-    else:
-        # Smooth, wide rounded Gaussian domes (no harsh cutoff creating cones)
-        ax = np.abs(x)
-        dome = np.exp(-0.5 * (((ax - 0.082) / 0.062) ** 2 + ((zn - 0.725) / 0.052) ** 2))
-        chest_w = dome * front_mask * head_fade
-        d_chest[:, 1] = -0.032 * chest_w
-        d_chest[:, 0] = np.sign(x) * 0.006 * chest_w
-        d_chest[:, 2] = -0.005 * chest_w
+    d_chest[:, 1] = -0.024 * pec_w
+    d_chest[:, 0] = np.sign(x) * 0.008 * pec_w
     add_key("chest_size", d_chest)
 
-    # 5b. chest_firmness: vertical lift / perky roundness (+1) vs natural teardrop/relaxed drop (-1)
-    ax = np.abs(x)
-    if preset_key == "masc":
-        pec_zone = (
-            np.exp(-0.5 * ((zn - 0.728) / 0.058) ** 2)
-            * (1.0 - smoothstep(0.11, 0.22, ax))
-            * (0.3 + 0.7 * smoothstep(0.0, 0.055, ax))
-            * front_mask
-            * head_fade
-            * hand_fade
-        )
-        d_cfirm = np.zeros_like(co)
-        d_cfirm[:, 2] = 0.015 * pec_zone  # lift up when positive, lower/soften when negative
-        d_cfirm[:, 1] = -0.008 * pec_zone * smoothstep(0.71, 0.76, zn) + 0.006 * pec_zone * smoothstep(0.72, 0.67, zn)
-    else:
-        bust_zone = (
-            np.exp(-0.5 * (((ax - 0.082) / 0.064) ** 2 + ((zn - 0.72) / 0.056) ** 2))
-            * front_mask
-            * head_fade
-            * hand_fade
-        )
-        d_cfirm = np.zeros_like(co)
-        d_cfirm[:, 2] = 0.022 * bust_zone  # lifts smoothly upward (+1) or droops softly (-1)
-        # Subtle upper fullness when firm, lower fullness when soft
-        d_cfirm[:, 1] = -0.008 * bust_zone * (smoothstep(0.71, 0.76, zn) - smoothstep(0.71, 0.66, zn))
-    add_key("chest_firmness", d_cfirm)
+    # 5b. breast_size: smooth rounded breast volume (available on fem, masc, and neutral)
+    dome = np.exp(-0.5 * (((ax - 0.082) / 0.062) ** 2 + ((zn - 0.722) / 0.052) ** 2))
+    breast_w = dome * front_mask * head_fade * hand_fade
+    d_breast = np.zeros_like(co)
+    d_breast[:, 1] = -0.036 * breast_w
+    d_breast[:, 0] = np.sign(x) * 0.006 * breast_w
+    d_breast[:, 2] = -0.005 * breast_w
+    add_key("breast_size", d_breast)
 
-    # 5c. chest_spacing: wider lateral separation (+1) vs closer cleavage/narrow-set (-1)
-    if preset_key == "masc":
-        cspace_zone = (
-            np.exp(-0.5 * ((zn - 0.73) / 0.056) ** 2)
-            * smoothstep(0.005, 0.06, ax)
-            * (1.0 - smoothstep(0.13, 0.22, ax))
-            * front_mask
-            * head_fade
-            * hand_fade
-        )
-        d_cspace = np.zeros_like(co)
-        d_cspace[:, 0] = np.sign(x) * 0.014 * cspace_zone
-    else:
-        cspace_zone = (
-            np.exp(-0.5 * (((ax - 0.082) / 0.058) ** 2 + ((zn - 0.72) / 0.052) ** 2))
-            * smoothstep(0.008, 0.04, ax)
-            * front_mask
-            * head_fade
-            * hand_fade
-        )
-        d_cspace = np.zeros_like(co)
-        d_cspace[:, 0] = np.sign(x) * 0.018 * cspace_zone
-    add_key("chest_spacing", d_cspace)
+    # 5c. breast_firmness: vertical lift / perky roundness (+1) vs natural teardrop/relaxed drop (-1)
+    bust_zone = (
+        np.exp(-0.5 * (((ax - 0.082) / 0.064) ** 2 + ((zn - 0.720) / 0.056) ** 2))
+        * front_mask
+        * head_fade
+        * hand_fade
+    )
+    d_bfirm = np.zeros_like(co)
+    d_bfirm[:, 2] = 0.022 * bust_zone
+    d_bfirm[:, 1] = -0.008 * bust_zone * (smoothstep(0.71, 0.76, zn) - smoothstep(0.71, 0.66, zn))
+    add_key("breast_firmness", d_bfirm)
+
+    # 5d. breast_spacing: wider lateral separation (+1) vs closer cleavage (-1)
+    bspace_zone = (
+        np.exp(-0.5 * (((ax - 0.082) / 0.058) ** 2 + ((zn - 0.720) / 0.052) ** 2))
+        * smoothstep(0.008, 0.04, ax)
+        * front_mask
+        * head_fade
+        * hand_fade
+    )
+    d_bspace = np.zeros_like(co)
+    d_bspace[:, 0] = np.sign(x) * 0.018 * bspace_zone
+    add_key("breast_spacing", d_bspace)
+
+    # 5e. breast_shape: fuller upper rounded dome (+1) vs sleek tapered teardrop (-1)
+    upper_dome = np.exp(-0.5 * (((ax - 0.080) / 0.062) ** 2 + ((zn - 0.742) / 0.044) ** 2))
+    lower_tear = np.exp(-0.5 * (((ax - 0.084) / 0.058) ** 2 + ((zn - 0.696) / 0.044) ** 2))
+    d_bshape = np.zeros_like(co)
+    d_bshape[:, 1] = -0.016 * (upper_dome - lower_tear) * front_mask * head_fade * hand_fade
+    d_bshape[:, 0] = np.sign(x) * 0.006 * (upper_dome - 0.5 * lower_tear) * front_mask * head_fade * hand_fade
+    add_key("breast_shape", d_bshape)
 
     # 6. waist_width: lateral + subtle depth pinch/expand around waist (zn ~ 0.60-0.67)
     waist_w = bell(zn, 0.635, 0.075) * (1.0 - smoothstep(0.16, 0.26, np.abs(x)))
@@ -285,6 +265,35 @@ def add_body_morph_shape_keys(body_obj, arm_obj, preset_key="fem"):
     d_hip[:, 0] = x * 0.26 * hip_w
     d_hip[:, 1] = y * 0.12 * hip_w
     add_key("hip_width", d_hip)
+
+    # 7b. buttock_size: smooth rounded glute volume & posterior projection (+Y in Blender)
+    back_mask = smoothstep(-0.02, 0.09, y)
+    glute_lobe = (
+        np.exp(-0.5 * (((ax - 0.082) / 0.072) ** 2 + ((zn - 0.515) / 0.056) ** 2))
+        * back_mask
+        * head_fade
+        * feet_fade
+        * hand_fade
+    )
+    d_bsize = np.zeros_like(co)
+    d_bsize[:, 1] = 0.042 * glute_lobe
+    d_bsize[:, 0] = np.sign(x) * 0.012 * glute_lobe
+    d_bsize[:, 2] = -0.006 * glute_lobe * smoothstep(0.51, 0.46, zn)
+    add_key("buttock_size", d_bsize)
+
+    # 7c. buttock_firmness: lifted/perky glute shelf (+1) vs softer/lower relaxed curve (-1)
+    d_btfirm = np.zeros_like(co)
+    d_btfirm[:, 2] = 0.024 * glute_lobe
+    d_btfirm[:, 1] = 0.010 * glute_lobe * (smoothstep(0.51, 0.56, zn) - smoothstep(0.51, 0.46, zn))
+    add_key("buttock_firmness", d_btfirm)
+
+    # 7d. buttock_shape: wide rounded heart/peach shelf (+1) vs compact athletic contour (-1)
+    upper_glute = np.exp(-0.5 * (((ax - 0.090) / 0.075) ** 2 + ((zn - 0.538) / 0.045) ** 2))
+    lower_glute = np.exp(-0.5 * (((ax - 0.072) / 0.065) ** 2 + ((zn - 0.488) / 0.045) ** 2))
+    d_btshape = np.zeros_like(co)
+    d_btshape[:, 1] = 0.016 * (upper_glute - lower_glute) * back_mask * head_fade * feet_fade * hand_fade
+    d_btshape[:, 0] = np.sign(x) * 0.014 * upper_glute * back_mask * head_fade * feet_fade * hand_fade
+    add_key("buttock_shape", d_btshape)
 
     # 8. torso_ratio: shifts waist/hip height up or down smoothly relative to legs (torso/pelvis only, never arms/hands)
     ratio_w = bell(zn, 0.55, 0.24) * head_fade * feet_fade * (1.0 - smoothstep(0.20, 0.30, np.abs(x)))
