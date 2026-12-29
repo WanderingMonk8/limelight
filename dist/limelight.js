@@ -39667,14 +39667,26 @@ const bb = [
 ];
 function Cy(s, e) {
   let t = 0;
-  for (const n of bb) {
-    const i = e[n.key];
-    if (typeof i != "number" || !Number.isFinite(i)) continue;
-    const r = Math.max(n.min, Math.min(n.max, i)), o = s.blendshapes.get(n.key);
-    if (!(!o || o.length === 0))
-      for (const a of o)
-        a.mesh.morphTargetInfluences && (a.mesh.morphTargetInfluences[a.index] = r, t += 1);
+  const n = /* @__PURE__ */ new Map();
+  for (const i of bb) {
+    const r = e[i.key];
+    typeof r != "number" || !Number.isFinite(r) || n.set(i.key.toLowerCase(), Math.max(i.min, Math.min(i.max, r)));
   }
+  if (n.size === 0) return 0;
+  if (s.model.traverse((i) => {
+    const r = i;
+    if (!(!r.isMesh || !r.morphTargetDictionary || !r.morphTargetInfluences))
+      for (const [o, a] of Object.entries(r.morphTargetDictionary)) {
+        const l = n.get(o.toLowerCase());
+        l !== void 0 && (r.morphTargetInfluences[a] = l, t += 1);
+      }
+  }), t === 0)
+    for (const [i, r] of n.entries()) {
+      const o = s.blendshapes.get(i);
+      if (!(!o || o.length === 0))
+        for (const a of o)
+          a.mesh.morphTargetInfluences && (a.mesh.morphTargetInfluences[a.index] = r, t += 1);
+    }
   return t;
 }
 function kk() {

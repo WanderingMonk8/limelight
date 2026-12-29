@@ -86,20 +86,46 @@ export function applyFaceSculptToActor(
   faceMorphs: Record<string, number>,
 ): number {
   let applied = 0;
+
+  // Match case-insensitively both through `actor.blendshapes` and directly on `mesh.morphTargetDictionary`
+  // so any `.glb`/`.vrm` with embedded face-sculpt shape keys deforms live immediately.
+  const wanted = new Map<string, number>();
   for (const spec of FACE_SCULPT_SLIDERS) {
     const raw = faceMorphs[spec.key];
     if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
-    const clamped = Math.max(spec.min, Math.min(spec.max, raw));
-    const handles = actor.blendshapes.get(spec.key);
-    if (!handles || handles.length === 0) continue;
-    for (const h of handles) {
-      if (h.mesh.morphTargetInfluences) {
-        // Three.js supports signed morph weights so sliders spanning [-1, 1] work both directions
-        h.mesh.morphTargetInfluences[h.index] = clamped;
+    wanted.set(spec.key.toLowerCase(), Math.max(spec.min, Math.min(spec.max, raw)));
+  }
+  if (wanted.size === 0) return 0;
+
+  actor.model.traverse((node) => {
+    const mesh = node as {
+      isMesh?: boolean;
+      morphTargetDictionary?: Record<string, number>;
+      morphTargetInfluences?: number[];
+    };
+    if (!mesh.isMesh || !mesh.morphTargetDictionary || !mesh.morphTargetInfluences) return;
+    for (const [rawKey, idx] of Object.entries(mesh.morphTargetDictionary)) {
+      const val = wanted.get(rawKey.toLowerCase());
+      if (val !== undefined) {
+        mesh.morphTargetInfluences[idx] = val;
         applied += 1;
       }
     }
+  });
+
+  if (applied === 0) {
+    for (const [key, val] of wanted.entries()) {
+      const handles = actor.blendshapes.get(key);
+      if (!handles || handles.length === 0) continue;
+      for (const h of handles) {
+        if (h.mesh.morphTargetInfluences) {
+          h.mesh.morphTargetInfluences[h.index] = val;
+          applied += 1;
+        }
+      }
+    }
   }
+
   return applied;
 }
 
