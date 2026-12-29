@@ -82,7 +82,7 @@ def bell(z, center, half_width):
     return np.clip(1.0 - d * d, 0.0, 1.0) ** 2
 
 
-def add_body_morph_shape_keys(body_obj, arm_obj):
+def add_body_morph_shape_keys(body_obj, arm_obj, preset_key="fem"):
     """
     Authors Limelight's 8 canonical BodyMorphWeights shape keys directly onto the
     body mesh using smooth, height-normalized anatomical displacement fields.
@@ -151,13 +151,26 @@ def add_body_morph_shape_keys(body_obj, arm_obj):
     d_sh[:, 0] = np.sign(x) * 0.032 * sh_w * smoothstep(0.05, 0.18, np.abs(x))
     add_key("shoulder_width", d_sh)
 
-    # 5. chest_size: forward projection (-Y in Blender) around bust/pectoral zone (zn ~ 0.70-0.76)
-    front_mask = smoothstep(-0.02, -0.09, y)  # front faces -Y
-    chest_w = bell(zn, 0.725, 0.068) * front_mask * smoothstep(0.01, 0.08, np.abs(x)) * (1.0 - smoothstep(0.14, 0.22, np.abs(x)))
+    # 5. chest_size: smooth, preset-aware pectoral (masc) vs rounded bust (fem/neutral) shape key
+    # Front faces -Y in Blender. Use a wide, soft front mask so the torso sides never crease.
+    front_mask = smoothstep(0.02, -0.10, y)
     d_chest = np.zeros_like(co)
-    d_chest[:, 1] = -0.036 * chest_w
-    d_chest[:, 0] = np.sign(x) * 0.008 * chest_w
-    d_chest[:, 2] = -0.006 * chest_w
+    if preset_key == "masc":
+        # Broad, natural muscular pectoral shelf (no sharp spikes or sternum notch)
+        pec_z = np.exp(-0.5 * ((zn - 0.745) / 0.055) ** 2)
+        pec_x = (1.0 - smoothstep(0.11, 0.22, np.abs(x))) * (0.35 + 0.65 * smoothstep(0.0, 0.06, np.abs(x)))
+        # Flatten the lower edge slightly for a masculine pectoral crease
+        pec_w = pec_z * pec_x * front_mask * head_fade
+        d_chest[:, 1] = -0.022 * pec_w
+        d_chest[:, 0] = np.sign(x) * 0.004 * pec_w
+    else:
+        # Smooth, wide rounded Gaussian domes (no harsh cutoff creating cones)
+        ax = np.abs(x)
+        dome = np.exp(-0.5 * (((ax - 0.082) / 0.062) ** 2 + ((zn - 0.725) / 0.052) ** 2))
+        chest_w = dome * front_mask * head_fade
+        d_chest[:, 1] = -0.032 * chest_w
+        d_chest[:, 0] = np.sign(x) * 0.006 * chest_w
+        d_chest[:, 2] = -0.005 * chest_w
     add_key("chest_size", d_chest)
 
     # 6. waist_width: lateral + subtle depth pinch/expand around waist (zn ~ 0.60-0.67)
@@ -455,7 +468,7 @@ def build_one(key):
                 mat.surface_render_method = "DITHERED"
 
     # Author Limelight's 8 BodyMorphWeights + 17 FACE_SCULPT_SLIDERS shape keys on the body mesh
-    add_body_morph_shape_keys(basemesh, rig)
+    add_body_morph_shape_keys(basemesh, rig, preset_key=key)
     morph_names = add_face_sculpt_shape_keys(basemesh, rig)
 
     zs = [v.co.z for v in basemesh.data.vertices]
