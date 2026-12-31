@@ -47,7 +47,7 @@ describe('VisionProfileAnalyzer', () => {
     const { profile, appliedFields } = mergeVisionResultIntoProfile(base, {
       baseMesh: 'fem_base',
       bodyPreset: 'hourglass',
-      heightMeters: 2.5, // clamped to 2.15
+      heightMeters: 2.5,
       hairAsset: 'hair_Long01',
       palette: {
         skinHex: '#e8c4a8',
@@ -56,7 +56,7 @@ describe('VisionProfileAnalyzer', () => {
         badColor: 'not-a-hex',
       },
       bodyMorphs: {
-        chest_size: -0.5, // clamped to 0
+        chest_size: -0.5,
         breast_size: 1.4,
         breast_shape: 0.7,
         stomach_size: 0.3,
@@ -66,7 +66,7 @@ describe('VisionProfileAnalyzer', () => {
       faceMorphs: {
         eye_size: 0.45,
         nose_length: -0.2,
-        jaw_width: 3.0, // clamped to 1
+        jaw_width: 3.0,
       },
       skinDetails: {
         freckles: 0.65,
@@ -120,5 +120,28 @@ describe('VisionProfileAnalyzer', () => {
     expect(res.profile.bodyMorphs.shoulder_width).toBe(0.7);
     expect(res.profile.faceMorphs.jaw_width).toBe(0.6);
     expect(res.profile.skinDetails?.scars).toBe(0.5);
+  });
+
+  it('recovers valid fields from truncated JSON or <think> wrapped Vision LLM output', async () => {
+    const base = inferAutoCastFromDescription({ actorId: 'aria', description: 'A woman' });
+    const visionLlm = vi.fn(
+      async () =>
+        `<think>Analyzing hair and eyes...</think>
+        \`\`\`json
+        {
+          "baseMesh": "fem_base",
+          "hairAsset": "Long01",
+          "palette": { "irisPrimaryHex": "#2288aa", "hairBaseHex": "#331100" },
+          "bodyMorphs": { "breast_size": 0.9, "waist_width": -0.3`,
+    );
+    const res = await analyzeReferencesWithVisionLlm({
+      baseProfile: base,
+      imageUrls: ['data:image/jpeg;base64,AAAA'],
+      visionLlm,
+    });
+    expect(res.usedVision).toBe(true);
+    expect(res.profile.hairAsset).toBe('Long01');
+    expect(res.profile.palette?.irisPrimaryHex).toBe('#2288aa');
+    expect(res.profile.bodyMorphs.breast_size).toBe(0.9);
   });
 });

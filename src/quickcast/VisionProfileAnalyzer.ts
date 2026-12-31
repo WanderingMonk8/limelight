@@ -277,7 +277,7 @@ export async function callLumiverseVisionLlm(req: VisionLlmRequest): Promise<str
     messages: [{ role: 'user', content }],
     parameters: {
       temperature: 0.2,
-      max_tokens: 900,
+      max_tokens: 2400,
     },
   };
 
@@ -305,6 +305,46 @@ export async function callLumiverseVisionLlm(req: VisionLlmRequest): Promise<str
   const text = data.content ?? data.text ?? data.choices?.[0]?.message?.content ?? '';
   if (!text) throw new Error('Vision LLM returned empty response');
   return text;
+}
+
+/**
+ * Parses Vision LLM output tolerantly: strips `<think>...</think>` blocks,
+ * markdown fences, JS `//` comments, and trailing commas, and falls back to
+ * closing an accidentally truncated JSON object if needed.
+ */
+export function parseVisionJsonTolerantly(rawText: string): unknown {
+  const cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```(?:json)?/gi, '')
+    .replace(/```/g, '')
+    .trim();
+
+  try {
+    return extractJsonFromLlmResponse(cleaned);
+  } catch {
+    // Strip // comments & trailing commas before retrying
+    const start = cleaned.indexOf('{');
+    if (start < 0) throw new Error('No JSON object found in Vision LLM response');
+    let body = cleaned
+      .slice(start)
+      .replace(/\/\/[^\n]*/g, '')
+      .replace(/,\s*([}\]])/g, '$1');
+
+    // Attempt full parse first
+    try {
+      return JSON.parse(body);
+    } catch {
+      // Repair truncated JSON: trim incomplete trailing property & balance braces
+      body = body.replace(/,\s*"[^"]*"\s*:\s*[^,{}[\]]*$/, '');
+      body = body.replace(/,\s*$/, '');
+      const openCurly = (body.match(/\{/g) ?? []).length;
+      const closeCurly = (body.match(/\}/g) ?? []).length;
+      if (openCurly > closeCurly) {
+        body += '}'.repeat(openCurly - closeCurly);
+      }
+      return JSON.parse(body);
+    }
+  }
 }
 
 /**
@@ -343,7 +383,7 @@ export async function analyzeReferencesWithVisionLlm(params: {
       imageDataUrls: dataUrls,
       connectionId: params.connectionId,
     });
-    const parsed = extractJsonFromLlmResponse(rawText);
+    const parsed = parseVisionJsonTolerantly(rawText);
     const { profile, appliedFields } = mergeVisionResultIntoProfile(params.baseProfile, parsed);
     return {
       profile,

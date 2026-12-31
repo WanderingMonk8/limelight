@@ -30169,7 +30169,7 @@ function Da(s, e, t) {
   }
   s.root.updateMatrixWorld(!0);
 }
-function HU(s) {
+function WU(s) {
   for (const e of Object.values(s.bones))
     e != null && e.userData.__limelightRestScale && e.scale.copy(e.userData.__limelightRestScale);
   for (const e of s.secondaryBones)
@@ -36602,7 +36602,7 @@ async function Z2(s) {
   const e = $2(s), t = await s.decisionLlm(e), n = Ib(t);
   return Lb.parse(n);
 }
-async function WU(s, e) {
+async function GU(s, e) {
   const [t, n] = await Promise.all([s, e]);
   return { beatSheet: t, voice: n };
 }
@@ -36737,7 +36737,7 @@ function Q2(s, e) {
     }
   });
 }
-class GU {
+class XU {
   constructor(e) {
     C(this, "mesh");
     C(this, "count");
@@ -36781,7 +36781,7 @@ class GU {
     (e = this.mesh.parent) == null || e.remove(this.mesh), ci(this.mesh);
   }
 }
-function XU(s, e, t = 0.42) {
+function YU(s, e, t = 0.42) {
   const n = new Qi(s, e, 12, 12), i = new An({
     color: "#3c8da8",
     roughness: 0.14,
@@ -39442,7 +39442,7 @@ const Kd = [
     morphs: { build_slim: 0.45, muscle_tone: 0.4, waist_width: -0.25 }
   }
 };
-function YU(s, e) {
+function qU(s, e) {
   var u;
   const t = {
     appliedTargets: [],
@@ -40093,7 +40093,7 @@ async function oU(s) {
     messages: [{ role: "user", content: e }],
     parameters: {
       temperature: 0.2,
-      max_tokens: 900
+      max_tokens: 2400
     }
   }, n = await fetch("/api/v1/generate/quiet", {
     method: "POST",
@@ -40114,7 +40114,24 @@ async function oU(s) {
   if (!r) throw new Error("Vision LLM returned empty response");
   return r;
 }
-async function aU(s) {
+function aU(s) {
+  const e = s.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
+  try {
+    return Ib(e);
+  } catch {
+    const t = e.indexOf("{");
+    if (t < 0) throw new Error("No JSON object found in Vision LLM response");
+    let n = e.slice(t).replace(/\/\/[^\n]*/g, "").replace(/,\s*([}\]])/g, "$1");
+    try {
+      return JSON.parse(n);
+    } catch {
+      n = n.replace(/,\s*"[^"]*"\s*:\s*[^,{}[\]]*$/, ""), n = n.replace(/,\s*$/, "");
+      const i = (n.match(/\{/g) ?? []).length, r = (n.match(/\}/g) ?? []).length;
+      return i > r && (n += "}".repeat(i - r)), JSON.parse(n);
+    }
+  }
+}
+async function lU(s) {
   const e = (await Promise.all(s.imageUrls.slice(-4).map((i) => nU(i)))).filter((i) => !!i);
   if (e.length === 0)
     return {
@@ -40129,7 +40146,7 @@ async function aU(s) {
       prompt: t,
       imageDataUrls: e,
       connectionId: s.connectionId
-    }), r = Ib(i), { profile: o, appliedFields: a } = sU(s.baseProfile, r);
+    }), r = aU(i), { profile: o, appliedFields: a } = sU(s.baseProfile, r);
     return {
       profile: o,
       usedVision: a > 0,
@@ -40146,7 +40163,7 @@ async function aU(s) {
   }
 }
 const Hy = /* @__PURE__ */ new WeakMap();
-function lU(s, e) {
+function cU(s, e) {
   if (typeof document > "u" || !s.map) return !1;
   let t = Hy.get(s);
   if (!t) {
@@ -40211,7 +40228,7 @@ function zf(s, e, t, n, i, r, o) {
     (!p || x.weight > p.weight) && (p = x);
   return !p || p.weight <= 0 ? [224, 184, 156] : [p.rSum / p.weight, p.gSum / p.weight, p.bSum / p.weight];
 }
-async function cU(s, e) {
+async function hU(s, e) {
   const t = e ?? {
     skinHex: "#f2dcd2",
     blushHex: "#f2a6a6",
@@ -40258,7 +40275,7 @@ function Vf(s, e) {
       const c = `${l.name ?? ""}`.toLowerCase(), h = `${r} ${c}`, d = (u, f = 0.7) => {
         l.color.set(u), l.isMToonMaterial && (l.shadeColorFactor && l.shadeColorFactor.set(u).multiplyScalar(f), l.matcapFactor && l.matcapFactor.set(u).lerp(new me("#ffffff"), 0.2));
       };
-      /teeth|tongue/.test(h) || (/hair|bang|ponytail|braid|mat_hair|eyebrow|eyelash/.test(h) ? (d(e.hairBaseHex, 0.55), l.isMToonMaterial && l.parametricRimColorFactor && l.parametricRimColorFactor.set(e.hairSheenHex).multiplyScalar(0.45), t++) : /low-poly|base_eyes|eyeball/.test(h) && !/iris/.test(h) ? (lU(
+      /teeth|tongue/.test(h) || (/hair|bang|ponytail|braid|mat_hair|eyebrow|eyelash/.test(h) ? (d(e.hairBaseHex, 0.55), l.isMToonMaterial && l.parametricRimColorFactor && l.parametricRimColorFactor.set(e.hairSheenHex).multiplyScalar(0.45), t++) : /low-poly|base_eyes|eyeball/.test(h) && !/iris/.test(h) ? (cU(
         a,
         e.irisPrimaryHex
       ) || l.color.set("#ffffff"), t++) : /iris|mat_eyes|eye_left|eye_right/.test(h) ? (d(e.irisPrimaryHex, 0.75), t++) : /skin|face|head_mesh|neck_mesh|jaw_mouth|forearm|body_skin|mat_skin|\.body\b|base_body/.test(h) && (d(e.skinHex, 0.86), t++));
@@ -40276,7 +40293,7 @@ function fd() {
     opacity: 0.4
   };
 }
-class hU {
+class dU {
   constructor(e) {
     C(this, "byActor", /* @__PURE__ */ new Map());
     C(this, "transforms", /* @__PURE__ */ new Map());
@@ -40481,7 +40498,7 @@ function Hf(s, e) {
 function Wf(s, e) {
   return Ps(s) ? (console.warn(`${e} is not supported in OrthographicCamera`), !0) : !1;
 }
-class dU {
+class uU {
   constructor() {
     this._listeners = {};
   }
@@ -40546,9 +40563,9 @@ class dU {
   }
 }
 var Gf;
-const uU = "2.10.1", nh = 1 / 8, fU = /Mac/.test((Gf = globalThis == null ? void 0 : globalThis.navigator) === null || Gf === void 0 ? void 0 : Gf.platform);
+const fU = "2.10.1", nh = 1 / 8, pU = /Mac/.test((Gf = globalThis == null ? void 0 : globalThis.navigator) === null || Gf === void 0 ? void 0 : Gf.platform);
 let tt, Yy, ih, Xf, Fn, ft, At, Lo, Ha, ki, Ui, br, qy, $y, si, Wa, Io, Zy, Yf, jy, qf, $f, sh;
-class _l extends dU {
+class _l extends uU {
   /**
        * Injects THREE as the dependency. You can then proceed to use CameraControls.
        *
@@ -40739,7 +40756,7 @@ class _l extends dU {
         const M = performance.now();
         c - M < 1e3 && this._getClientRect(this._elementRect), c = M;
       }
-      const x = fU ? -1 : -3, y = p.deltaMode === 1 || p.ctrlKey ? p.deltaY / x : p.deltaY / (x * 10), v = this.dollyToCursor ? (p.clientX - this._elementRect.x) / this._elementRect.width * 2 - 1 : 0, b = this.dollyToCursor ? (p.clientY - this._elementRect.y) / this._elementRect.height * -2 + 1 : 0;
+      const x = pU ? -1 : -3, y = p.deltaMode === 1 || p.ctrlKey ? p.deltaY / x : p.deltaY / (x * 10), v = this.dollyToCursor ? (p.clientX - this._elementRect.x) / this._elementRect.width * 2 - 1 : 0, b = this.dollyToCursor ? (p.clientY - this._elementRect.y) / this._elementRect.height * -2 + 1 : 0;
       switch (this.mouseButtons.wheel) {
         case Z.ROTATE: {
           this._rotateInternal(p.deltaX, p.deltaY), this._isUserControllingRotate = !0;
@@ -41607,7 +41624,7 @@ class _l extends dU {
       console.warn("camera-controls is already connected.");
       return;
     }
-    e.setAttribute("data-camera-controls-version", uU), this._addAllEventListeners(e), this._getClientRect(this._elementRect);
+    e.setAttribute("data-camera-controls-version", fU), this._addAllEventListeners(e), this._getClientRect(this._elementRect);
   }
   /**
    * Detach all internal event handlers to disable drag control.
@@ -41756,8 +41773,8 @@ class _l extends dU {
   }
 }
 _l.install({ THREE: HR });
-const Ky = "saved_camera_angles", pU = { minY: 0.08, maxY: 5.5, radius: 9 };
-class mU {
+const Ky = "saved_camera_angles", mU = { minY: 0.08, maxY: 5.5, radius: 9 };
+class gU {
   constructor(e) {
     C(this, "controls");
     C(this, "camera");
@@ -41778,7 +41795,7 @@ class mU {
     C(this, "tmpForward", new w());
     C(this, "tmpRight", new w());
     C(this, "tmpUp", new w(0, 1, 0));
-    this.camera = e.camera, this.bounds = { ...pU, ...e.bounds }, this.storage = e.storage, this.onModeChange = e.onModeChange, this.controls = new _l(e.camera, e.domElement), this.controls.dampingFactor = 0.08, this.controls.draggingDampingFactor = 0.14, this.controls.minDistance = 0.35, this.controls.maxDistance = Math.min(2.45, this.bounds.radius), this.controls.minPolarAngle = 0.12, this.controls.maxPolarAngle = Math.PI / 2 - 0.02, this.controls.addEventListener("wake", () => {
+    this.camera = e.camera, this.bounds = { ...mU, ...e.bounds }, this.storage = e.storage, this.onModeChange = e.onModeChange, this.controls = new _l(e.camera, e.domElement), this.controls.dampingFactor = 0.08, this.controls.draggingDampingFactor = 0.14, this.controls.minDistance = 0.35, this.controls.maxDistance = Math.min(2.45, this.bounds.radius), this.controls.minPolarAngle = 0.12, this.controls.maxPolarAngle = Math.PI / 2 - 0.02, this.controls.addEventListener("wake", () => {
       this.controlsAwake || (this.controlsAwake = !0, e.onWake());
     }), this.controls.addEventListener("sleep", () => {
       this.controlsAwake && (this.controlsAwake = !1, e.onSleep());
@@ -41955,7 +41972,7 @@ class mU {
     this.controls.dispose();
   }
 }
-class gU {
+class _U {
   constructor(e, t) {
     C(this, "timeoutMs");
     C(this, "timer", null);
@@ -41986,7 +42003,7 @@ class gU {
     this.cancel();
   }
 }
-class _U extends Cd {
+class yU extends Cd {
   constructor() {
     super();
     const e = new an();
@@ -42033,7 +42050,7 @@ function Po(s) {
   const e = new ln();
   return e.color.setScalar(s), e;
 }
-const yU = {
+const xU = {
   apartment_living: {
     id: "apartment_living",
     label: "Apartment Living Room",
@@ -42198,8 +42215,8 @@ function ls(s, e, t, n, i, r = 0) {
   const o = new an(s, e, t), a = new Nt({ color: n, roughness: 0.78, metalness: 0.05 }), l = new qe(o, a);
   return l.name = i, l.position.y = e / 2 + r, l.castShadow = !0, l.receiveShadow = !0, l;
 }
-function qU(s, e) {
-  const t = yU[s], n = new Ut();
+function $U(s, e) {
+  const t = xU[s], n = new Ut();
   n.name = `room_${s}`;
   const i = (e == null ? void 0 : e.wallTint) ?? t.defaultWallTint, r = (e == null ? void 0 : e.floorTint) ?? t.defaultFloorTint, o = new Nt({
     color: i,
@@ -42344,7 +42361,7 @@ const pd = {
     waterQuality: "ultra"
   }
 };
-class xU {
+class vU {
   constructor(e) {
     C(this, "container");
     C(this, "scene");
@@ -42412,7 +42429,7 @@ class xU {
       this.setEnvironmentTarget(null);
     else if (!this.envTarget)
       try {
-        const r = new Jh(this.renderer), o = new _U(), a = r.fromScene(o, 0.04);
+        const r = new Jh(this.renderer), o = new yU(), a = r.fromScene(o, 0.04);
         o.dispose(), r.dispose(), this.envTarget = a, this.scene.environment = a.texture;
       } catch {
       }
@@ -42515,11 +42532,11 @@ class xU {
     this.disposed || (this.disposed = !0, this.forceSleep(), (e = this.resizeObserver) == null || e.disconnect(), this.resizeObserver = null, a_(this.envTarget), this.envTarget = null, this.clearGroup(this.actorsRoot), this.clearGroup(this.propsRoot), ci(this.shadowFloor), ci(this.floorGrid), this.renderer.dispose(), this.renderer.domElement.parentElement === this.container && this.container.removeChild(this.renderer.domElement));
   }
 }
-function vU(s = "", e = "") {
+function bU(s = "", e = "") {
   const t = `${s} ${e}`.toLowerCase();
   return /(cornea|eye_?outer|tear|lens|eye_?glass|specular)/.test(t) ? "cornea" : /(iris|sclera|eyeball|\beye[s_]?\b|pupil)/.test(t) ? "eye" : /(lip|mouth_?outer)/.test(t) ? "lip" : /(hair|bang|braid|ponytail|strand|lash|eyelash)/.test(t) ? "hair" : /(skin|face|head|body|torso|arm|leg|hand|neck|ear|chest)/.test(t) ? "skin" : "other";
 }
-function bU(s, e) {
+function MU(s, e) {
   if (e === "other" || s.isMToonMaterial || !(s instanceof Nt)) return null;
   const t = s instanceof An ? s : new An({
     name: s.name || `limelight_${e}_phys`,
@@ -42553,14 +42570,14 @@ function Jy(s) {
     const i = Array.isArray(n.material) ? n.material : [n.material];
     let r = !1;
     const o = i.map((a) => {
-      const l = vU(n.name, a.name), c = bU(a, l);
+      const l = bU(n.name, a.name), c = MU(a, l);
       return c && c !== a ? (r = !0, e += 1, c) : (c === a && l !== "other" && (e += 1), a);
     });
     r && (n.userData.__limelightOriginalMaterial || (n.userData.__limelightOriginalMaterial = n.material), n.material = Array.isArray(n.material) ? o : o[0]), n.userData.__limelightPortraitEnhanced = !0;
   }), e;
 }
 let Zf = null;
-function MU() {
+function wU() {
   if (Zf) return Zf;
   const s = new Uint8Array([96, 96, 96, 255, 188, 188, 188, 255, 255, 255, 255, 255]), e = new Si(s, 3, 1, wn);
   return e.colorSpace = Vi, e.minFilter = jt, e.magFilter = jt, e.generateMipmaps = !1, e.needsUpdate = !0, Zf = e, e;
@@ -42571,7 +42588,7 @@ function ex(s) {
     name: s.name ? `${s.name}_toon` : "limelight_toon",
     color: e.color ? e.color.clone() : new me("#ffffff"),
     map: e.map ?? null,
-    gradientMap: MU(),
+    gradientMap: wU(),
     transparent: s.transparent,
     opacity: s.opacity,
     alphaTest: s.alphaTest,
@@ -42604,17 +42621,17 @@ function jf(s, e) {
       }
   });
 }
-function wU(s, e = /* @__PURE__ */ new Set()) {
+function SU(s, e = /* @__PURE__ */ new Set()) {
   const t = s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "character";
   if (!e.has(t)) return t;
   let n = 2;
   for (; e.has(`${t}_${n}`); ) n++;
   return `${t}_${n}`;
 }
-function SU(s) {
+function AU(s) {
   return s ? s.name.replace(/\.(vrm|glb|gltf)$/i, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim() : "";
 }
-class AU {
+class TU {
   constructor(e, t) {
     C(this, "root");
     C(this, "mode", "create");
@@ -42648,7 +42665,7 @@ class AU {
       const v = document.createElement("label");
       v.style.cssText = "display:block;margin-bottom:10px;";
       const b = document.createElement("span");
-      b.style.cssText = "display:block;color:#9aa6be;margin-bottom:3px;", b.textContent = "Character Name (used to map speech & actions)", i.type = "text", i.placeholder = "e.g. Aria, Marcus, Elena", i.value = SU(this.options.file), i.style.cssText = "width:100%;box-sizing:border-box;padding:7px 9px;border-radius:7px;border:1px solid rgba(255,255,255,0.16);background:#0f1320;color:#eef1f7;font-size:12px;", v.append(b, i), e.appendChild(v);
+      b.style.cssText = "display:block;color:#9aa6be;margin-bottom:3px;", b.textContent = "Character Name (used to map speech & actions)", i.type = "text", i.placeholder = "e.g. Aria, Marcus, Elena", i.value = AU(this.options.file), i.style.cssText = "width:100%;box-sizing:border-box;padding:7px 9px;border-radius:7px;border:1px solid rgba(255,255,255,0.16);background:#0f1320;color:#eef1f7;font-size:12px;", v.append(b, i), e.appendChild(v);
     } else {
       const v = document.createElement("label");
       v.style.cssText = "display:block;margin-bottom:10px;";
@@ -42725,7 +42742,7 @@ class AU {
           bodyMorphs: { ...this.bodyMorphs }
         });
       } else {
-        const M = i.value.trim() || `Character ${this.options.existingCast.length + 1}`, S = h.checked && !b.has("user") ? "user" : wU(M, b);
+        const M = i.value.trim() || `Character ${this.options.existingCast.length + 1}`, S = h.checked && !b.has("user") ? "user" : SU(M, b);
         this.dispose(), this.options.onSubmit({
           mode: "create",
           actorId: S,
@@ -42748,7 +42765,7 @@ class AU {
     this.root.remove();
   }
 }
-class TU {
+class EU {
   constructor(e, t, n, i = []) {
     C(this, "root");
     C(this, "profile");
@@ -43100,7 +43117,7 @@ class TU {
     (t = (e = this.callbacks).onToggleOverlay) == null || t.call(e, null, !1), this.root.remove(), (i = (n = this.callbacks).onClose) == null || i.call(n);
   }
 }
-class EU {
+class RU {
   constructor(e, t) {
     C(this, "layer");
     C(this, "img");
@@ -43220,7 +43237,7 @@ const tx = {
   leather: { roughness: 0.42, metalness: 0.12, sheen: 0.35 },
   nylon: { roughness: 0.52, metalness: 0.05, sheen: 0.45 }
 };
-class RU {
+class CU {
   constructor(e) {
     C(this, "layers", /* @__PURE__ */ new Map());
     const t = {
@@ -43322,7 +43339,7 @@ class RU {
     return { slot: t, hiddenNow: c, dissolveAlpha: l, dropPropOp: h };
   }
 }
-const CU = [
+const LU = [
   ["wide", "Wide"],
   ["medium_two_shot", "Medium"],
   ["closeup", "Close-up"],
@@ -43330,7 +43347,7 @@ const CU = [
   ["low_angle", "Low"],
   ["high_angle", "High"]
 ];
-class LU {
+class IU {
   constructor(e, t) {
     C(this, "root");
     C(this, "stageHost");
@@ -43566,7 +43583,7 @@ class LU {
     this.menu.innerHTML = "";
     const e = this.makeMenuSection("Camera"), t = document.createElement("div");
     t.className = "limelight-menu-grid";
-    for (const [f, m] of CU) {
+    for (const [f, m] of LU) {
       const _ = this.makeMenuItem(m, this.activeCameraPreset === f);
       _.addEventListener("click", () => this.callbacks.onSelectCameraPreset(f)), t.appendChild(_);
     }
@@ -43765,7 +43782,7 @@ const Oi = {
   shortFilmLookbackMessages: 1,
   shortFilmIncludeUserMessages: !0
 }, Bb = "settings";
-async function IU(s) {
+async function PU(s) {
   if (!s) return { ...Oi };
   try {
     const e = await s.get(Bb);
@@ -43792,7 +43809,7 @@ async function Mr(s, e) {
     } catch {
     }
 }
-const PU = "limelight_models_v1", kU = 3, ai = "roster", Os = "binaries", Ns = "references";
+const kU = "limelight_models_v1", UU = 3, ai = "roster", Os = "binaries", Ns = "references";
 function Kf(s, e) {
   return `${s || "default"}::${e}`;
 }
@@ -43804,14 +43821,14 @@ function wr() {
 }
 function Sr() {
   return new Promise((s, e) => {
-    const t = indexedDB.open(PU, kU);
+    const t = indexedDB.open(kU, UU);
     t.onupgradeneeded = () => {
       const n = t.result;
       n.objectStoreNames.contains(ai) ? t.transaction && t.transaction.objectStore(ai).keyPath !== "recordKey" && (n.deleteObjectStore(ai), n.createObjectStore(ai, { keyPath: "recordKey" })) : n.createObjectStore(ai, { keyPath: "recordKey" }), n.objectStoreNames.contains(Os) || n.createObjectStore(Os), n.objectStoreNames.contains(Ns) || n.createObjectStore(Ns, { keyPath: "id" });
     }, t.onsuccess = () => s(t.result), t.onerror = () => e(t.error ?? new Error("Failed to open IndexedDB"));
   });
 }
-class UU {
+class DU {
   constructor() {
     C(this, "memMeta", /* @__PURE__ */ new Map());
     C(this, "memBin", /* @__PURE__ */ new Map());
@@ -43940,7 +43957,7 @@ class UU {
   }
 }
 const Qf = "limelight:";
-class DU {
+class OU {
   get(e) {
     try {
       const t = window.localStorage.getItem(Qf + e);
@@ -44029,7 +44046,7 @@ const Jf = {
     }
   ]
 };
-class OU {
+class NU {
   constructor(e) {
     C(this, "bus");
     C(this, "voiceBridge");
@@ -44103,9 +44120,9 @@ class OU {
       let a = document.getElementById("limelight-inline-styles");
       a || (a = document.createElement("style"), a.id = "limelight-inline-styles", document.head.appendChild(a)), a.textContent = WR;
     }
-    this.chatId = ((n = e.chatId) == null ? void 0 : n.trim()) || "default", this.context = e.context, this.bus = new t2((i = e.context) == null ? void 0 : i.events), this.storage = ((r = e.context) == null ? void 0 : r.storage) ?? new DU(), this.modelStore = new UU(), this.stateStore = new s2(this.storage), this.locationRegistry = new Fy(this.chatId, this.storage), this.expressionMixer = new xP(), this.motionPlayer = new YP(), this.motionProvider = new KP(), this.poseController = new ta(), this.pairedInteraction = new Sk(), this.contactEngine = new dk(), this.collisionEngine = new nk(), this.spatialEngine = new Rk(), this.objectEngine = new vk(), this.wardrobeManager = new RU(), this.idleGuard = new gU(600 * 1e3, () => {
+    this.chatId = ((n = e.chatId) == null ? void 0 : n.trim()) || "default", this.context = e.context, this.bus = new t2((i = e.context) == null ? void 0 : i.events), this.storage = ((r = e.context) == null ? void 0 : r.storage) ?? new OU(), this.modelStore = new DU(), this.stateStore = new s2(this.storage), this.locationRegistry = new Fy(this.chatId, this.storage), this.expressionMixer = new xP(), this.motionPlayer = new YP(), this.motionProvider = new KP(), this.poseController = new ta(), this.pairedInteraction = new Sk(), this.contactEngine = new dk(), this.collisionEngine = new nk(), this.spatialEngine = new Rk(), this.objectEngine = new vk(), this.wardrobeManager = new CU(), this.idleGuard = new _U(600 * 1e3, () => {
       this.mountedRoom && (this.stage.propsRoot.remove(this.mountedRoom.root), this.mountedRoom.dispose(), this.mountedRoom = null), this.stage.forceSleep();
-    }), this.stateStore.hydrate(), this.locationRegistry.hydrate(), this.widget = new LU(e.container, {
+    }), this.stateStore.hydrate(), this.locationRegistry.hydrate(), this.widget = new IU(e.container, {
       onPlayPause: () => this.togglePlayPause(),
       onReloadLastMessage: () => {
         this.reloadLastMessage();
@@ -44169,12 +44186,12 @@ class OU {
       onSelectScene: (a) => {
         this.cutsceneRunner.jumpToScene(a);
       }
-    }), this.referenceGallery = new hU(this.storage), this.referenceGallery.hydrate(), this.referenceOverlay = new EU(this.widget.stageHost, this.referenceGallery), this.stage = new xU({
+    }), this.referenceGallery = new dU(this.storage), this.referenceGallery.hydrate(), this.referenceOverlay = new RU(this.widget.stageHost, this.referenceGallery), this.stage = new vU({
       container: this.widget.stageHost,
       preset: e.preset ?? "balanced",
       onUpdate: (a, l) => this.onFrameUpdate(a, l),
       onStats: (a) => this.widget.updateStats(a)
-    }), this.cameraController = new mU({
+    }), this.cameraController = new gU({
       camera: this.stage.camera,
       domElement: this.stage.renderer.domElement,
       storage: this.storage,
@@ -44538,7 +44555,7 @@ class OU {
     n.length > 0 && await Promise.allSettled(n);
   }
   async hydrateSettings() {
-    const e = await IU(this.storage);
+    const e = await PU(this.storage);
     this.settings = e, this.keepClothed = e.keepClothed, this.stage.applyPreset(e.graphicsPreset), this.widget.setGraphicsPreset(e.graphicsPreset), this.widget.setPlaybackTrigger(e.playbackTrigger), this.widget.setShadingStyle(e.shadingStyle), this.widget.setLlmConnections(this.availableLlmConnections, {
       messageLlmConnectionId: e.messageLlmConnectionId,
       imageLlmConnectionId: e.imageLlmConnectionId
@@ -44692,7 +44709,7 @@ class OU {
       actorId: n.actorId,
       displayName: n.displayName
     }));
-    this.createModal = new AU(this.widget.root, {
+    this.createModal = new TU(this.widget.root, {
       file: e,
       existingCast: t,
       onScanCard: () => {
@@ -44914,7 +44931,7 @@ class OU {
       label: a.displayName,
       isUser: a.actorId === this.userActorId
     }));
-    this.castModal = new TU(
+    this.castModal = new EU(
       this.widget.root,
       n,
       {
@@ -44977,7 +44994,7 @@ class OU {
           const c = e(a), h = l.map((y) => y.url).filter(Boolean), d = l[l.length - 1] ?? l[0], u = this.settings.imageLlmConnectionId || ((p = this.availableLlmConnections.find((y) => y.supportsVision)) == null ? void 0 : p.id);
           let f = c, m = !1, _ = "";
           if (h.length > 0) {
-            const y = await aU({
+            const y = await lU({
               baseProfile: c,
               imageUrls: h,
               visionLlm: this.visionLlm,
@@ -44986,7 +45003,7 @@ class OU {
             y.usedVision ? (f = y.profile, m = !0, _ = `Vision LLM applied ${y.appliedFields} options`) : _ = y.error ? `Palette sampled (${y.error})` : "Palette sampled (no vision response)";
           }
           if (!m && (d != null && d.url)) {
-            const y = await cU(d.url, f.palette);
+            const y = await hU(d.url, f.palette);
             f.palette = y, f.complexion.baseHex = y.skinHex, f.hairTint = y.hairBaseHex, f.eyeColor = y.irisPrimaryHex;
           }
           _ && ((x = this.castModal) == null || x.setRefScanStatus(_, m)), this.castProfiles.set(a, structuredClone(f));
@@ -45418,8 +45435,8 @@ async function nx() {
     e("/api/v1/decision-connections?limit=100", " · Decision")
   ]), Array.from(s.values());
 }
-const NU = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><polygon points="10 9 16 12 10 15 10 9"/></svg>';
-function FU(s, e = {}) {
+const FU = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><polygon points="10 9 16 12 10 15 10 9"/></svg>';
+function BU(s, e = {}) {
   var l;
   let t = null, n = null, i = null;
   const r = [], o = (c) => {
@@ -45537,7 +45554,7 @@ function FU(s, e = {}) {
     var d, u;
     t && t.dispose(), c.style.display = "flex", c.style.flexDirection = "column", c.style.height = "100%", c.style.minHeight = "420px";
     const h = e.chatId ?? ((u = (d = s.getActiveChat) == null ? void 0 : d.call(s)) == null ? void 0 : u.chatId) ?? "default";
-    t = new OU({
+    t = new NU({
       container: c,
       context: {
         ...s,
@@ -45557,7 +45574,7 @@ function FU(s, e = {}) {
       description: "Directed 3D roleplay cutscene stage synced with Chat Voice",
       keywords: ["limelight", "3d", "cutscene", "stage", "avatar", "glb"],
       headerTitle: "Limelight",
-      iconSvg: NU
+      iconSvg: FU
     });
     const c = document.createElement("div");
     c.style.width = "100%", c.style.height = "100%", c.style.minHeight = "420px", n.root.appendChild(c), a(c), n.onActivate && (i = n.onActivate(() => {
@@ -45578,12 +45595,12 @@ function FU(s, e = {}) {
     r.length = 0, i == null || i(), i = null, t == null || t.dispose(), t = null, (c = n == null ? void 0 : n.destroy) == null || c.call(n), n = null;
   };
 }
-const $U = FU;
-function BU(s, e) {
+const ZU = BU;
+function zU(s, e) {
   const t = e === "skybox360" ? "360 equirectangular panoramic environment, seamless horizontal wrap" : "wide establishing background plate";
   return `${s.trim()}, ${t}, empty environment, no people, no characters, eye-level horizon, clean natural lighting`;
 }
-class ZU {
+class jU {
   constructor() {
     C(this, "cache", /* @__PURE__ */ new Map());
     C(this, "inflight", /* @__PURE__ */ new Map());
@@ -45606,7 +45623,7 @@ class ZU {
     if (t) return t;
     if (!e.generateFn || this.inflight.has(e.locationId))
       return null;
-    const n = BU(e.description, e.mode), i = e.generateFn(n).then((r) => {
+    const n = zU(e.description, e.mode), i = e.generateFn(n).then((r) => {
       var a;
       if (!r) return null;
       const o = {
@@ -45626,11 +45643,11 @@ class ZU {
     this.cache.clear();
   }
 }
-function jU(s) {
+function KU(s) {
   const e = "Symmetrical straight-on front view portrait, flat diffuse studio lighting, neutral closed-mouth expression, hair pulled completely back off forehead and cheeks, plain solid background, UV texture ready, no shadows, no glasses";
   return s != null && s.trim() ? `${s.trim()}, ${e}` : e;
 }
-function KU(s) {
+function QU(s) {
   if (typeof document > "u") return null;
   const e = s.size ?? 512, t = document.createElement("canvas");
   t.width = e, t.height = e;
@@ -45660,7 +45677,7 @@ function KU(s) {
   };
   return o(e * 0.34, e * 0.46), o(e * 0.66, e * 0.46), n.strokeStyle = "rgba(0, 0, 0, 0.14)", n.lineWidth = e * 8e-3, n.beginPath(), n.moveTo(e * 0.5, e * 0.48), n.lineTo(e * 0.5, e * 0.6), n.stroke(), n.fillStyle = s.lipColor ?? "#c47b78", n.beginPath(), n.moveTo(e * 0.41, e * 0.72), n.quadraticCurveTo(e * 0.5, e * 0.68, e * 0.59, e * 0.72), n.quadraticCurveTo(e * 0.5, e * 0.77, e * 0.41, e * 0.72), n.fill(), t.toDataURL("image/webp", 0.9);
 }
-function QU(s, e, t = { offsetX: 0, offsetY: 0, scale: 1 }, n = 512) {
+function JU(s, e, t = { offsetX: 0, offsetY: 0, scale: 1 }, n = 512) {
   if (typeof document > "u") return null;
   const i = document.createElement("canvas");
   i.width = n, i.height = n;
@@ -45683,7 +45700,7 @@ function QU(s, e, t = { offsetX: 0, offsetY: 0, scale: 1 }, n = 512) {
   );
   return d.addColorStop(0, "rgba(0,0,0,1)"), d.addColorStop(0.75, "rgba(0,0,0,0.92)"), d.addColorStop(1, "rgba(0,0,0,0)"), a.fillStyle = d, a.fillRect(0, 0, n, n), r.drawImage(o, 0, 0), i.toDataURL("image/webp", 0.9);
 }
-function JU(s, e = 512) {
+function eD(s, e = 512) {
   if (typeof document > "u") return null;
   const t = document.createElement("canvas");
   t.width = e, t.height = e;
@@ -45696,7 +45713,7 @@ function JU(s, e = 512) {
   };
   return i(e * 0.28, e * 0.56), i(e * 0.72, e * 0.56), n.fillStyle = s.lipHex, n.beginPath(), n.ellipse(e * 0.5, e * 0.72, e * 0.09, e * 0.028, 0, 0, Math.PI * 2), n.fill(), t.toDataURL("image/webp", 0.9);
 }
-function eD(s, e = 512) {
+function tD(s, e = 512) {
   if (typeof document > "u") return null;
   const t = document.createElement("canvas");
   t.width = e, t.height = e;
@@ -45710,19 +45727,19 @@ function eD(s, e = 512) {
 export {
   G2 as ActorBeatStateSchema,
   zk as AnimePaletteSchema,
-  ZU as AsyncBackdropManager,
+  jU as AsyncBackdropManager,
   Wk as AutoCastProfileSchema,
   y_ as BASE_EXPRESSION_RECIPES,
   Kd as BODY_MORPH_KEYS,
   aa as BODY_PRESETS,
   X2 as BeatSchema,
   h_ as CANONICAL_BONES,
-  mU as CameraController,
+  gU as CameraController,
   W2 as CameraCueSchema,
   O2 as CameraFramingPresetSchema,
   N2 as CameraMotionPresetSchema,
-  AU as CharacterCreateModal,
-  TU as ConfirmCastModal,
+  TU as CharacterCreateModal,
+  EU as ConfirmCastModal,
   e2 as CustomVoiceBridge,
   o2 as CutsceneRunner,
   Oi as DEFAULT_LIMELIGHT_SETTINGS,
@@ -45731,53 +45748,53 @@ export {
   xP as ExpressionMixer,
   tx as FABRIC_FINISHES,
   pd as GRAPHICS_PRESETS,
-  gU as IdleUnloadGuard,
+  _U as IdleUnloadGuard,
   H2 as InteractionCueSchema,
   Qy as LIGHTING_PRESETS,
   Y2 as LightingPresetSchema,
-  OU as LimelightController,
-  DU as LocalStorageAdapter,
+  NU as LimelightController,
+  OU as LocalStorageAdapter,
   Fy as LocationRegistry,
   U2 as LocationResolutionModeSchema,
   x_ as MICRO_EXPRESSION_RECIPES,
   B2 as MicroExpressionCueSchema,
   F2 as MicroExpressionTypeSchema,
-  UU as ModelStore,
+  DU as ModelStore,
   Vk as ModularPicksSchema,
   Sk as PairedInteractionController,
-  LU as PlaybackWidget,
+  IU as PlaybackWidget,
   ta as ProceduralPoseController,
   z2 as PropsPatchOpSchema,
-  yU as ROOM_TEMPLATES,
-  hU as ReferenceGallery,
-  EU as ReferenceOverlay,
+  xU as ROOM_TEMPLATES,
+  dU as ReferenceGallery,
+  RU as ReferenceOverlay,
   D2 as RoomTemplateIdSchema,
   q2 as SceneDirectiveSchema,
   Bk as SkinComplexionSchema,
-  xU as StageRenderer,
+  vU as StageRenderer,
   s2 as StageStateStore,
   V2 as UndressCueSchema,
-  RU as WardrobeManager,
-  GU as WaterStreakEmitter,
-  $U as activate,
+  CU as WardrobeManager,
+  XU as WaterStreakEmitter,
+  ZU as activate,
   Da as applyBodyProportionsToActor,
   Vf as applyPaletteToActor,
   jf as applyShadingStyle,
   Q2 as applyWetnessToActor,
-  YU as bakeBodyMorphsOnCPU,
-  BU as buildBackdropPrompt,
+  qU as bakeBodyMorphsOnCPU,
+  zU as buildBackdropPrompt,
   $2 as buildDirectorPrompt,
-  jU as buildFaceNormalizePrompt,
+  KU as buildFaceNormalizePrompt,
   j2 as buildFallbackBeatSheet,
-  qU as buildRoomTemplate,
-  QU as compositePortraitFaceToDataUrl,
+  $U as buildRoomTemplate,
+  JU as compositePortraitFaceToDataUrl,
   Mk as computePostureAdaptation,
   K2 as computeWetnessMaterialParams,
   i2 as createDefaultActorState,
   fd as createDefaultOverlayTransform,
   n2 as createDefaultVisibleLayers,
   Ec as createPlaceholderActor,
-  XU as createWaterSurfacePlane,
+  YU as createWaterSurfacePlane,
   uf as detectWardrobeSlot,
   Z2 as directMessageToBeatSheet,
   ci as disposeObject3D,
@@ -45785,23 +45802,23 @@ export {
   yP as evaluateMicroEnvelope,
   wk as evaluateProximityMorph,
   Ib as extractJsonFromLlmResponse,
-  MU as getToonGradientMap,
+  wU as getToonGradientMap,
   Up as inferAutoCastFromDescription,
   jI as loadAndNormalizeGLB,
-  IU as loadLimelightSettings,
+  PU as loadLimelightSettings,
   c_ as normalizeActorModel,
-  KU as renderProceduralFaceDataUrl,
-  HU as resetBodyProportions,
+  QU as renderProceduralFaceDataUrl,
+  WU as resetBodyProportions,
   ZI as resolveCanonicalBlendshapeName,
   $I as resolveCanonicalBoneName,
-  WU as runParallelDirectorAndVoice,
-  cU as samplePaletteFromImageUrl,
+  GU as runParallelDirectorAndVoice,
+  hU as samplePaletteFromImageUrl,
   Mr as saveLimelightSettings,
-  FU as setup,
-  wU as slugifyActorId,
+  BU as setup,
+  SU as slugifyActorId,
   bk as solveTwoBoneIK,
-  SU as suggestNameFromFile,
-  eD as synthesizeAnimeIrisTextureDataUrl,
-  JU as synthesizeAnimeSkinTextureDataUrl
+  AU as suggestNameFromFile,
+  tD as synthesizeAnimeIrisTextureDataUrl,
+  eD as synthesizeAnimeSkinTextureDataUrl
 };
 //# sourceMappingURL=limelight.js.map
