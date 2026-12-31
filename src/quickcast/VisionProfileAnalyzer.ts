@@ -247,10 +247,15 @@ export function mergeVisionResultIntoProfile(
   return { profile: next, appliedFields };
 }
 
+function parseDataUrl(dataUrl: string): { mimeType: string; base64: string } | null {
+  const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!m) return null;
+  return { mimeType: m[1] || 'image/jpeg', base64: m[2] };
+}
+
 /**
- * Default Lumiverse REST vision-completion caller.
- * Tries Lumiverse's OpenAI-compatible chat completion proxy for the configured
- * `connectionId` and returns the assistant text response (or throws cleanly).
+ * Default Lumiverse REST vision-completion caller using the real
+ * `POST /api/v1/generate/quiet` endpoint and Lumiverse's native `image` part schema.
  */
 export async function callLumiverseVisionLlm(req: VisionLlmRequest): Promise<string> {
   if (typeof fetch !== 'function') {
@@ -258,31 +263,46 @@ export async function callLumiverseVisionLlm(req: VisionLlmRequest): Promise<str
   }
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: req.prompt }];
   for (const dataUrl of req.imageDataUrls.slice(0, 4)) {
-    content.push({ type: 'image_url', image_url: { url: dataUrl } });
+    const parsed = parseDataUrl(dataUrl);
+    if (!parsed) continue;
+    content.push({
+      type: 'image',
+      data: parsed.base64,
+      mime_type: parsed.mimeType,
+    });
   }
 
-  const body = {
-    ...(req.connectionId ? { connectionId: req.connectionId, connection_id: req.connectionId } : {}),
+  const body: Record<string, unknown> = {
+    ...(req.connectionId ? { connection_id: req.connectionId } : {}),
     messages: [{ role: 'user', content }],
-    temperature: 0.2,
-    max_tokens: 900,
+    parameters: {
+      temperature: 0.2,
+      max_tokens: 900,
+    },
   };
 
-  const res = await fetch('/api/v1/chat/completions', {
+  const res = await fetch('/api/v1/generate/quiet', {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    throw new Error(`Vision LLM request failed (${res.status})`);
+    let detail = '';
+    try {
+      const errBody = (await res.json()) as { error?: string };
+      detail = errBody?.error ? `: ${errBody.error}` : '';
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(`HTTP ${res.status}${detail}`);
   }
   const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
     content?: string;
     text?: string;
+    choices?: Array<{ message?: { content?: string } }>;
   };
-  const text = data.choices?.[0]?.message?.content ?? data.content ?? data.text ?? '';
+  const text = data.content ?? data.text ?? data.choices?.[0]?.message?.content ?? '';
   if (!text) throw new Error('Vision LLM returned empty response');
   return text;
 }
@@ -296,13 +316,23 @@ export async function analyzeReferencesWithVisionLlm(params: {
   imageUrls: string[];
   visionLlm?: VisionLlmFn | null;
   connectionId?: string;
-}): Promise<{ profile: AutoCastProfile; usedVision: boolean; appliedFields: number }> {
+}): Promise<{
+  profile: AutoCastProfile;
+  usedVision: boolean;
+  appliedFields: number;
+  error?: string;
+}> {
   const dataUrls = (
     await Promise.all(params.imageUrls.slice(-4).map((u) => imageUrlToDataUrl(u)))
   ).filter((u): u is string => Boolean(u));
 
   if (dataUrls.length === 0) {
-    return { profile: structuredClone(params.baseProfile), usedVision: false, appliedFields: 0 };
+    return {
+      profile: structuredClone(params.baseProfile),
+      usedVision: false,
+      appliedFields: 0,
+      error: 'Could not encode reference image',
+    };
   }
 
   const prompt = buildVisionProfilePrompt(params.baseProfile.actorId);
@@ -315,8 +345,18 @@ export async function analyzeReferencesWithVisionLlm(params: {
     });
     const parsed = extractJsonFromLlmResponse(rawText);
     const { profile, appliedFields } = mergeVisionResultIntoProfile(params.baseProfile, parsed);
-    return { profile, usedVision: appliedFields > 0, appliedFields };
-  } catch {
-    return { profile: structuredClone(params.baseProfile), usedVision: false, appliedFields: 0 };
+    return {
+      profile,
+      usedVision: appliedFields > 0,
+      appliedFields,
+      error: appliedFields === 0 ? 'Vision LLM returned no matching fields' : undefined,
+    };
+  } catch (err) {
+    return {
+      profile: structuredClone(params.baseProfile),
+      usedVision: false,
+      appliedFields: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }

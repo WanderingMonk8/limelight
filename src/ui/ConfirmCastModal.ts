@@ -67,6 +67,7 @@ export class ConfirmCastModal {
   private selectedRefId: string | null = null;
   private overlayVisible = false;
   private dressed = true;
+  private refScanStatus: { text: string; ok: boolean } | null = null;
   private readonly callbacks: ConfirmCastModalCallbacks;
 
   constructor(
@@ -223,6 +224,8 @@ export class ConfirmCastModal {
           this.render();
           // Also auto-sample palette from the newly added reference image
           if (this.callbacks.onRescanWithReferences) {
+            this.refScanStatus = { text: 'Analyzing with Vision LLM…', ok: true };
+            this.render();
             const allRefs = this.callbacks.onGetReferences?.(this.profile.actorId) ?? [added];
             void Promise.resolve(this.callbacks.onRescanWithReferences(this.profile.actorId, allRefs)).then(
               (updated) => {
@@ -322,6 +325,18 @@ export class ConfirmCastModal {
         refBox.appendChild(refActions);
       }
       card.appendChild(refBox);
+      if (this.refScanStatus) {
+        const statusEl = document.createElement('div');
+        statusEl.style.cssText = `margin-top:-6px;margin-bottom:8px;padding:4px 7px;border-radius:6px;font-size:10px;line-height:1.3;color:${
+          this.refScanStatus.ok ? '#86efac' : '#fbbf24'
+        };background:${
+          this.refScanStatus.ok ? 'rgba(34,197,94,0.12)' : 'rgba(251,191,36,0.12)'
+        };border:1px solid ${
+          this.refScanStatus.ok ? 'rgba(34,197,94,0.3)' : 'rgba(251,191,36,0.3)'
+        };`;
+        statusEl.textContent = this.refScanStatus.text;
+        card.appendChild(statusEl);
+      }
     }
 
     // Dressed <-> Underwear toggle
@@ -672,6 +687,10 @@ export class ConfirmCastModal {
     card.appendChild(importBtn);
 
     this.root.appendChild(card);
+  }
+
+  setRefScanStatus(text: string, ok: boolean): void {
+    this.refScanStatus = { text, ok };
   }
 
   private emitChange(): void {

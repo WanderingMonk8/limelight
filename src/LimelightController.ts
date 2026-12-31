@@ -1779,6 +1779,7 @@ export class LimelightController {
           // 1. Try Vision LLM to populate EVERY customization option (body, face, hair, skin, palette)
           let nextProfile = base;
           let usedVision = false;
+          let visionStatus = '';
           if (urls.length > 0) {
             const visionRes = await analyzeReferencesWithVisionLlm({
               baseProfile: base,
@@ -1789,6 +1790,11 @@ export class LimelightController {
             if (visionRes.usedVision) {
               nextProfile = visionRes.profile;
               usedVision = true;
+              visionStatus = `Vision LLM applied ${visionRes.appliedFields} options`;
+            } else {
+              visionStatus = visionRes.error
+                ? `Palette sampled (${visionRes.error})`
+                : 'Palette sampled (no vision response)';
             }
           }
 
@@ -1799,6 +1805,10 @@ export class LimelightController {
             nextProfile.complexion.baseHex = sampled.skinHex;
             nextProfile.hairTint = sampled.hairBaseHex;
             nextProfile.eyeColor = sampled.irisPrimaryHex;
+          }
+
+          if (visionStatus) {
+            this.castModal?.setRefScanStatus(visionStatus, usedVision);
           }
 
           this.castProfiles.set(actorId, structuredClone(nextProfile));
